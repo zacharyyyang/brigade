@@ -12,8 +12,20 @@ import { pathKey } from '../windows.js'
 /** API keys never reach a harness. */
 const API_KEYS =
   /^(ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN$|AI_GATEWAY_|VERCEL_OIDC_TOKEN$|OPENAI_API_KEY$|CODEX_API_KEY$|GEMINI_API_KEY$)/
+/**
+ * A host Claude Code session's own markers (Claude Desktop, a terminal): they tell the CLI that an
+ * outer host manages auth and will pass its token in ANTHROPIC_AUTH_TOKEN. Brigade strips that
+ * token (API_KEYS above), so the inherited markers alone make `claude auth status` report
+ * loggedIn false and the API mark the machine account needs_sign_in, even though the login works.
+ * They belong to that host session, never to a Brigade turn or account probe.
+ */
+const HOST_SESSION =
+  /^(CLAUDECODE$|CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST$|CLAUDE_CODE_HOST_AUTH_ENV_VAR$|CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_HOST_SESSION_ID$|CLAUDE_CODE_EXECPATH$|CLAUDE_CODE_SESSION_ID$|CLAUDE_CODE_MESSAGING_SOCKET$|CLAUDE_CODE_MESSAGING_TOKEN$)/
 /** The runner's own settings stay with the runner. */
 const RUNNER_ONLY = /^BRIGADE_/
+/** Never reaches a harness, an account probe, or a turn's CLI. */
+const HOST_ONLY = (key: string) =>
+  API_KEYS.test(key) || RUNNER_ONLY.test(key) || HOST_SESSION.test(key)
 
 // The adapters install their bridge with pnpm; the runner ships its own pinned
 // copy and exposes it through a small shim, since installed bundles have no .bin links.
@@ -101,13 +113,13 @@ export function usePersonPath(): void {
 
 /** Remove API keys from the runner's own environment. */
 export function stripApiKeys(): void {
-  for (const key of Object.keys(process.env)) if (API_KEYS.test(key)) delete process.env[key]
+  for (const key of Object.keys(process.env)) if (HOST_ONLY(key)) delete process.env[key]
 }
 
 export function harnessEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !API_KEYS.test(key) && !RUNNER_ONLY.test(key)) env[key] = value
+    if (value !== undefined && !HOST_ONLY(key)) env[key] = value
   }
   ensurePnpmShim()
   try {
