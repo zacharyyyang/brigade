@@ -93,6 +93,7 @@ import { requireGuestRoom } from '../guests.js'
 import { hubs, scheduleUpdated, threadUpdated } from '../hub.js'
 import { codeFiles, findSource, readThreadFile, writeThreadFile } from '../runner-requests.js'
 import { contentTypeFor, isText } from '../library.js'
+import { isBareFileName } from '../library-fallback.js'
 import { projectWhere, usableProject } from '../projects.js'
 import { localPreviewUrl } from '../preview-gateway.js'
 import {
@@ -1031,6 +1032,21 @@ export const threads = new Hono<AppEnv>()
             ).filter((d) => d.path.startsWith(`${folder}/`) && d.path.endsWith(`/${path}`))
           : []
       if (named.length === 1) return fromLibrary(named[0]!)
+      // The same bare name anywhere in the workspace library, when exactly one file has it:
+      // a reply often names a file by its name alone ("cover.jpg"), whatever folder it is in.
+      // Two files of that name are no match: opening one of them would be a guess.
+      if (isBareFileName(path)) {
+        const anywhere = await db.document.findMany({
+          where: {
+            kind: 'library',
+            deletedAt: null,
+            OR: [{ path }, { path: { endsWith: `/${path}` } }],
+          },
+          take: 20,
+        })
+        const matches = anywhere.filter((row) => row.path === path || row.path.endsWith(`/${path}`))
+        if (matches.length === 1) return fromLibrary(matches[0]!)
+      }
       throw new HTTPException(result.error === 'not_found' ? 404 : 409, {
         message:
           result.error === 'not_found'
