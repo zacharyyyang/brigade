@@ -2,7 +2,7 @@
 // the experimental AI SDK harness packages (spec: "keep every import inside
 // one module of the runner package").
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
@@ -102,6 +102,7 @@ import {
   type ToolSpec,
 } from './tool-changes.js'
 import { claudeSettingsEnv, isReadOnlyRole } from './claude-settings.js'
+import { autoCompactWindow, claudeProjectDir, TRANSCRIPT_ROTATE_BYTES } from './context-window.js'
 import { CODEX_SETTINGS } from './codex-settings.js'
 import { harnessEnv } from './env.js'
 import { useSharedBridge } from '../shared-bridges.js'
@@ -2628,6 +2629,42 @@ export class HarnessThread {
       .finally(() => (this.browserStarting = false))
   }
 
+  /**
+   * A Claude Code thread whose transcript grew past TRANSCRIPT_ROTATE_BYTES starts on a new
+   * session instead of resuming it: near a provider's hard context limit the whole turn would be
+   * refused (a Gemini shell past 1M, say), where a fresh session carries Brigade's own history
+   * and answers normally. The old transcript is kept aside, never deleted.
+   */
+  private async rotateOversizedTranscript() {
+    if (this.spec.teammate.harness !== 'claude_code') return
+    const resume = this.saved?.resume as { data?: { claudeSessionId?: unknown } } | undefined
+    const sessionId = resume?.data?.claudeSessionId
+    if (typeof sessionId !== 'string' || !sessionId) return
+    const dir = claudeProjectDir(this.workDir)
+    const file = join(dir, `${sessionId}.jsonl`)
+    let size: number
+    try {
+      size = (await stat(file)).size
+    } catch {
+      return
+    }
+    if (size < TRANSCRIPT_ROTATE_BYTES) return
+    const aside = `${file}.bak-${Date.now()}`
+    await rename(file, aside).catch((error: unknown) =>
+      console.warn(`thread ${this.spec.sessionId}: transcript not rotated: ${errorMessage(error)}`),
+    )
+    // Its subagents' files go with it, when Claude Code kept any.
+    await rename(join(dir, sessionId), `${aside}-dir`).catch(() => undefined)
+    if (this.saved) {
+      const { resume: _dropped, ...rest } = this.saved
+      this.saved = rest
+      await this.persist()
+    }
+    console.warn(
+      `thread ${this.spec.sessionId}: transcript ${Math.round(size / 1_048_576)} MB, rotated to ${aside}`,
+    )
+  }
+
   private async attach(): Promise<Live> {
     if (this.live) return this.live
     const account = this.spec.account
@@ -2808,6 +2845,15 @@ export class HarnessThread {
                 protectConfig: !CLOUD,
                 readOnly: isReadOnlyRole(this.spec.teammate.instructions),
               }),
+              // A shell model's window is Claude Code's to learn here (context-window.ts): without
+              // it, a Gemini shell never compacted and went past its 1M limit.
+              ...(autoCompactWindow(this.spec.teammate.model)
+                ? {
+                    CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(
+                      autoCompactWindow(this.spec.teammate.model),
+                    ),
+                  }
+                : {}),
               ...(this.spec.suggestions ? { BRIGADE_PROMPT_SUGGESTIONS: '1' } : {}),
             },
       ...(this.runAs ? { runAs: this.runAs, thread: this.spec.sessionId } : {}),
@@ -2827,6 +2873,7 @@ export class HarnessThread {
         }
       }
     }
+    await this.rotateOversizedTranscript()
     const saved = savedResume(this.saved, this.spec, account)
     const resume = saved ? withTools(saved, tools) : undefined
     const session = await agent.createSession({
