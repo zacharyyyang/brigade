@@ -154,14 +154,14 @@ function useFilters(key: string): [Filters, (next: Partial<Filters>) => void] {
   }, [key])
   const change = useCallback(
     (next: Partial<Filters>) => {
-      setFilters((current) => {
-        const merged = { ...current, ...next }
-        writeAddress(merged)
-        saveBoard(key, { filters: merged })
-        return merged
-      })
+      // Out of the updater: React may run it while rendering, and replaceState there updates
+      // the Router during another component's render.
+      const merged = { ...filters, ...next }
+      setFilters(merged)
+      writeAddress(merged)
+      saveBoard(key, { filters: merged })
     },
-    [key],
+    [filters, key],
   )
   return [filters, change]
 }

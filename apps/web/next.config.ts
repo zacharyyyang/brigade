@@ -72,6 +72,9 @@ const CSP = [
 const nextConfig = async (phase: string): Promise<NextConfig> => ({
   // No `X-Powered-By: Next.js`: the framework is nobody's business (Google's CASA scan flags it).
   poweredByHeader: false,
+  // The indicator's default corner, bottom-left, is where the member menu's avatar sits: it
+  // covered it, so Settings could not be opened by mouse. Errors still surface either way.
+  devIndicators: { position: 'bottom-right' },
   env: {
     NEXT_PUBLIC_BUILD_ID: buildId,
     NEXT_PUBLIC_VERSION: version,
