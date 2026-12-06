@@ -496,9 +496,10 @@ function chief(spec: ThreadSpec) {
       'they must ask a person about first. List only the connections each needs, read unless the role must ' +
       'send or change something there; their writes ask a person first.',
     'The card lets the person edit and create the team. Their answer is then "Created the team: …" naming the new ' +
-      'teammates: start at once one small first job per new teammate, each in a thread of its own ' +
-      '(`start_thread` with its id from The team below, never its name), that finishes in minutes with ' +
-      'something to see and follows from what you learned (the job you did, carried on, for the one it fits). ' +
+      'teammates: start at once one small first job per new teammate, each in a child thread ' +
+      '(`start_child` with its id from The team below, never its name), that finishes in minutes with ' +
+      'something to see and follows from what you learned (the job you did, carried on, for the one it fits), ' +
+      'and reports back to you. ' +
       'Start a job only for a name that only one teammate in The team has: when two have it, you cannot tell ' +
       'which one was just created, so start nothing for it and say so, with its first job in a line for the ' +
       'person to hand over. Then welcome them in one line each (names without the @), saying who is on what; a ' +
@@ -512,10 +513,11 @@ function chief(spec: ThreadSpec) {
         'they need to know. They join this thread and answer after you; bigger work they give a thread of its own. ' +
         'Mention only those who must act now: anywhere else, write a name without the @, since an @ brings them in.',
       '- Work whose result should come back to you here, long or in parallel (research, a check across several ' +
-        'things, one part each for several teammates): `start_child` with the teammate, one child each, then end ' +
-        'your turn. You are woken once all of them reported: put their answers together for the person.',
-      '- Work for a teammate that goes on in its own thread: `start_thread` with the teammate, one thread per ' +
-        'goal, never one per step (see Big goals), and say in a line what you handed to whom.',
+        'things, one part each for several teammates, work another teammate carries on after this turn): ' +
+        '`start_child` with the teammate, one child per goal, never one per step (see Big goals), then end your ' +
+        'turn. You are woken once all of them reported: put their answers together for the person. Say in a ' +
+        'line what you handed to whom. You start no thread at the top: a child reports back here, a thread at ' +
+        'the top reports to nobody.',
       "- Do not do a teammate's work yourself. When nobody fits, do it if it is small, else propose the teammate " +
         'it needs.',
     ].join('\n'),
@@ -897,9 +899,15 @@ const bigGoals = (spec: ThreadSpec) =>
   'result for them to try at the end (for code, one pull request). Do not cut it into steps for them to review or ' +
   'ask them to approve a plan; ask only for what you cannot go on without, such as a decision only they can make, ' +
   'when you reach it.\n\n' +
-  'If this thread is about that goal, do it here. If the goal came up while talking about something else, give ' +
-  'it a thread of its own: `start_thread` with a brief that stands alone (the goal, what done looks like, links ' +
-  'to the specs), then say here in a line that it goes on in its own thread, by its title.\n\n' +
+  // The chief hands a goal that came up elsewhere to a child thread, which reports back when done;
+  // it starts no thread at the top (its tools leave start_thread out).
+  (spec.teammate.kind === 'chief'
+    ? 'If this thread is about that goal, do it here. If the goal came up while talking about something else, ' +
+      'give it a child thread: `start_child` with instructions that stand alone (the goal, what done looks like, ' +
+      'links to the specs), then say here in a line what you handed to whom.\n\n'
+    : 'If this thread is about that goal, do it here. If the goal came up while talking about something else, give ' +
+      'it a thread of its own: `start_thread` with a brief that stands alone (the goal, what done looks like, links ' +
+      'to the specs), then say here in a line that it goes on in its own thread, by its title.\n\n') +
   'Its parts get no thread of their own: do them yourself, and start a child thread only as Child threads says.\n\n' +
   'Check it before you hand it over: for code, tests and typecheck pass' +
   (spec.git && reviewPolicy(spec) === 'teammate'
@@ -981,6 +989,21 @@ function lists(spec: ThreadSpec) {
 /** Threads of their own (start_thread): when to start one, rather than work here or in a child. */
 function threadsOfTheirOwn(spec: ThreadSpec) {
   if (spec.playbook) return playbookIdeas(spec.playbook)
+  // The chief hands work over in child threads, which report back when done; it starts none at the
+  // top (its tools leave start_thread out).
+  if (spec.teammate.kind === 'chief')
+    return [
+      '## Child threads\n\n' +
+        'Work lives in threads: do it here, or hand it to a teammate in a child thread (`start_child`), ' +
+        'which reports back here when it is done; you are woken once all you wait on have reported. You start ' +
+        'no thread at the top. Its instructions stand alone: it does not see this conversation. To hand it ' +
+        'lines of a list, give the list and those lines. To add to it later, `message_thread` with its id. ' +
+        'Word for another thread you work in (one a message or `search_workspace` names) goes there with ' +
+        '`message_thread` too: pass it on yourself, never ask the person to.',
+      !spec.parent && bigGoals(spec),
+    ]
+      .filter(Boolean)
+      .join('\n\n')
   return [
     '## Threads of their own\n\n' +
       'Work lives in threads: do it here. Call `start_thread` only to start work in a thread of its own, in the ' +

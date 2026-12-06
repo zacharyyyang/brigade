@@ -512,8 +512,9 @@ function createAgent(
         ...libraryTools(library),
         ...(spec.git ? repoTools(checkoutRepo) : {}),
         // Threads it starts at the top, and writes in later; a playbook's run starts none outside it
-        // and writes only in its children (the API refuses them too).
-        ...startedThreadTools(callSchedule, { playbook: !!spec.playbook }),
+        // and writes only in its children (the API refuses them too). The chief starts none at the
+        // top either: what it hands over goes in a child thread, which reports back when done.
+        ...startedThreadTools(callSchedule, { playbook: !!spec.playbook, top: !chief }),
         // Schedules, triggers and wake-ups: only in a thread a person started (the API refuses them
         // elsewhere), never in a playbook's run, whose schedules' runs would be threads outside it.
         // A child thread a teammate started has wake-ups alone, and reports from the turn one brings.

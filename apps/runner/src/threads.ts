@@ -410,6 +410,8 @@ type Thread = {
     paused?: { waiting: boolean }
   }
   log: Promise<Log>
+  /** Saves of the log, one after another: two at once rename onto the same file. */
+  saving: Promise<void>
   /** Turns queued and not yet started, by teammate id. */
   waiting: Map<string, number>
   /**
@@ -2364,14 +2366,23 @@ export class Threads {
 
   private logFile = (sessionId: string) => join(paths.state, `${sessionId}.team.json`)
 
-  private async saveLog(sessionId: string) {
-    const log = await this.thread(sessionId).log
-    await mkdir(paths.state, { recursive: true, mode: 0o700 })
-    // Whole or not at all: a stop without warning keeps the previous log.
-    const temp = `${this.logFile(sessionId)}.${randomUUID()}.tmp`
-    await writeFile(temp, JSON.stringify(log), { mode: 0o600 })
-      .then(() => rename(temp, this.logFile(sessionId)))
+  /**
+   * Writes the log, one save at a time: a thread.note arriving while another save is in flight
+   * would otherwise rename onto the same file, which Windows refuses (EPERM).
+   */
+  private saveLog(sessionId: string) {
+    const thread = this.thread(sessionId)
+    thread.saving = thread.saving
+      .then(async () => {
+        const log = await thread.log
+        await mkdir(paths.state, { recursive: true, mode: 0o700 })
+        // Whole or not at all: a stop without warning keeps the previous log.
+        const temp = `${this.logFile(sessionId)}.${randomUUID()}.tmp`
+        await writeFile(temp, JSON.stringify(log), { mode: 0o600 })
+        await rename(temp, this.logFile(sessionId))
+      })
       .catch((error) => console.warn(`could not save thread log: ${String(error)}`))
+    return thread.saving
   }
 
   private thread(sessionId: string): Thread {
@@ -2396,6 +2407,7 @@ export class Threads {
           (text) => JSON.parse(text) as Log,
           () => empty,
         ),
+        saving: Promise.resolve(),
       }
       this.threads.set(sessionId, thread)
     }

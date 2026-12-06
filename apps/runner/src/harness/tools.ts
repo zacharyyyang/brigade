@@ -1789,7 +1789,7 @@ export function libraryTools(options: {
  */
 export function startedThreadTools(
   call: ScheduleCaller,
-  options: { playbook: boolean },
+  options: { playbook: boolean; top?: boolean },
 ): Record<string, Tool> {
   const message = (description: string, threadId: string) =>
     tool({
@@ -1816,6 +1816,18 @@ export function startedThreadTools(
         'Write in one of your child threads (threadId, from list_children), which carries on and reports to you ' +
           'again. Nowhere else.',
         'One of your child threads',
+      ),
+    }
+  // The chief starts no thread at the top: work it hands over is a child thread (start_child), which
+  // reports back here when done. A thread at the top would report to nobody.
+  if (options.top === false)
+    return {
+      message_thread: message(
+        'Write in another thread: one of your child threads (from list_children), which carries on and reports ' +
+          'to you again, or another thread you work in (one a person gave you, such as a thread a message or ' +
+          'search_workspace names), where its teammate reads it and answers there. Nowhere else. To talk to a ' +
+          'person, open a ticket instead.',
+        'One of your child threads, or another thread you work in',
       ),
     }
   return {
