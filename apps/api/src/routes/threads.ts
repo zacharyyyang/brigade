@@ -1395,7 +1395,8 @@ export const threads = new Hono<AppEnv>()
       text: input.text,
       attachmentIds: input.attachmentIds,
       projectId,
-      effort: input.effort ?? null,
+      // Undefined here is "not picked": startThread gives a new thread Max for it.
+      effort: input.effort,
       ...(listItemIds ? { listItemIds } : {}),
       // The member's box gets the message back: no failed thread of it is left.
       dropUnstarted: true,

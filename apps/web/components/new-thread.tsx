@@ -326,8 +326,8 @@ export function useThreadDraft() {
   const [accountId, setAccountId] = useState<string>()
   // The project picked in the box; unset: the page's, else the one picked last.
   const [projectId, setProjectId] = useState<string>()
-  // How hard its teammates think, from the + menu; null: the harness's default.
-  const [effort, setEffort] = useState<Effort | null>(null)
+  // How hard its teammates think, from the + menu: Max unless picked otherwise.
+  const [effort, setEffort] = useState<Effort | null>('max')
   const files = useUploads()
   return {
     text,
@@ -569,7 +569,8 @@ export function NewThread({
         text: message,
         attachmentIds,
         ...(projectId !== 'none' && { projectId }),
-        ...(effortValue && { effort: effortValue }),
+        // Always sent: null is Default, which a new thread takes only when picked.
+        effort: effortValue,
       },
     })
 
@@ -647,9 +648,9 @@ export function NewThread({
     try {
       const thread = await create(text, only === undefined ? files.ids : [])
       if (only === undefined) files.clear()
-      // The effort went with that thread; the next one starts on Default, even from a
+      // The effort went with that thread; the next one starts on Max again, even from a
       // draft that outlives the box (the threads panel).
-      setEffortValue(null)
+      setEffortValue('max')
       if (onStarted) {
         if (only === undefined) setText('')
         setBusy(false)

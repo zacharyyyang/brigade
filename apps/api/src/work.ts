@@ -612,7 +612,8 @@ export async function startThread(
         ...(input.startedFromId ? { startedFromId: input.startedFromId } : {}),
         ...(input.projectId ? { projectId: input.projectId } : {}),
         ...(input.initiativeId ? { initiativeId: input.initiativeId } : {}),
-        ...(input.effort ? { effort: input.effort } : {}),
+        // A new thread thinks at Max unless told otherwise: null is Default, chosen on purpose.
+        effort: input.effort === undefined ? 'max' : input.effort,
         ...(input.playbookRunId ? { playbookRunId: input.playbookRunId } : {}),
         ...(input.quiet ? { quiet: true } : {}),
         ...(input.chiefPassId ? { chiefPassId: input.chiefPassId } : {}),
