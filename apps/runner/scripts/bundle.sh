@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # A clean environment: nested pnpm commands misbehave under `pnpm run`.
-PNPM="env -i PATH=$PATH HOME=$HOME pnpm"
+PNPM() { env -i PATH="$PATH" HOME="$HOME" pnpm "$@"; }
 # A fixed folder, not mktemp's: pnpm writes it into the shims in node_modules/.bin.
 OUT=/tmp/brigade-runner-bundle
 rm -rf "$OUT" && mkdir -p "$OUT"
@@ -12,9 +12,9 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 quiet() {
   "$@" >"$OUT/log" 2>&1 || { cat "$OUT/log" >&2; rm -rf "$OUT"; exit 1; }
 }
-quiet $PNPM --filter @brigade/contracts build
-quiet $PNPM --filter @brigade/runner build
-quiet $PNPM --filter @brigade/runner --prod deploy "$OUT/runner"
+quiet PNPM --filter @brigade/contracts build
+quiet PNPM --filter @brigade/runner build
+quiet PNPM --filter @brigade/runner --prod deploy "$OUT/runner"
 # .modules.yaml is pnpm's record of the install, with its time and this machine's store path.
 rm -rf "$OUT/runner/src" "$OUT/runner/tsconfig.json" "$OUT/runner/scripts" "$OUT/runner/node_modules/.modules.yaml"
 # Windows creates no symbolic links without Developer Mode or an administrator, so its installer
@@ -22,7 +22,9 @@ rm -rf "$OUT/runner/src" "$OUT/runner/tsconfig.json" "$OUT/runner/scripts" "$OUT
 # this list: one "path<TAB>target" line per link, both relative to runner/ (all link folders).
 (cd "$OUT/runner" && find . -type l | LC_ALL=C sort | while IFS= read -r link; do
   [ -d "$link" ] || { echo "$link: a link to a file, which install.ps1 cannot make" >&2; exit 1; }
-  printf '%s\t%s\n' "${link#./}" "$(readlink "$link")"
+  # Relative to the link's own folder: the Windows installer resolves each target from there,
+  # and an absolute /tmp path would resolve to C:\tmp on the member's machine and point at nothing.
+  printf '%s\t%s\n' "${link#./}" "$(realpath --relative-to="$(dirname "$link")" "$(readlink "$link")")"
 done) >"$OUT/runner/.symlinks"
 mkdir -p bundle
 if tar --version 2>/dev/null | grep -q 'GNU tar'; then
