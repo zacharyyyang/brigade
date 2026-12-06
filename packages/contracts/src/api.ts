@@ -109,6 +109,8 @@ export const CreateTeammate = z
   .object({
     name: z.string().trim().min(1).max(80),
     title: TeammateTitle.default(''),
+    /** An emoji shown as its avatar; unset draws a pebble from its id. */
+    avatar: z.string().trim().max(16).nullable().default(null),
     instructions: z.string().max(20_000).default(''),
     /** Pi only with the pi_harness feature: the API refuses it to others. */
     harness: TeammateHarness.default('claude_code'),
@@ -135,6 +137,8 @@ export type Caps = z.infer<typeof Caps>
 export const UpdateTeammate = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   title: TeammateTitle.optional(),
+  /** null: draw a pebble from its id again. */
+  avatar: z.string().trim().max(16).nullable().optional(),
   instructions: z.string().max(20_000).optional(),
   harness: TeammateHarness.optional(),
   /** Checked against the teammate's harness by the API, which knows the stored one. */

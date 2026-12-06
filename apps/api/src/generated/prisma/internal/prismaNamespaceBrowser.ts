@@ -453,6 +453,7 @@ export const TeammateScalarFieldEnum = {
   workspaceId: 'workspaceId',
   name: 'name',
   title: 'title',
+  avatar: 'avatar',
   kind: 'kind',
   instructions: 'instructions',
   harness: 'harness',

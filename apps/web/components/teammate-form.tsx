@@ -13,6 +13,8 @@ import type { Teammate } from '@/lib/api'
 export type TeammateInput = {
   name: string
   title: string
+  /** An emoji drawn as its avatar; null: a pebble drawn from its id. */
+  avatar: string | null
   instructions: string
   harness: TeammateHarness
   model: string | null
@@ -48,6 +50,7 @@ export function TeammateForm({
       await onSubmit({
         name: String(form.get('name')),
         title: String(form.get('title') ?? ''),
+        avatar: String(form.get('avatar') ?? '').trim() || null,
         instructions: String(form.get('instructions') ?? ''),
         harness,
         model,
@@ -91,6 +94,22 @@ export function TeammateForm({
           maxLength={40}
         />
         <p className="text-xs text-muted-foreground">Shown as a badge beside its name.</p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="avatar">Avatar</Label>
+        <div className="flex items-center gap-3">
+          <Input
+            id="avatar"
+            name="avatar"
+            defaultValue={initial?.avatar ?? ''}
+            placeholder="👮"
+            maxLength={16}
+            className="w-24 text-center text-lg"
+          />
+          <p className="text-xs text-muted-foreground">
+            One emoji, e.g. 👮 🚓 🕵️ 🛡️. Empty: a pebble drawn from the teammate’s id.
+          </p>
+        </div>
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="instructions">Role instructions</Label>

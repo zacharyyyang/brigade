@@ -201,11 +201,34 @@ export function TeammateAvatar({
   teammate,
   className,
 }: {
-  teammate: Pick<Teammate, 'name'> & { id?: string; kind?: Teammate['kind'] }
+  teammate: Pick<Teammate, 'name'> & {
+    id?: string
+    kind?: Teammate['kind']
+    /** An emoji drawn as its avatar; null: a pebble drawn from its id. */
+    avatar?: string | null
+  }
   className?: string
 }) {
   const dashboard = useContext(DashboardContext)
-  const kind = teammate.kind ?? dashboard?.teammates.find((t) => t.id === teammate.id)?.kind
+  const found = teammate.id ? dashboard?.teammates.find((t) => t.id === teammate.id) : undefined
+  const kind = teammate.kind ?? found?.kind
+  const avatar = teammate.avatar ?? found?.avatar
+  if (avatar)
+    return (
+      <span
+        role="img"
+        aria-label={teammate.name}
+        title={teammate.name}
+        className={cn(
+          'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary',
+          className ?? 'size-6',
+        )}
+        style={{ containerType: 'size' }}
+      >
+        {/* Sized to the box, whatever size the caller picked. */}
+        <span className="text-[70cqw] leading-none select-none">{avatar}</span>
+      </span>
+    )
   return (
     <PebbleAvatar
       seed={teammate.id ?? teammate.name}

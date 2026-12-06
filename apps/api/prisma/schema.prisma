@@ -539,6 +539,8 @@ model Teammate {
   name                  String
   /// Free text shown as a badge beside its name, e.g. "Software engineer".
   title                 String                 @default("")
+  /// An emoji shown as its avatar, instead of the pebble its id draws (components/pebble-avatar.tsx).
+  avatar                String?
   kind                  TeammateKind           @default(teammate)
   instructions          String                 @default("")
   harness               Harness                @default(claude_code)

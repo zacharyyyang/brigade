@@ -522,6 +522,8 @@ export type Teammate = {
   name: string
   /** Free text shown as a badge beside its name, e.g. "Software engineer"; empty for none. */
   title: string
+  /** An emoji drawn as its avatar; null: a pebble drawn from its id. */
+  avatar?: string | null
   /** chief: the teammate every workspace has, which sets up the team and routes work. */
   kind: 'teammate' | 'chief'
   instructions: string

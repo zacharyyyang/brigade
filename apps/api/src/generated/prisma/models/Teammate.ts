@@ -30,6 +30,7 @@ export type TeammateMinAggregateOutputType = {
   workspaceId: string | null
   name: string | null
   title: string | null
+  avatar: string | null
   kind: $Enums.TeammateKind | null
   instructions: string | null
   harness: $Enums.Harness | null
@@ -46,6 +47,7 @@ export type TeammateMaxAggregateOutputType = {
   workspaceId: string | null
   name: string | null
   title: string | null
+  avatar: string | null
   kind: $Enums.TeammateKind | null
   instructions: string | null
   harness: $Enums.Harness | null
@@ -62,6 +64,7 @@ export type TeammateCountAggregateOutputType = {
   workspaceId: number
   name: number
   title: number
+  avatar: number
   kind: number
   instructions: number
   harness: number
@@ -82,6 +85,7 @@ export type TeammateMinAggregateInputType = {
   workspaceId?: true
   name?: true
   title?: true
+  avatar?: true
   kind?: true
   instructions?: true
   harness?: true
@@ -98,6 +102,7 @@ export type TeammateMaxAggregateInputType = {
   workspaceId?: true
   name?: true
   title?: true
+  avatar?: true
   kind?: true
   instructions?: true
   harness?: true
@@ -114,6 +119,7 @@ export type TeammateCountAggregateInputType = {
   workspaceId?: true
   name?: true
   title?: true
+  avatar?: true
   kind?: true
   instructions?: true
   harness?: true
@@ -205,6 +211,7 @@ export type TeammateGroupByOutputType = {
   workspaceId: string
   name: string
   title: string
+  avatar: string | null
   kind: $Enums.TeammateKind
   instructions: string
   harness: $Enums.Harness
@@ -244,6 +251,7 @@ export type TeammateWhereInput = {
   workspaceId?: Prisma.StringFilter<"Teammate"> | string
   name?: Prisma.StringFilter<"Teammate"> | string
   title?: Prisma.StringFilter<"Teammate"> | string
+  avatar?: Prisma.StringNullableFilter<"Teammate"> | string | null
   kind?: Prisma.EnumTeammateKindFilter<"Teammate"> | $Enums.TeammateKind
   instructions?: Prisma.StringFilter<"Teammate"> | string
   harness?: Prisma.EnumHarnessFilter<"Teammate"> | $Enums.Harness
@@ -283,6 +291,7 @@ export type TeammateOrderByWithRelationInput = {
   workspaceId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   title?: Prisma.SortOrder
+  avatar?: Prisma.SortOrderInput | Prisma.SortOrder
   kind?: Prisma.SortOrder
   instructions?: Prisma.SortOrder
   harness?: Prisma.SortOrder
@@ -325,6 +334,7 @@ export type TeammateWhereUniqueInput = Prisma.AtLeast<{
   workspaceId?: Prisma.StringFilter<"Teammate"> | string
   name?: Prisma.StringFilter<"Teammate"> | string
   title?: Prisma.StringFilter<"Teammate"> | string
+  avatar?: Prisma.StringNullableFilter<"Teammate"> | string | null
   kind?: Prisma.EnumTeammateKindFilter<"Teammate"> | $Enums.TeammateKind
   instructions?: Prisma.StringFilter<"Teammate"> | string
   harness?: Prisma.EnumHarnessFilter<"Teammate"> | $Enums.Harness
@@ -364,6 +374,7 @@ export type TeammateOrderByWithAggregationInput = {
   workspaceId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   title?: Prisma.SortOrder
+  avatar?: Prisma.SortOrderInput | Prisma.SortOrder
   kind?: Prisma.SortOrder
   instructions?: Prisma.SortOrder
   harness?: Prisma.SortOrder
@@ -388,6 +399,7 @@ export type TeammateScalarWhereWithAggregatesInput = {
   workspaceId?: Prisma.StringWithAggregatesFilter<"Teammate"> | string
   name?: Prisma.StringWithAggregatesFilter<"Teammate"> | string
   title?: Prisma.StringWithAggregatesFilter<"Teammate"> | string
+  avatar?: Prisma.StringNullableWithAggregatesFilter<"Teammate"> | string | null
   kind?: Prisma.EnumTeammateKindWithAggregatesFilter<"Teammate"> | $Enums.TeammateKind
   instructions?: Prisma.StringWithAggregatesFilter<"Teammate"> | string
   harness?: Prisma.EnumHarnessWithAggregatesFilter<"Teammate"> | $Enums.Harness
@@ -405,6 +417,7 @@ export type TeammateCreateInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -444,6 +457,7 @@ export type TeammateUncheckedCreateInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -481,6 +495,7 @@ export type TeammateUpdateInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -520,6 +535,7 @@ export type TeammateUncheckedUpdateInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -558,6 +574,7 @@ export type TeammateCreateManyInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -575,6 +592,7 @@ export type TeammateUpdateManyMutationInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -593,6 +611,7 @@ export type TeammateUncheckedUpdateManyInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -621,6 +640,7 @@ export type TeammateCountOrderByAggregateInput = {
   workspaceId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   title?: Prisma.SortOrder
+  avatar?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   instructions?: Prisma.SortOrder
   harness?: Prisma.SortOrder
@@ -639,6 +659,7 @@ export type TeammateMaxOrderByAggregateInput = {
   workspaceId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   title?: Prisma.SortOrder
+  avatar?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   instructions?: Prisma.SortOrder
   harness?: Prisma.SortOrder
@@ -655,6 +676,7 @@ export type TeammateMinOrderByAggregateInput = {
   workspaceId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   title?: Prisma.SortOrder
+  avatar?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   instructions?: Prisma.SortOrder
   harness?: Prisma.SortOrder
@@ -1030,6 +1052,7 @@ export type TeammateCreateWithoutWorkspaceInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1067,6 +1090,7 @@ export type TeammateUncheckedCreateWithoutWorkspaceInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1134,6 +1158,7 @@ export type TeammateScalarWhereInput = {
   workspaceId?: Prisma.StringFilter<"Teammate"> | string
   name?: Prisma.StringFilter<"Teammate"> | string
   title?: Prisma.StringFilter<"Teammate"> | string
+  avatar?: Prisma.StringNullableFilter<"Teammate"> | string | null
   kind?: Prisma.EnumTeammateKindFilter<"Teammate"> | $Enums.TeammateKind
   instructions?: Prisma.StringFilter<"Teammate"> | string
   harness?: Prisma.EnumHarnessFilter<"Teammate"> | $Enums.Harness
@@ -1151,6 +1176,7 @@ export type TeammateCreateWithoutSessionsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1189,6 +1215,7 @@ export type TeammateUncheckedCreateWithoutSessionsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1241,6 +1268,7 @@ export type TeammateUpdateWithoutSessionsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1279,6 +1307,7 @@ export type TeammateUncheckedUpdateWithoutSessionsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1315,6 +1344,7 @@ export type TeammateCreateWithoutTasksInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1353,6 +1383,7 @@ export type TeammateUncheckedCreateWithoutTasksInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1394,6 +1425,7 @@ export type TeammateCreateWithoutTasksCreatedInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1432,6 +1464,7 @@ export type TeammateUncheckedCreateWithoutTasksCreatedInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1484,6 +1517,7 @@ export type TeammateUpdateWithoutTasksInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1522,6 +1556,7 @@ export type TeammateUncheckedUpdateWithoutTasksInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1569,6 +1604,7 @@ export type TeammateUpdateWithoutTasksCreatedInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1607,6 +1643,7 @@ export type TeammateUncheckedUpdateWithoutTasksCreatedInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1643,6 +1680,7 @@ export type TeammateCreateWithoutSchedulesInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1681,6 +1719,7 @@ export type TeammateUncheckedCreateWithoutSchedulesInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1722,6 +1761,7 @@ export type TeammateCreateWithoutSchedulesCreatedInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1760,6 +1800,7 @@ export type TeammateUncheckedCreateWithoutSchedulesCreatedInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -1812,6 +1853,7 @@ export type TeammateUpdateWithoutSchedulesInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1850,6 +1892,7 @@ export type TeammateUncheckedUpdateWithoutSchedulesInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1897,6 +1940,7 @@ export type TeammateUpdateWithoutSchedulesCreatedInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1935,6 +1979,7 @@ export type TeammateUncheckedUpdateWithoutSchedulesCreatedInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -1971,6 +2016,7 @@ export type TeammateCreateWithoutWakeupsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2009,6 +2055,7 @@ export type TeammateUncheckedCreateWithoutWakeupsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2061,6 +2108,7 @@ export type TeammateUpdateWithoutWakeupsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2099,6 +2147,7 @@ export type TeammateUncheckedUpdateWithoutWakeupsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2135,6 +2184,7 @@ export type TeammateCreateWithoutReplyWatchesInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2173,6 +2223,7 @@ export type TeammateUncheckedCreateWithoutReplyWatchesInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2225,6 +2276,7 @@ export type TeammateUpdateWithoutReplyWatchesInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2263,6 +2315,7 @@ export type TeammateUncheckedUpdateWithoutReplyWatchesInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2299,6 +2352,7 @@ export type TeammateCreateWithoutThreadSeatsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2337,6 +2391,7 @@ export type TeammateUncheckedCreateWithoutThreadSeatsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2389,6 +2444,7 @@ export type TeammateUpdateWithoutThreadSeatsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2427,6 +2483,7 @@ export type TeammateUncheckedUpdateWithoutThreadSeatsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2463,6 +2520,7 @@ export type TeammateCreateWithoutPullRequestsAuthoredInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2501,6 +2559,7 @@ export type TeammateUncheckedCreateWithoutPullRequestsAuthoredInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2553,6 +2612,7 @@ export type TeammateUpdateWithoutPullRequestsAuthoredInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2591,6 +2651,7 @@ export type TeammateUncheckedUpdateWithoutPullRequestsAuthoredInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2627,6 +2688,7 @@ export type TeammateCreateWithoutPullRequestReviewsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2665,6 +2727,7 @@ export type TeammateUncheckedCreateWithoutPullRequestReviewsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2717,6 +2780,7 @@ export type TeammateUpdateWithoutPullRequestReviewsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2755,6 +2819,7 @@ export type TeammateUncheckedUpdateWithoutPullRequestReviewsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2791,6 +2856,7 @@ export type TeammateCreateWithoutSavedCredentialsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2829,6 +2895,7 @@ export type TeammateUncheckedCreateWithoutSavedCredentialsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2881,6 +2948,7 @@ export type TeammateUpdateWithoutSavedCredentialsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2919,6 +2987,7 @@ export type TeammateUncheckedUpdateWithoutSavedCredentialsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -2955,6 +3024,7 @@ export type TeammateCreateWithoutCredentialGrantsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -2993,6 +3063,7 @@ export type TeammateUncheckedCreateWithoutCredentialGrantsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3045,6 +3116,7 @@ export type TeammateUpdateWithoutCredentialGrantsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3083,6 +3155,7 @@ export type TeammateUncheckedUpdateWithoutCredentialGrantsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3119,6 +3192,7 @@ export type TeammateCreateWithoutGrantsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3157,6 +3231,7 @@ export type TeammateUncheckedCreateWithoutGrantsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3209,6 +3284,7 @@ export type TeammateUpdateWithoutGrantsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3247,6 +3323,7 @@ export type TeammateUncheckedUpdateWithoutGrantsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3283,6 +3360,7 @@ export type TeammateCreateWithoutConnectionCallsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3321,6 +3399,7 @@ export type TeammateUncheckedCreateWithoutConnectionCallsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3373,6 +3452,7 @@ export type TeammateUpdateWithoutConnectionCallsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3411,6 +3491,7 @@ export type TeammateUncheckedUpdateWithoutConnectionCallsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3447,6 +3528,7 @@ export type TeammateCreateWithoutTriggersInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3485,6 +3567,7 @@ export type TeammateUncheckedCreateWithoutTriggersInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3537,6 +3620,7 @@ export type TeammateUpdateWithoutTriggersInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3575,6 +3659,7 @@ export type TeammateUncheckedUpdateWithoutTriggersInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3611,6 +3696,7 @@ export type TeammateCreateWithoutDocumentsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3649,6 +3735,7 @@ export type TeammateUncheckedCreateWithoutDocumentsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3701,6 +3788,7 @@ export type TeammateUpdateWithoutDocumentsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3739,6 +3827,7 @@ export type TeammateUncheckedUpdateWithoutDocumentsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3775,6 +3864,7 @@ export type TeammateCreateWithoutLibraryFolderGrantsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3813,6 +3903,7 @@ export type TeammateUncheckedCreateWithoutLibraryFolderGrantsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3865,6 +3956,7 @@ export type TeammateUpdateWithoutLibraryFolderGrantsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3903,6 +3995,7 @@ export type TeammateUncheckedUpdateWithoutLibraryFolderGrantsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -3939,6 +4032,7 @@ export type TeammateCreateWithoutPlaybookInstallationsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -3977,6 +4071,7 @@ export type TeammateUncheckedCreateWithoutPlaybookInstallationsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -4029,6 +4124,7 @@ export type TeammateUpdateWithoutPlaybookInstallationsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4067,6 +4163,7 @@ export type TeammateUncheckedUpdateWithoutPlaybookInstallationsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4103,6 +4200,7 @@ export type TeammateCreateWithoutBackupsInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -4141,6 +4239,7 @@ export type TeammateUncheckedCreateWithoutBackupsInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -4193,6 +4292,7 @@ export type TeammateUpdateWithoutBackupsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4231,6 +4331,7 @@ export type TeammateUncheckedUpdateWithoutBackupsInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4267,6 +4368,7 @@ export type TeammateCreateWithoutInitiativesInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -4305,6 +4407,7 @@ export type TeammateUncheckedCreateWithoutInitiativesInput = {
   workspaceId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -4357,6 +4460,7 @@ export type TeammateUpdateWithoutInitiativesInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4395,6 +4499,7 @@ export type TeammateUncheckedUpdateWithoutInitiativesInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4431,6 +4536,7 @@ export type TeammateCreateManyWorkspaceInput = {
   organizationId: string
   name: string
   title?: string
+  avatar?: string | null
   kind?: $Enums.TeammateKind
   instructions?: string
   harness?: $Enums.Harness
@@ -4448,6 +4554,7 @@ export type TeammateUpdateWithoutWorkspaceInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4485,6 +4592,7 @@ export type TeammateUncheckedUpdateWithoutWorkspaceInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4522,6 +4630,7 @@ export type TeammateUncheckedUpdateManyWithoutWorkspaceInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   title?: Prisma.StringFieldUpdateOperationsInput | string
+  avatar?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   kind?: Prisma.EnumTeammateKindFieldUpdateOperationsInput | $Enums.TeammateKind
   instructions?: Prisma.StringFieldUpdateOperationsInput | string
   harness?: Prisma.EnumHarnessFieldUpdateOperationsInput | $Enums.Harness
@@ -4742,6 +4851,7 @@ export type TeammateSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   workspaceId?: boolean
   name?: boolean
   title?: boolean
+  avatar?: boolean
   kind?: boolean
   instructions?: boolean
   harness?: boolean
@@ -4782,6 +4892,7 @@ export type TeammateSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   workspaceId?: boolean
   name?: boolean
   title?: boolean
+  avatar?: boolean
   kind?: boolean
   instructions?: boolean
   harness?: boolean
@@ -4801,6 +4912,7 @@ export type TeammateSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   workspaceId?: boolean
   name?: boolean
   title?: boolean
+  avatar?: boolean
   kind?: boolean
   instructions?: boolean
   harness?: boolean
@@ -4820,6 +4932,7 @@ export type TeammateSelectScalar = {
   workspaceId?: boolean
   name?: boolean
   title?: boolean
+  avatar?: boolean
   kind?: boolean
   instructions?: boolean
   harness?: boolean
@@ -4832,7 +4945,7 @@ export type TeammateSelectScalar = {
   updatedAt?: boolean
 }
 
-export type TeammateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "name" | "title" | "kind" | "instructions" | "harness" | "model" | "caps" | "permissionPolicy" | "libraryAccess" | "archivedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["teammate"]>
+export type TeammateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "name" | "title" | "avatar" | "kind" | "instructions" | "harness" | "model" | "caps" | "permissionPolicy" | "libraryAccess" | "archivedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["teammate"]>
 export type TeammateInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   sessions?: boolean | Prisma.Teammate$sessionsArgs<ExtArgs>
@@ -4901,6 +5014,10 @@ export type $TeammatePayload<ExtArgs extends runtime.Types.Extensions.InternalAr
      * Free text shown as a badge beside its name, e.g. "Software engineer".
      */
     title: string
+    /**
+     * An emoji shown as its avatar, instead of the pebble its id draws (components/pebble-avatar.tsx).
+     */
+    avatar: string | null
     kind: $Enums.TeammateKind
     instructions: string
     harness: $Enums.Harness
@@ -5369,6 +5486,7 @@ export interface TeammateFieldRefs {
   readonly workspaceId: Prisma.FieldRef<"Teammate", 'String'>
   readonly name: Prisma.FieldRef<"Teammate", 'String'>
   readonly title: Prisma.FieldRef<"Teammate", 'String'>
+  readonly avatar: Prisma.FieldRef<"Teammate", 'String'>
   readonly kind: Prisma.FieldRef<"Teammate", 'TeammateKind'>
   readonly instructions: Prisma.FieldRef<"Teammate", 'String'>
   readonly harness: Prisma.FieldRef<"Teammate", 'Harness'>
