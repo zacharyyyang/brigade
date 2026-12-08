@@ -2,6 +2,7 @@
 // the experimental AI SDK harness packages (spec: "keep every import inside
 // one module of the runner package").
 import { randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
@@ -2978,6 +2979,18 @@ export class HarnessThread {
    * comes, never held whole: sent from there as it streams (uploads.ts).
    */
   private async stageFile(file: string, max: number, what: string) {
+    // On Windows Node reads it itself: spawning a POSIX head rested on the Git for Windows on the
+    // runner's PATH, and a machine whose PATH fronted another msys tree could not load it at all
+    // (0xC0000142), refusing every save to the library. Elsewhere head reads it as the teammate's
+    // user, which Node here cannot.
+    if (process.platform === 'win32') {
+      const source = createReadStream(resolvePath(this.workDir, file), { end: max })
+      try {
+        return await stageStream(source, max, what)
+      } catch (error) {
+        throw new Error(`Could not read ${file}: ${errorMessage(error)}`)
+      }
+    }
     const net = this.runAs ? await threadNet(this.spec.sessionId) : null
     const [command, args] = readCommand(
       resolvePath(this.workDir, file),
@@ -3229,6 +3242,16 @@ async function readAs(
   /** Its thread, when it has namespaces of its own: its /tmp is read in them (readCommand). */
   thread?: string,
 ): Promise<Buffer> {
+  // As stageFile: on Windows Node reads it, where head could not load (0xC0000142) and no
+  // teammate user has to be borrowed; elsewhere head reads it as that user.
+  if (process.platform === 'win32') {
+    const bytes = await readFile(file).catch((error: unknown) => {
+      throw new Error(`Could not read ${file}: ${errorMessage(error)}`)
+    })
+    if (bytes.byteLength > max)
+      throw new Error(`${what} can be up to ${Math.round(max / (1024 * 1024))} MB`)
+    return bytes
+  }
   const [command, args] = readCommand(file, max, runAs, thread)
   const { stdout } = await execFileAsync(command, args, {
     cwd: '/',

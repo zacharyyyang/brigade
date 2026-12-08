@@ -191,12 +191,16 @@ export class Updater {
       ]
     }
     const ok = await new Promise<boolean>((resolve) => {
+      // Piped, not inherited: the app starts the runner without a console, and a PowerShell
+      // that inherits no handles fails to start at all (0xC0000142).
       const child = spawn(command[0], command[1], {
         cwd: INSTALL_DIR,
         env: { ...process.env, BRIGADE_INSTALL_DIR: INSTALL_DIR, BRIGADE_INSTALL_STEP: step },
-        stdio: 'inherit',
+        stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       })
+      child.stdout?.on('data', (chunk: Buffer) => process.stdout.write(chunk))
+      child.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk))
       child.on('error', () => resolve(false))
       child.on('close', (code) => resolve(code === 0))
     })
