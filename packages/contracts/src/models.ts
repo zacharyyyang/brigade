@@ -102,6 +102,12 @@ const CODEX_MODELS = [
     effort: 'medium',
   },
   {
+    id: 'gpt-6.1-terra',
+    label: 'GPT-6.1 Terra',
+    description: 'Efficient model that excels at visual understanding and computer use.',
+    effort: 'low',
+  },
+  {
     id: 'gpt-6-astra',
     label: 'GPT-6 Astra',
     description: 'Previous frontier model.',
