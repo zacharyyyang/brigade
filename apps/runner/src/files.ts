@@ -105,10 +105,22 @@ export async function readThreadFile(request: Request): Promise<Result> {
     return { ...base, ok: false, error: 'Not an image or PDF' }
   for (const teammateId of request.teammateIds) {
     const { user, dir } = workDir(teammateId, request.sessionId)
-    const path = isAbsolute(request.path) ? request.path : join(dir, request.path)
-    const target = await real(path, user)
-    if (!target) continue
     const [own, library] = await Promise.all([real(dir, user), real(libraryDirFor(teammateId))])
+    // A message names a file by its name alone, and an upload of the thread's sits under its
+    // attachments folder: that one is tried when the working folder holds no such name.
+    const tried = isAbsolute(request.path)
+      ? [request.path]
+      : [join(dir, request.path), join(dir, 'attachments', request.path)]
+    let target: string | undefined
+    for (const candidate of tried) {
+      const found = await real(candidate, user)
+      if (found) {
+        target = found
+        break
+      }
+    }
+    if (!target) continue
+    const path = isAbsolute(request.path) ? request.path : join(dir, request.path)
     const roots = [own, library].filter((r): r is string => Boolean(r))
     if (!roots.some((root) => inside(root, target))) continue
     try {
