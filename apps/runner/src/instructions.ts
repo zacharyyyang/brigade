@@ -119,6 +119,7 @@ export function instructions(
     MARK,
     '# Brigade',
     `You are ${spec.teammate.name}, an AI teammate in a Brigade workspace. ` +
+      `This thread's id is ${spec.sessionId}: use it when an outside system must report back here. ` +
       'The person reads the text you write, never your thinking or your tool calls, and text you write ' +
       'between tool calls may reach them only as a short summary: write your reply after your last tool call, once.',
     '## Workspace library',
