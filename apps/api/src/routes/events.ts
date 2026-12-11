@@ -11,6 +11,9 @@ import { stripeAccountOf } from '../connectors/stripe.js'
 import { accountKey, readStripeEvent, verifyStripe } from '../subscriptions/stripe.js'
 import { dispatch, findTrigger } from '../triggers.js'
 import { keepInbound, onInbound } from '../inbound.js'
+import { noteInThread } from '../thread-notes.js'
+import { loadThread } from '../thread-spec.js'
+import { promptThread } from '../work.js'
 import { openSecret } from '../vault.js'
 import { received as mailReceived } from '../mail/inbound.js'
 import { statusChanged as mailStatus } from '../mail/outbound.js'
@@ -212,6 +215,53 @@ export const customApps = new Hono().post('/:token', async (c) => {
     payload,
   })
   return c.json({ ok: true, duplicate }, duplicate ? 200 : 202)
+})
+
+/**
+ * A note for a thread, from a custom app (a bridge reporting an outside run): it lands in that
+ * thread as a note, and starts no thread and no turn. Same URL and signature as the trigger.
+ */
+export const threadNotes = new Hono().post('/:token', async (c) => {
+  const trigger = await findTrigger(c.req.param('token'))
+  if (!trigger) return c.json({ error: 'Unknown webhook' }, 404)
+  const scope: Scope = { organizationId: trigger.organizationId, workspaceId: trigger.workspaceId }
+  const body = await c.req.text()
+  if (body.length > MAX_BODY) return c.json({ error: 'Payload too large' }, 413)
+  if (trigger.verification === 'hmac') {
+    if (!trigger.verificationSecretId) return c.json({ error: 'No signing secret' }, 401)
+    const { secret } = await openSecret<SigningSecret>(
+      scoped(scope),
+      scope,
+      trigger.verificationSecretId,
+    )
+    if (!verifyHmac(c.req.header('x-brigade-signature'), body, secret))
+      return c.json({ error: 'Bad signature' }, 401)
+  }
+  let payload: { threadId?: unknown; text?: unknown; wake?: unknown }
+  try {
+    payload = JSON.parse(body) as { threadId?: unknown; text?: unknown; wake?: unknown }
+  } catch {
+    return c.json({ error: 'A JSON body with threadId and text' }, 400)
+  }
+  const threadId = typeof payload.threadId === 'string' ? payload.threadId : ''
+  const text = typeof payload.text === 'string' ? payload.text.trim() : ''
+  if (!threadId || !text) return c.json({ error: 'threadId and text are required' }, 400)
+  if (text.length > 4000) return c.json({ error: 'text is too long' }, 413)
+  // Only a thread of this trigger's workspace is written in.
+  const db = scoped(scope)
+  await noteInThread(db, threadId, text)
+  // wake: the thread's teammate answers the note in a turn of its own (a closing reply).
+  let woke = false
+  if (payload.wake === true) {
+    const thread = await loadThread(db, threadId).catch(() => null)
+    if (thread)
+      woke =
+        (await promptThread(db, scope, thread, {
+          text: '【外部回报】' + text + '\n\n请用两三句话向用户收尾：结果、是否需要他做什么。',
+          memberId: null,
+        }, { skipCaps: true }).catch(() => 'offline')) === 'sent'
+  }
+  return c.json({ ok: true, woke })
 })
 
 /** Custom apps' events without an id: one body counts once within this window. */

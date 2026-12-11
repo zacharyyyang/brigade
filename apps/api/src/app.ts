@@ -63,7 +63,7 @@ import { playbooks } from './routes/playbooks.js'
 import { search } from './routes/search.js'
 import { shared } from './routes/shared.js'
 import { tickets } from './routes/tickets.js'
-import { customApps, events } from './routes/events.js'
+import { customApps, events, threadNotes } from './routes/events.js'
 import { triggers } from './routes/triggers.js'
 import { runnerInstall } from './routes/runner-install.js'
 import { teammates } from './routes/teammates.js'
@@ -306,6 +306,8 @@ app.route('/collab', collab)
 // Public: vendors deliver events here (Stripe, Gmail's Pub/Sub, Calendar channels), and
 // custom apps post to their triggers' URLs. Each verified, without a session.
 app.route('/events', events)
+// A thread note from a custom app: same URL and signature as its trigger, and it starts none.
+app.route('/hooks/note', threadNotes)
 app.route('/hooks', customApps)
 
 /** The workspace a dashboard's socket is for: the session's, or the one it names, if a member's. */
