@@ -6,6 +6,7 @@
 import type { LibraryPreview } from '@brigade/contracts'
 import { FileText, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { ArchivePreview } from '@/components/archive-preview'
 import { Markdown } from '@/components/markdown'
 import { RenewingAudio, RenewingVideo } from '@/components/renewing-media'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ const CSV_ROWS = 500
 const TEXT_MAX = 1024 * 1024
 
 export const IMAGE_TYPE = /^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/
+const ZIP_TYPE = /^application\/(?:x-zip-compressed|zip)$/i
 const VIDEO_TYPE = /^video\/(mp4|webm|quicktime)$/
 const AUDIO_TYPE = /^audio\/(mpeg|mp4|wav|ogg)$/
 const OFFICE_TYPE =
@@ -31,6 +33,7 @@ const TEXT_TYPE = /^(text\/|application\/(json|yaml|xml))/
 /** Whether FilePreview shows something for this type, beyond a download link. */
 export const previewable = (contentType: string) =>
   IMAGE_TYPE.test(contentType) ||
+  ZIP_TYPE.test(contentType) ||
   VIDEO_TYPE.test(contentType) ||
   AUDIO_TYPE.test(contentType) ||
   OFFICE_TYPE.test(contentType) ||
@@ -341,6 +344,7 @@ export function FilePreview({
         <img src={url} alt={name} className="max-w-full" />
       </div>
     )
+  if (ZIP_TYPE.test(contentType)) return <ArchivePreview key={url} url={url} download={download} />
   if (VIDEO_TYPE.test(contentType))
     return (
       <div className="flex justify-center bg-black">

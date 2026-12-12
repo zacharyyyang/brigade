@@ -71,7 +71,12 @@ import { TeammateAvatar, useDashboard } from '@/components/dashboard'
 import { useTouchScreen } from '@/components/desktop-touch'
 import { ComputerPanel, ExpandedComputer } from '@/components/computer-panel'
 import { TeachTask } from '@/components/teach-task'
-import { AskedDocument, DocumentsButton, useDocumentPanel } from '@/components/document-panel'
+import {
+  AskedDocument,
+  DocumentsButton,
+  libraryDocument,
+  useDocumentPanel,
+} from '@/components/document-panel'
 import { FileLinksProvider } from '@/components/file-links'
 import { FilePanel } from '@/components/file-panel'
 import {
@@ -1679,7 +1684,13 @@ export function ThreadConversation({
             ) : (
               // In the column the placeholder held: with a quick fade after it, else at once.
               <ThreadLoaded since={openedAt}>
-                <FileLinksProvider value={{ open: openFile, threadId: t.id }}>
+                <FileLinksProvider
+                  value={{
+                    open: openFile,
+                    threadId: t.id,
+                    openDocument: (file) => documents.open(libraryDocument(file)),
+                  }}
+                >
                   {/* Messages held back above: drawn as the person reads up to them. */}
                   {startSeq != null ? (
                     <EarlierMessages

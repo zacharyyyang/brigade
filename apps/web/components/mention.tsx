@@ -5,6 +5,7 @@ import {
   parseMentions,
   type Mention,
 } from '@brigade/contracts'
+import { documentLink } from '@/lib/document-link'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { api, type Connection, type ConnectionsResponse, type Credential } from '@/lib/api'
@@ -90,7 +91,9 @@ export function MentionChip({
       : mention.kind === 'document' || mention.kind === 'design'
         ? mention.label
         : undefined
-  const open = onOpen ?? (path !== undefined && links ? () => links.open({ path }) : undefined)
+  const doc = mention.kind === 'document' ? documentLink(mention, links) : undefined
+  const open =
+    onOpen ?? doc?.open ?? (path !== undefined && links ? () => links.open({ path }) : undefined)
   // Older messages name a connection by its App alone: add its account.
   const label =
     connection && mention.label === connection.label
@@ -163,6 +166,11 @@ export function MentionChip({
           connectionKind={kind}
         />
         <span className="min-w-0 truncate">{label}</span>
+        {doc?.extension && (
+          <span className="shrink-0 text-xs font-medium text-muted-foreground">
+            {doc.extension}
+          </span>
+        )}
       </Tag>
     </Hint>
   )

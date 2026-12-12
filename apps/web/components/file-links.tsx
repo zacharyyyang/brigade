@@ -8,6 +8,7 @@ export type OpenFile = (file: { path: string; teammateId?: string }) => void
 
 type FileLinks = {
   open: OpenFile
+  openDocument?: (file: { id: string; path: string }) => void
   /** The teammate whose message this is: its working folder is tried first. */
   teammateId?: string
   /** Relative links resolve against this folder (a file's own, in the panel). */
