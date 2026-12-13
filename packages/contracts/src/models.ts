@@ -85,21 +85,24 @@ const CLAUDE_MODELS = [
 ] as const satisfies readonly HarnessModel[]
 
 const CODEX_MODELS = [
+  // <codex-models:start>
+  {
+    id: 'gpt-6.3-astra',
+    label: 'GPT-6.3 Astra',
+    description: 'Latest frontier intelligence for the most demanding work.',
+    effort: 'medium',
+  },
   {
     id: 'gpt-6.2-sol',
     label: 'GPT-6.2 Sol',
     description: 'Latest workhorse model for coding and everyday work.',
+    effort: 'low',
   },
   {
     id: 'gpt-6.2-astra',
     label: 'GPT-6.2 Astra',
     description: 'Frontier intelligence for the most demanding work.',
-  },
-  {
-    id: 'gpt-6.1-sol',
-    label: 'GPT-6.1 Sol',
-    description: 'Previous workhorse model.',
-    effort: 'medium',
+    effort: 'low',
   },
   {
     id: 'gpt-6.1-terra',
@@ -108,23 +111,33 @@ const CODEX_MODELS = [
     effort: 'low',
   },
   {
+    id: 'gpt-6.1-sol',
+    label: 'GPT-6.1 Sol',
+    description: 'Previous workhorse model.',
+    effort: 'medium',
+  },
+  {
     id: 'gpt-6-astra',
     label: 'GPT-6 Astra',
     description: 'Previous frontier model.',
+    effort: 'medium',
   },
-  { id: 'gpt-6-sol', label: 'GPT-6 Sol', description: 'Older generation workhorse model.' },
+  { id: 'gpt-6-sol', label: 'GPT-6 Sol', description: 'Older generation workhorse model.', effort: 'medium' },
   {
     id: 'gpt-6-luna',
     label: 'GPT-6 Luna',
     description: 'Fast and affordable model for easier tasks.',
+    effort: 'medium',
   },
-  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', description: 'Older generation workhorse model.' },
+  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', description: 'Older generation workhorse model.', effort: 'low' },
   {
     id: 'gpt-5.6-terra',
     label: 'GPT-5.6 Terra',
     description: 'Older balanced model for straightforward work.',
+    effort: 'medium',
   },
-  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', description: 'Older fast and efficient model.' },
+  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', description: 'Older fast and efficient model.', effort: 'medium' },
+  // <codex-models:end>
 ] as const satisfies readonly HarnessModel[]
 
 // Antigravity's own Gemini models, as `agy acp` names them (its session's `model` option); the

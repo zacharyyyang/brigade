@@ -14,6 +14,7 @@
     "lint": "turbo run lint",
     "clean": "turbo run clean && rm -rf node_modules .turbo",
     "format": "prettier --write .",
+    "sync:codex-models": "node scripts/sync-codex-models.mjs",
     "format:check": "prettier --check .",
     "cf:build:api": "scripts/deploy/workers.sh build api",
     "cf:deploy:api": "scripts/deploy/workers.sh deploy api",
