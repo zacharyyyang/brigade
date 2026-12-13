@@ -158,6 +158,7 @@ import {
   type Thread,
   type Ticket,
 } from '@/lib/api'
+import { ExternalBanner } from '@/components/external-banner'
 import { GoalBanner } from '@/components/goal-banner'
 import { ThreadItemsCard } from '@/components/list-items'
 import { changeControl, inControlOrder, useControlled, useControlPending } from '@/lib/control'
@@ -1666,6 +1667,7 @@ export function ThreadConversation({
               />
             )}
             <GoalBanner threadId={t.id} goal={t.goal} onChange={reload} />
+            <ExternalBanner external={t.external} />
             <ThreadItemsCard threadId={t.id} />
 
             {notices.length > 0 && ticketCard(notices, 'mb-4')}

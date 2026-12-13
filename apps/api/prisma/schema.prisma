@@ -768,6 +768,9 @@ model Session {
   coldSeq              Int                @default(0)
   /// While it moves to another computer: where to, how far it got and the message that goes with it (src/move.ts).
   move                 Json?
+  /// What it waits on outside Brigade, as the outside system last reported it:
+  /// { system: 'multica', id, identifier, status, title, at }. Cleared when that reports done or blocked.
+  external             Json?
   /// When it last came to its computer from another, from which (by name), and its last event then (ThreadSpec.moved).
   movedAt              DateTime?
   movedFrom            String?

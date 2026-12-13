@@ -87,6 +87,7 @@ import {
   useApi,
   type PinnedList,
   type ProjectSummary,
+  type ExternalWork,
   type SidebarChild,
   type Teammate,
   type ThreadSummary,
@@ -686,20 +687,27 @@ export function threadStatusLabel({
   unread = false,
   stuck = false,
   ask,
+  external,
 }: {
   status: string
   unread?: boolean
   stuck?: boolean
   ask?: string
+  external?: ExternalWork | null
 }) {
   const group = groupOf(status)
+  const outside = external
+    ? `Multica ${external.identifier} · ${external.status === 'in_review' ? 'in review' : external.status === 'queued' ? 'queued' : 'working'}`
+    : null
   return stuck
     ? 'updates not arriving'
-    : status === 'failed' && ask && ask !== 'failed'
-      ? `failed · ${ask}`
-      : group === 'waiting' && ask
-        ? ask
-        : (LABELS[status] ?? status) + (group === 'rest' ? (unread ? ', unread' : ', read') : '')
+    : outside
+      ? outside
+      : status === 'failed' && ask && ask !== 'failed'
+        ? `failed · ${ask}`
+        : group === 'waiting' && ask
+          ? ask
+          : (LABELS[status] ?? status) + (group === 'rest' ? (unread ? ', unread' : ', read') : '')
 }
 
 export function ThreadStatusIcon({
@@ -707,16 +715,18 @@ export function ThreadStatusIcon({
   unread = false,
   stuck = false,
   ask,
+  external,
   className,
 }: {
   status: string
   unread?: boolean
   stuck?: boolean
   ask?: string
+  external?: ExternalWork | null
   className?: string
 }) {
   const group = groupOf(status)
-  const label = threadStatusLabel({ status, unread, stuck, ask })
+  const label = threadStatusLabel({ status, unread, stuck, ask, external })
   return (
     <span
       role="img"
@@ -888,9 +898,12 @@ function withAsks(
         : t.status === 'waiting'
           ? 'needs you'
           : undefined)
-    // Children it waits for at work: it shows as working, as for its own background work.
+    // Children it waits for at work, or a Multica issue it handed work to: it shows as working,
+    // as for its own background work (its dot says which on hover).
     if (!ask)
-      return t.childrenWorking && groupOf(t.status) === 'rest' ? { ...t, status: 'running' } : t
+      return (t.childrenWorking || t.external) && groupOf(t.status) === 'rest'
+        ? { ...t, status: 'running' }
+        : t
     asks.set(t.id, ask)
     // Failed, it keeps its red dot; it is listed with those waiting all the same (groupIn).
     return groupOf(t.status) === 'rest' && t.status !== 'failed' ? { ...t, status: 'waiting' } : t
@@ -1333,6 +1346,7 @@ export function SidebarWork({
       unread: t.unread,
       stuck: !!t.eventsWaitingSince,
       ask: asks.get(t.id),
+      external: t.external,
     }
     // Working also shows on the title, a band passing over it. Stuck: its red dot alone.
     const working = statusKey(t) === 'working' && !t.eventsWaitingSince

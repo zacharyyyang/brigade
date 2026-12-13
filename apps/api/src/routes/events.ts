@@ -4,7 +4,7 @@
 // signature) before anything is read.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
-import { prisma, scoped, type Scope } from '../db.js'
+import { Prisma, prisma, scoped, type Scope } from '../db.js'
 import { fromPubSub, inboxChanged } from '../subscriptions/gmail.js'
 import { calendarChanged } from '../subscriptions/google-calendar.js'
 import { stripeAccountOf } from '../connectors/stripe.js'
@@ -221,6 +221,54 @@ export const customApps = new Hono().post('/:token', async (c) => {
  * A note for a thread, from a custom app (a bridge reporting an outside run): it lands in that
  * thread as a note, and starts no thread and no turn. Same URL and signature as the trigger.
  */
+/** A Multica issue a thread waits on, as the bridge last saw it: shown while it runs outside Brigade. */
+type ExternalWork = {
+  system: 'multica'
+  id: string
+  identifier: string
+  status: 'queued' | 'in_progress' | 'in_review'
+  title: string
+  at: string
+}
+
+/**
+ * `external` from a note's body: undefined leaves the thread's external work as it is, null
+ * clears it (the issue reported), and anything else must name the issue it is.
+ */
+function parseExternalWork(value: unknown):
+  | { ok: true; value: ExternalWork | null | undefined }
+  | { ok: false } {
+  if (value === undefined) return { ok: true, value: undefined }
+  if (value === null) return { ok: true, value: null }
+  if (typeof value !== 'object') return { ok: false }
+  const o = value as Record<string, unknown>
+  const status = o.status
+  if (
+    o.system !== 'multica' ||
+    typeof o.id !== 'string' ||
+    !o.id ||
+    o.id.length > 100 ||
+    typeof o.identifier !== 'string' ||
+    !o.identifier ||
+    o.identifier.length > 100 ||
+    (status !== 'queued' && status !== 'in_progress' && status !== 'in_review') ||
+    (o.title !== undefined && (typeof o.title !== 'string' || o.title.length > 300)) ||
+    (o.at !== undefined && typeof o.at !== 'string')
+  )
+    return { ok: false }
+  return {
+    ok: true,
+    value: {
+      system: 'multica',
+      id: o.id,
+      identifier: o.identifier,
+      status,
+      title: typeof o.title === 'string' ? o.title : '',
+      at: typeof o.at === 'string' ? o.at : new Date().toISOString(),
+    },
+  }
+}
+
 export const threadNotes = new Hono().post('/:token', async (c) => {
   const trigger = await findTrigger(c.req.param('token'))
   if (!trigger) return c.json({ error: 'Unknown webhook' }, 404)
@@ -237,19 +285,37 @@ export const threadNotes = new Hono().post('/:token', async (c) => {
     if (!verifyHmac(c.req.header('x-brigade-signature'), body, secret))
       return c.json({ error: 'Bad signature' }, 401)
   }
-  let payload: { threadId?: unknown; text?: unknown; wake?: unknown }
+  let payload: { threadId?: unknown; text?: unknown; wake?: unknown; external?: unknown }
   try {
-    payload = JSON.parse(body) as { threadId?: unknown; text?: unknown; wake?: unknown }
+    payload = JSON.parse(body) as {
+      threadId?: unknown
+      text?: unknown
+      wake?: unknown
+      external?: unknown
+    }
   } catch {
     return c.json({ error: 'A JSON body with threadId and text' }, 400)
   }
   const threadId = typeof payload.threadId === 'string' ? payload.threadId : ''
   const text = typeof payload.text === 'string' ? payload.text.trim() : ''
-  if (!threadId || !text) return c.json({ error: 'threadId and text are required' }, 400)
+  const external = parseExternalWork(payload.external)
+  if (!external.ok)
+    return c.json({ error: 'external must name a Multica issue, or be null' }, 400)
+  // A note, or just what the thread waits on outside Brigade: a status change alone writes
+  // no line in the timeline.
+  if (!threadId || (!text && external.value === undefined))
+    return c.json({ error: 'threadId and text are required' }, 400)
   if (text.length > 4000) return c.json({ error: 'text is too long' }, 413)
   // Only a thread of this trigger's workspace is written in.
   const db = scoped(scope)
-  await noteInThread(db, threadId, text)
+  if (text) await noteInThread(db, threadId, text)
+  // What it waits on outside Brigade, so the sidebar shows the thread at work while it runs
+  // there: null once the issue reported.
+  if (external.value !== undefined)
+    await db.session.updateMany({
+      where: { id: threadId },
+      data: { external: external.value === null ? Prisma.DbNull : (external.value as Prisma.InputJsonValue) },
+    })
   // wake: the thread's teammate answers the note in a turn of its own (a closing reply).
   let woke = false
   if (payload.wake === true) {

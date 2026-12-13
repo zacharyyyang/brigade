@@ -178,6 +178,7 @@ export type SessionCountAggregateOutputType = {
   lastSeq: number
   coldSeq: number
   move: number
+  external: number
   movedAt: number
   movedFrom: number
   movedSeq: number
@@ -351,6 +352,7 @@ export type SessionCountAggregateInputType = {
   lastSeq?: true
   coldSeq?: true
   move?: true
+  external?: true
   movedAt?: true
   movedFrom?: true
   movedSeq?: true
@@ -491,6 +493,7 @@ export type SessionGroupByOutputType = {
   lastSeq: number
   coldSeq: number
   move: runtime.JsonValue | null
+  external: runtime.JsonValue | null
   movedAt: Date | null
   movedFrom: string | null
   movedSeq: number | null
@@ -567,6 +570,7 @@ export type SessionWhereInput = {
   lastSeq?: Prisma.IntFilter<"Session"> | number
   coldSeq?: Prisma.IntFilter<"Session"> | number
   move?: Prisma.JsonNullableFilter<"Session">
+  external?: Prisma.JsonNullableFilter<"Session">
   movedAt?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
   movedFrom?: Prisma.StringNullableFilter<"Session"> | string | null
   movedSeq?: Prisma.IntNullableFilter<"Session"> | number | null
@@ -670,6 +674,7 @@ export type SessionOrderByWithRelationInput = {
   lastSeq?: Prisma.SortOrder
   coldSeq?: Prisma.SortOrder
   move?: Prisma.SortOrderInput | Prisma.SortOrder
+  external?: Prisma.SortOrderInput | Prisma.SortOrder
   movedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   movedFrom?: Prisma.SortOrderInput | Prisma.SortOrder
   movedSeq?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -779,6 +784,7 @@ export type SessionWhereUniqueInput = Prisma.AtLeast<{
   lastSeq?: Prisma.IntFilter<"Session"> | number
   coldSeq?: Prisma.IntFilter<"Session"> | number
   move?: Prisma.JsonNullableFilter<"Session">
+  external?: Prisma.JsonNullableFilter<"Session">
   movedAt?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
   movedFrom?: Prisma.StringNullableFilter<"Session"> | string | null
   movedSeq?: Prisma.IntNullableFilter<"Session"> | number | null
@@ -879,6 +885,7 @@ export type SessionOrderByWithAggregationInput = {
   lastSeq?: Prisma.SortOrder
   coldSeq?: Prisma.SortOrder
   move?: Prisma.SortOrderInput | Prisma.SortOrder
+  external?: Prisma.SortOrderInput | Prisma.SortOrder
   movedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   movedFrom?: Prisma.SortOrderInput | Prisma.SortOrder
   movedSeq?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -940,6 +947,7 @@ export type SessionScalarWhereWithAggregatesInput = {
   lastSeq?: Prisma.IntWithAggregatesFilter<"Session"> | number
   coldSeq?: Prisma.IntWithAggregatesFilter<"Session"> | number
   move?: Prisma.JsonNullableWithAggregatesFilter<"Session">
+  external?: Prisma.JsonNullableWithAggregatesFilter<"Session">
   movedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Session"> | Date | string | null
   movedFrom?: Prisma.StringNullableWithAggregatesFilter<"Session"> | string | null
   movedSeq?: Prisma.IntNullableWithAggregatesFilter<"Session"> | number | null
@@ -985,6 +993,7 @@ export type SessionCreateInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -1081,6 +1090,7 @@ export type SessionUncheckedCreateInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -1161,6 +1171,7 @@ export type SessionUpdateInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1257,6 +1268,7 @@ export type SessionUncheckedUpdateInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1345,6 +1357,7 @@ export type SessionCreateManyInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -1390,6 +1403,7 @@ export type SessionUpdateManyMutationInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1436,6 +1450,7 @@ export type SessionUncheckedUpdateManyInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1509,6 +1524,7 @@ export type SessionCountOrderByAggregateInput = {
   lastSeq?: Prisma.SortOrder
   coldSeq?: Prisma.SortOrder
   move?: Prisma.SortOrder
+  external?: Prisma.SortOrder
   movedAt?: Prisma.SortOrder
   movedFrom?: Prisma.SortOrder
   movedSeq?: Prisma.SortOrder
@@ -2804,6 +2820,7 @@ export type SessionCreateWithoutStartedByInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -2898,6 +2915,7 @@ export type SessionUncheckedCreateWithoutStartedByInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3015,6 +3033,7 @@ export type SessionScalarWhereInput = {
   lastSeq?: Prisma.IntFilter<"Session"> | number
   coldSeq?: Prisma.IntFilter<"Session"> | number
   move?: Prisma.JsonNullableFilter<"Session">
+  external?: Prisma.JsonNullableFilter<"Session">
   movedAt?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
   movedFrom?: Prisma.StringNullableFilter<"Session"> | string | null
   movedSeq?: Prisma.IntNullableFilter<"Session"> | number | null
@@ -3060,6 +3079,7 @@ export type SessionCreateWithoutWorkspaceInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3154,6 +3174,7 @@ export type SessionUncheckedCreateWithoutWorkspaceInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3260,6 +3281,7 @@ export type SessionCreateWithoutComputerInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3354,6 +3376,7 @@ export type SessionUncheckedCreateWithoutComputerInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3460,6 +3483,7 @@ export type SessionCreateWithoutTeammateInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3554,6 +3578,7 @@ export type SessionUncheckedCreateWithoutTeammateInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3660,6 +3685,7 @@ export type SessionCreateWithoutReadsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3755,6 +3781,7 @@ export type SessionUncheckedCreateWithoutReadsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -3850,6 +3877,7 @@ export type SessionUpdateWithoutReadsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3945,6 +3973,7 @@ export type SessionUncheckedUpdateWithoutReadsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4024,6 +4053,7 @@ export type SessionCreateWithoutPinsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -4119,6 +4149,7 @@ export type SessionUncheckedCreateWithoutPinsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -4214,6 +4245,7 @@ export type SessionUpdateWithoutPinsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4309,6 +4341,7 @@ export type SessionUncheckedUpdateWithoutPinsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4388,6 +4421,7 @@ export type SessionCreateWithoutLatersInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -4483,6 +4517,7 @@ export type SessionUncheckedCreateWithoutLatersInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -4578,6 +4613,7 @@ export type SessionUpdateWithoutLatersInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4673,6 +4709,7 @@ export type SessionUncheckedUpdateWithoutLatersInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4752,6 +4789,7 @@ export type SessionCreateWithoutChildrenInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -4847,6 +4885,7 @@ export type SessionUncheckedCreateWithoutChildrenInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -4931,6 +4970,7 @@ export type SessionCreateWithoutParentInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5025,6 +5065,7 @@ export type SessionUncheckedCreateWithoutParentInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5115,6 +5156,7 @@ export type SessionCreateWithoutStartedThreadsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5210,6 +5252,7 @@ export type SessionUncheckedCreateWithoutStartedThreadsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5294,6 +5337,7 @@ export type SessionCreateWithoutStartedFromInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5389,6 +5433,7 @@ export type SessionUncheckedCreateWithoutStartedFromInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5489,6 +5534,7 @@ export type SessionUpdateWithoutChildrenInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -5584,6 +5630,7 @@ export type SessionUncheckedUpdateWithoutChildrenInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -5690,6 +5737,7 @@ export type SessionUpdateWithoutStartedThreadsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -5785,6 +5833,7 @@ export type SessionUncheckedUpdateWithoutStartedThreadsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -5880,6 +5929,7 @@ export type SessionCreateWithoutTaskInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -5975,6 +6025,7 @@ export type SessionUncheckedCreateWithoutTaskInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6070,6 +6121,7 @@ export type SessionUpdateWithoutTaskInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -6165,6 +6217,7 @@ export type SessionUncheckedUpdateWithoutTaskInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -6244,6 +6297,7 @@ export type SessionCreateWithoutReportingSchedulesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6339,6 +6393,7 @@ export type SessionUncheckedCreateWithoutReportingSchedulesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6423,6 +6478,7 @@ export type SessionCreateWithoutScheduleInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6517,6 +6573,7 @@ export type SessionUncheckedCreateWithoutScheduleInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6618,6 +6675,7 @@ export type SessionUpdateWithoutReportingSchedulesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -6713,6 +6771,7 @@ export type SessionUncheckedUpdateWithoutReportingSchedulesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -6808,6 +6867,7 @@ export type SessionCreateWithoutChiefDecisionsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6903,6 +6963,7 @@ export type SessionUncheckedCreateWithoutChiefDecisionsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -6987,6 +7048,7 @@ export type SessionCreateWithoutChiefDecisionInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -7082,6 +7144,7 @@ export type SessionUncheckedCreateWithoutChiefDecisionInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -7177,6 +7240,7 @@ export type SessionUpdateWithoutChiefDecisionsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -7272,6 +7336,7 @@ export type SessionUncheckedUpdateWithoutChiefDecisionsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -7362,6 +7427,7 @@ export type SessionUpdateWithoutChiefDecisionInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -7457,6 +7523,7 @@ export type SessionUncheckedUpdateWithoutChiefDecisionInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -7536,6 +7603,7 @@ export type SessionCreateWithoutChiefPassInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -7631,6 +7699,7 @@ export type SessionUncheckedCreateWithoutChiefPassInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -7726,6 +7795,7 @@ export type SessionUpdateWithoutChiefPassInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -7821,6 +7891,7 @@ export type SessionUncheckedUpdateWithoutChiefPassInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -7900,6 +7971,7 @@ export type SessionCreateWithoutGoalsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -7995,6 +8067,7 @@ export type SessionUncheckedCreateWithoutGoalsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -8090,6 +8163,7 @@ export type SessionUpdateWithoutGoalsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -8185,6 +8259,7 @@ export type SessionUncheckedUpdateWithoutGoalsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -8264,6 +8339,7 @@ export type SessionCreateWithoutWakeupsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -8359,6 +8435,7 @@ export type SessionUncheckedCreateWithoutWakeupsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -8454,6 +8531,7 @@ export type SessionUpdateWithoutWakeupsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -8549,6 +8627,7 @@ export type SessionUncheckedUpdateWithoutWakeupsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -8628,6 +8707,7 @@ export type SessionCreateWithoutReplyWatchesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -8723,6 +8803,7 @@ export type SessionUncheckedCreateWithoutReplyWatchesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -8818,6 +8899,7 @@ export type SessionUpdateWithoutReplyWatchesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -8913,6 +8995,7 @@ export type SessionUncheckedUpdateWithoutReplyWatchesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -8992,6 +9075,7 @@ export type SessionCreateWithoutTeammatesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -9087,6 +9171,7 @@ export type SessionUncheckedCreateWithoutTeammatesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -9182,6 +9267,7 @@ export type SessionUpdateWithoutTeammatesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -9277,6 +9363,7 @@ export type SessionUncheckedUpdateWithoutTeammatesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -9356,6 +9443,7 @@ export type SessionCreateWithoutEventsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -9451,6 +9539,7 @@ export type SessionUncheckedCreateWithoutEventsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -9546,6 +9635,7 @@ export type SessionUpdateWithoutEventsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -9641,6 +9731,7 @@ export type SessionUncheckedUpdateWithoutEventsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -9720,6 +9811,7 @@ export type SessionCreateWithoutColdChunksInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -9815,6 +9907,7 @@ export type SessionUncheckedCreateWithoutColdChunksInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -9910,6 +10003,7 @@ export type SessionUpdateWithoutColdChunksInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -10005,6 +10099,7 @@ export type SessionUncheckedUpdateWithoutColdChunksInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -10084,6 +10179,7 @@ export type SessionCreateWithoutEventVolumeInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -10179,6 +10275,7 @@ export type SessionUncheckedCreateWithoutEventVolumeInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -10274,6 +10371,7 @@ export type SessionUpdateWithoutEventVolumeInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -10369,6 +10467,7 @@ export type SessionUncheckedUpdateWithoutEventVolumeInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -10448,6 +10547,7 @@ export type SessionCreateWithoutTokenUsageInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -10543,6 +10643,7 @@ export type SessionUncheckedCreateWithoutTokenUsageInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -10638,6 +10739,7 @@ export type SessionUpdateWithoutTokenUsageInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -10733,6 +10835,7 @@ export type SessionUncheckedUpdateWithoutTokenUsageInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -10812,6 +10915,7 @@ export type SessionCreateWithoutAccountInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -10906,6 +11010,7 @@ export type SessionUncheckedCreateWithoutAccountInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11012,6 +11117,7 @@ export type SessionCreateWithoutPullRequestsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11107,6 +11213,7 @@ export type SessionUncheckedCreateWithoutPullRequestsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11191,6 +11298,7 @@ export type SessionCreateWithoutReviewsOfInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11286,6 +11394,7 @@ export type SessionUncheckedCreateWithoutReviewsOfInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11381,6 +11490,7 @@ export type SessionUpdateWithoutPullRequestsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -11476,6 +11586,7 @@ export type SessionUncheckedUpdateWithoutPullRequestsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -11566,6 +11677,7 @@ export type SessionUpdateWithoutReviewsOfInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -11661,6 +11773,7 @@ export type SessionUncheckedUpdateWithoutReviewsOfInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -11740,6 +11853,7 @@ export type SessionCreateWithoutCommentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11835,6 +11949,7 @@ export type SessionUncheckedCreateWithoutCommentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -11930,6 +12045,7 @@ export type SessionUpdateWithoutCommentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -12025,6 +12141,7 @@ export type SessionUncheckedUpdateWithoutCommentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -12104,6 +12221,7 @@ export type SessionCreateWithoutConnectionCallsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -12199,6 +12317,7 @@ export type SessionUncheckedCreateWithoutConnectionCallsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -12294,6 +12413,7 @@ export type SessionUpdateWithoutConnectionCallsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -12389,6 +12509,7 @@ export type SessionUncheckedUpdateWithoutConnectionCallsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -12468,6 +12589,7 @@ export type SessionCreateWithoutTriggerInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -12562,6 +12684,7 @@ export type SessionUncheckedCreateWithoutTriggerInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -12668,6 +12791,7 @@ export type SessionCreateWithoutTicketsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -12763,6 +12887,7 @@ export type SessionUncheckedCreateWithoutTicketsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -12858,6 +12983,7 @@ export type SessionUpdateWithoutTicketsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -12953,6 +13079,7 @@ export type SessionUncheckedUpdateWithoutTicketsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -13032,6 +13159,7 @@ export type SessionCreateWithoutDocumentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -13127,6 +13255,7 @@ export type SessionUncheckedCreateWithoutDocumentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -13222,6 +13351,7 @@ export type SessionUpdateWithoutDocumentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -13317,6 +13447,7 @@ export type SessionUncheckedUpdateWithoutDocumentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -13396,6 +13527,7 @@ export type SessionCreateWithoutListItemsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -13491,6 +13623,7 @@ export type SessionUncheckedCreateWithoutListItemsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -13586,6 +13719,7 @@ export type SessionUpdateWithoutListItemsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -13681,6 +13815,7 @@ export type SessionUncheckedUpdateWithoutListItemsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -13760,6 +13895,7 @@ export type SessionCreateWithoutSentAttachmentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -13855,6 +13991,7 @@ export type SessionUncheckedCreateWithoutSentAttachmentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -13950,6 +14087,7 @@ export type SessionUpdateWithoutSentAttachmentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -14045,6 +14183,7 @@ export type SessionUncheckedUpdateWithoutSentAttachmentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -14124,6 +14263,7 @@ export type SessionCreateWithoutAttachmentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14219,6 +14359,7 @@ export type SessionUncheckedCreateWithoutAttachmentsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14314,6 +14455,7 @@ export type SessionUpdateWithoutAttachmentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -14409,6 +14551,7 @@ export type SessionUncheckedUpdateWithoutAttachmentsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -14488,6 +14631,7 @@ export type SessionCreateWithoutProjectInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14583,6 +14727,7 @@ export type SessionUncheckedCreateWithoutProjectInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14688,6 +14833,7 @@ export type SessionCreateWithoutRootOfPlaybookRunInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14783,6 +14929,7 @@ export type SessionUncheckedCreateWithoutRootOfPlaybookRunInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14867,6 +15014,7 @@ export type SessionCreateWithoutPlaybookRunInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -14962,6 +15110,7 @@ export type SessionUncheckedCreateWithoutPlaybookRunInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15062,6 +15211,7 @@ export type SessionUpdateWithoutRootOfPlaybookRunInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -15157,6 +15307,7 @@ export type SessionUncheckedUpdateWithoutRootOfPlaybookRunInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -15252,6 +15403,7 @@ export type SessionCreateWithoutPlaybookDryRunsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15347,6 +15499,7 @@ export type SessionUncheckedCreateWithoutPlaybookDryRunsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15442,6 +15595,7 @@ export type SessionUpdateWithoutPlaybookDryRunsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -15537,6 +15691,7 @@ export type SessionUncheckedUpdateWithoutPlaybookDryRunsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -15616,6 +15771,7 @@ export type SessionCreateWithoutFollowersInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15711,6 +15867,7 @@ export type SessionUncheckedCreateWithoutFollowersInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15795,6 +15952,7 @@ export type SessionCreateWithoutFollowingInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15890,6 +16048,7 @@ export type SessionUncheckedCreateWithoutFollowingInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -15985,6 +16144,7 @@ export type SessionUpdateWithoutFollowersInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16080,6 +16240,7 @@ export type SessionUncheckedUpdateWithoutFollowersInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16170,6 +16331,7 @@ export type SessionUpdateWithoutFollowingInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16265,6 +16427,7 @@ export type SessionUncheckedUpdateWithoutFollowingInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16344,6 +16507,7 @@ export type SessionCreateWithoutMailAliasesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -16439,6 +16603,7 @@ export type SessionUncheckedCreateWithoutMailAliasesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -16534,6 +16699,7 @@ export type SessionUpdateWithoutMailAliasesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16629,6 +16795,7 @@ export type SessionUncheckedUpdateWithoutMailAliasesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16708,6 +16875,7 @@ export type SessionCreateWithoutMailMessagesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -16803,6 +16971,7 @@ export type SessionUncheckedCreateWithoutMailMessagesInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -16898,6 +17067,7 @@ export type SessionUpdateWithoutMailMessagesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -16993,6 +17163,7 @@ export type SessionUncheckedUpdateWithoutMailMessagesInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -17072,6 +17243,7 @@ export type SessionCreateWithoutHeldCallsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -17167,6 +17339,7 @@ export type SessionUncheckedCreateWithoutHeldCallsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -17262,6 +17435,7 @@ export type SessionUpdateWithoutHeldCallsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -17357,6 +17531,7 @@ export type SessionUncheckedUpdateWithoutHeldCallsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -17436,6 +17611,7 @@ export type SessionCreateWithoutRunnerCommandsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -17531,6 +17707,7 @@ export type SessionUncheckedCreateWithoutRunnerCommandsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -17626,6 +17803,7 @@ export type SessionUpdateWithoutRunnerCommandsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -17721,6 +17899,7 @@ export type SessionUncheckedUpdateWithoutRunnerCommandsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -17800,6 +17979,7 @@ export type SessionCreateWithoutFolderBackupsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -17895,6 +18075,7 @@ export type SessionUncheckedCreateWithoutFolderBackupsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -17990,6 +18171,7 @@ export type SessionUpdateWithoutFolderBackupsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -18085,6 +18267,7 @@ export type SessionUncheckedUpdateWithoutFolderBackupsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -18164,6 +18347,7 @@ export type SessionCreateWithoutInitiativeInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -18259,6 +18443,7 @@ export type SessionUncheckedCreateWithoutInitiativeInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -18364,6 +18549,7 @@ export type SessionCreateWithoutInitiativeActionsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -18459,6 +18645,7 @@ export type SessionUncheckedCreateWithoutInitiativeActionsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -18554,6 +18741,7 @@ export type SessionUpdateWithoutInitiativeActionsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -18649,6 +18837,7 @@ export type SessionUncheckedUpdateWithoutInitiativeActionsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -18728,6 +18917,7 @@ export type SessionCreateWithoutInitiativeOutputsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -18823,6 +19013,7 @@ export type SessionUncheckedCreateWithoutInitiativeOutputsInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -18918,6 +19109,7 @@ export type SessionUpdateWithoutInitiativeOutputsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19013,6 +19205,7 @@ export type SessionUncheckedUpdateWithoutInitiativeOutputsInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19099,6 +19292,7 @@ export type SessionCreateManyStartedByInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -19144,6 +19338,7 @@ export type SessionUpdateWithoutStartedByInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19238,6 +19433,7 @@ export type SessionUncheckedUpdateWithoutStartedByInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19325,6 +19521,7 @@ export type SessionUncheckedUpdateManyWithoutStartedByInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19377,6 +19574,7 @@ export type SessionCreateManyWorkspaceInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -19422,6 +19620,7 @@ export type SessionUpdateWithoutWorkspaceInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19516,6 +19715,7 @@ export type SessionUncheckedUpdateWithoutWorkspaceInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19603,6 +19803,7 @@ export type SessionUncheckedUpdateManyWithoutWorkspaceInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19655,6 +19856,7 @@ export type SessionCreateManyComputerInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -19700,6 +19902,7 @@ export type SessionUpdateWithoutComputerInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19794,6 +19997,7 @@ export type SessionUncheckedUpdateWithoutComputerInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19881,6 +20085,7 @@ export type SessionUncheckedUpdateManyWithoutComputerInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -19933,6 +20138,7 @@ export type SessionCreateManyTeammateInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -19978,6 +20184,7 @@ export type SessionUpdateWithoutTeammateInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20072,6 +20279,7 @@ export type SessionUncheckedUpdateWithoutTeammateInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20159,6 +20367,7 @@ export type SessionUncheckedUpdateManyWithoutTeammateInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20211,6 +20420,7 @@ export type SessionCreateManyParentInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -20264,6 +20474,7 @@ export type SessionCreateManyStartedFromInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -20308,6 +20519,7 @@ export type SessionUpdateWithoutParentInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20402,6 +20614,7 @@ export type SessionUncheckedUpdateWithoutParentInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20489,6 +20702,7 @@ export type SessionUncheckedUpdateManyWithoutParentInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20534,6 +20748,7 @@ export type SessionUpdateWithoutStartedFromInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20629,6 +20844,7 @@ export type SessionUncheckedUpdateWithoutStartedFromInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20716,6 +20932,7 @@ export type SessionUncheckedUpdateManyWithoutStartedFromInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20767,6 +20984,7 @@ export type SessionCreateManyScheduleInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -20812,6 +21030,7 @@ export type SessionUpdateWithoutScheduleInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20906,6 +21125,7 @@ export type SessionUncheckedUpdateWithoutScheduleInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -20993,6 +21213,7 @@ export type SessionUncheckedUpdateManyWithoutScheduleInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21045,6 +21266,7 @@ export type SessionCreateManyAccountInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -21090,6 +21312,7 @@ export type SessionUpdateWithoutAccountInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21184,6 +21407,7 @@ export type SessionUncheckedUpdateWithoutAccountInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21271,6 +21495,7 @@ export type SessionUncheckedUpdateManyWithoutAccountInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21323,6 +21548,7 @@ export type SessionCreateManyTriggerInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -21368,6 +21594,7 @@ export type SessionUpdateWithoutTriggerInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21462,6 +21689,7 @@ export type SessionUncheckedUpdateWithoutTriggerInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21549,6 +21777,7 @@ export type SessionUncheckedUpdateManyWithoutTriggerInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21602,6 +21831,7 @@ export type SessionCreateManyProjectInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -21646,6 +21876,7 @@ export type SessionUpdateWithoutProjectInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21741,6 +21972,7 @@ export type SessionUncheckedUpdateWithoutProjectInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21828,6 +22060,7 @@ export type SessionUncheckedUpdateManyWithoutProjectInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -21880,6 +22113,7 @@ export type SessionCreateManyPlaybookRunInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -21924,6 +22158,7 @@ export type SessionUpdateWithoutPlaybookRunInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -22019,6 +22254,7 @@ export type SessionUncheckedUpdateWithoutPlaybookRunInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -22106,6 +22342,7 @@ export type SessionUncheckedUpdateManyWithoutPlaybookRunInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -22158,6 +22395,7 @@ export type SessionCreateManyInitiativeInput = {
   lastSeq?: number
   coldSeq?: number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Date | string | null
   movedFrom?: string | null
   movedSeq?: number | null
@@ -22202,6 +22440,7 @@ export type SessionUpdateWithoutInitiativeInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -22297,6 +22536,7 @@ export type SessionUncheckedUpdateWithoutInitiativeInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -22384,6 +22624,7 @@ export type SessionUncheckedUpdateManyWithoutInitiativeInput = {
   lastSeq?: Prisma.IntFieldUpdateOperationsInput | number
   coldSeq?: Prisma.IntFieldUpdateOperationsInput | number
   move?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  external?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   movedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   movedFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   movedSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -22755,6 +22996,7 @@ export type SessionSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   lastSeq?: boolean
   coldSeq?: boolean
   move?: boolean
+  external?: boolean
   movedAt?: boolean
   movedFrom?: boolean
   movedSeq?: boolean
@@ -22859,6 +23101,7 @@ export type SessionSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   lastSeq?: boolean
   coldSeq?: boolean
   move?: boolean
+  external?: boolean
   movedAt?: boolean
   movedFrom?: boolean
   movedSeq?: boolean
@@ -22927,6 +23170,7 @@ export type SessionSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   lastSeq?: boolean
   coldSeq?: boolean
   move?: boolean
+  external?: boolean
   movedAt?: boolean
   movedFrom?: boolean
   movedSeq?: boolean
@@ -22995,6 +23239,7 @@ export type SessionSelectScalar = {
   lastSeq?: boolean
   coldSeq?: boolean
   move?: boolean
+  external?: boolean
   movedAt?: boolean
   movedFrom?: boolean
   movedSeq?: boolean
@@ -23014,7 +23259,7 @@ export type SessionSelectScalar = {
   initiativeId?: boolean
 }
 
-export type SessionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "teammateId" | "startedByMemberId" | "computerId" | "accountId" | "title" | "status" | "private" | "othersMayPrompt" | "controlledByMemberId" | "askedByMemberId" | "origin" | "parentId" | "parentTeammateId" | "awaited" | "awaitUntil" | "report" | "reportDeliveredAt" | "reportDueAt" | "triggerId" | "conversationKey" | "scheduleId" | "archivedAt" | "doneAt" | "doneSummary" | "doneByType" | "doneById" | "choicesDismissedSeq" | "lastSeq" | "coldSeq" | "move" | "movedAt" | "movedFrom" | "movedSeq" | "effort" | "createdAt" | "updatedAt" | "taskId" | "startedFromId" | "projectId" | "playbookRunId" | "playbookTeammate" | "surfacedAt" | "quiet" | "chiefDecisionId" | "chiefPassId" | "chiefWordSeq" | "initiativeId", ExtArgs["result"]["session"]>
+export type SessionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "teammateId" | "startedByMemberId" | "computerId" | "accountId" | "title" | "status" | "private" | "othersMayPrompt" | "controlledByMemberId" | "askedByMemberId" | "origin" | "parentId" | "parentTeammateId" | "awaited" | "awaitUntil" | "report" | "reportDeliveredAt" | "reportDueAt" | "triggerId" | "conversationKey" | "scheduleId" | "archivedAt" | "doneAt" | "doneSummary" | "doneByType" | "doneById" | "choicesDismissedSeq" | "lastSeq" | "coldSeq" | "move" | "external" | "movedAt" | "movedFrom" | "movedSeq" | "effort" | "createdAt" | "updatedAt" | "taskId" | "startedFromId" | "projectId" | "playbookRunId" | "playbookTeammate" | "surfacedAt" | "quiet" | "chiefDecisionId" | "chiefPassId" | "chiefWordSeq" | "initiativeId", ExtArgs["result"]["session"]>
 export type SessionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   teammate?: boolean | Prisma.TeammateDefaultArgs<ExtArgs>
@@ -23318,6 +23563,11 @@ export type $SessionPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
      * While it moves to another computer: where to, how far it got and the message that goes with it (src/move.ts).
      */
     move: runtime.JsonValue | null
+    /**
+     * What it waits on outside Brigade, as the outside system last reported it:
+     * { system: 'multica', id, identifier, status, title, at }. Cleared when that reports done or blocked.
+     */
+    external: runtime.JsonValue | null
     /**
      * When it last came to its computer from another, from which (by name), and its last event then (ThreadSpec.moved).
      */
@@ -23891,6 +24141,7 @@ export interface SessionFieldRefs {
   readonly lastSeq: Prisma.FieldRef<"Session", 'Int'>
   readonly coldSeq: Prisma.FieldRef<"Session", 'Int'>
   readonly move: Prisma.FieldRef<"Session", 'Json'>
+  readonly external: Prisma.FieldRef<"Session", 'Json'>
   readonly movedAt: Prisma.FieldRef<"Session", 'DateTime'>
   readonly movedFrom: Prisma.FieldRef<"Session", 'String'>
   readonly movedSeq: Prisma.FieldRef<"Session", 'Int'>

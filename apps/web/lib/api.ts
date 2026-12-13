@@ -570,6 +570,16 @@ export type ComputerReplacement = {
   error: string | null
 }
 
+/** What a thread waits on outside Brigade (a Multica issue), as the bridge last saw it. */
+export type ExternalWork = {
+  system: 'multica'
+  id: string
+  identifier: string
+  status: 'queued' | 'in_progress' | 'in_review'
+  title: string
+  at: string
+}
+
 export type ThreadSummary = {
   id: string
   title: string
@@ -591,6 +601,8 @@ export type ThreadSummary = {
   pullsWaiting?: number
   /** A teammate replied since this member last looked at it. */
   unread?: boolean
+  /** Set while it waits on work outside Brigade: the sidebar shows it at work meanwhile. */
+  external?: ExternalWork | null
   /** When this member pinned it: under Pinned in their sidebar. */
   pinnedAt?: string | null
   /** Where this member dragged it under Pinned: lowest first, then by when pinned. */

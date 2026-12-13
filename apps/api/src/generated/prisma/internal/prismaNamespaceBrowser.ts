@@ -562,6 +562,7 @@ export const SessionScalarFieldEnum = {
   lastSeq: 'lastSeq',
   coldSeq: 'coldSeq',
   move: 'move',
+  external: 'external',
   movedAt: 'movedAt',
   movedFrom: 'movedFrom',
   movedSeq: 'movedSeq',
