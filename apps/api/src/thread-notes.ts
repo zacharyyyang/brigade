@@ -5,17 +5,22 @@ import { NOTE_PROTOCOL } from '@brigade/contracts'
 import { prisma, type ScopedDb } from './db.js'
 import { hubs } from './hub.js'
 
-/** Best effort: a computer that is offline, or whose runner is too old, is not told. */
+/**
+ * Best effort: a computer that is offline, or whose runner is too old, is not told. True when
+ * the runner was, for a caller that must know (a progress line, sent again later otherwise).
+ */
 export async function noteInThread(db: ScopedDb, sessionId: string, text: string) {
   const session = await db.session.findFirst({
     where: { id: sessionId },
     select: { computerId: true, workspaceId: true },
   })
-  if (!session) return
+  if (!session) return false
   const hub = hubs.get(session.workspaceId)
   const protocol = await hub.runnerProtocol(session.computerId)
-  if (protocol === undefined || protocol < NOTE_PROTOCOL) return
-  await hub.sendToRunner(session.computerId, { type: 'thread.note', sessionId, text })
+  if (protocol === undefined || protocol < NOTE_PROTOCOL) return false
+  return (
+    (await hub.sendToRunner(session.computerId, { type: 'thread.note', sessionId, text })) === true
+  )
 }
 
 /** "#158 was merged by Ada.": by whom when a member did it in Brigade. */

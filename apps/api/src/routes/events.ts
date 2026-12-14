@@ -4,7 +4,7 @@
 // signature) before anything is read.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
-import { Prisma, prisma, scoped, type Scope } from '../db.js'
+import { Prisma, prisma, scoped, type Scope, type ScopedDb } from '../db.js'
 import { fromPubSub, inboxChanged } from '../subscriptions/gmail.js'
 import { calendarChanged } from '../subscriptions/google-calendar.js'
 import { stripeAccountOf } from '../connectors/stripe.js'
@@ -235,9 +235,9 @@ type ExternalWork = {
  * `external` from a note's body: undefined leaves the thread's external work as it is, null
  * clears it (the issue reported), and anything else must name the issue it is.
  */
-function parseExternalWork(value: unknown):
-  | { ok: true; value: ExternalWork | null | undefined }
-  | { ok: false } {
+function parseExternalWork(
+  value: unknown,
+): { ok: true; value: ExternalWork | null | undefined } | { ok: false } {
   if (value === undefined) return { ok: true, value: undefined }
   if (value === null) return { ok: true, value: null }
   if (typeof value !== 'object') return { ok: false }
@@ -285,36 +285,47 @@ export const threadNotes = new Hono().post('/:token', async (c) => {
     if (!verifyHmac(c.req.header('x-brigade-signature'), body, secret))
       return c.json({ error: 'Bad signature' }, 401)
   }
-  let payload: { threadId?: unknown; text?: unknown; wake?: unknown; external?: unknown }
+  let payload: {
+    threadId?: unknown
+    text?: unknown
+    wake?: unknown
+    external?: unknown
+    progress?: unknown
+  }
   try {
-    payload = JSON.parse(body) as {
-      threadId?: unknown
-      text?: unknown
-      wake?: unknown
-      external?: unknown
-    }
+    payload = JSON.parse(body) as typeof payload
   } catch {
     return c.json({ error: 'A JSON body with threadId and text' }, 400)
   }
   const threadId = typeof payload.threadId === 'string' ? payload.threadId : ''
   const text = typeof payload.text === 'string' ? payload.text.trim() : ''
+  // Only a thread of this trigger's workspace is written in.
+  const db = scoped(scope)
+  // progress: a line on the outside work under way, and nothing else (progressLine).
+  if (payload.progress === true) {
+    if (!threadId || !text || payload.wake === true || payload.external !== undefined)
+      return c.json({ error: 'A progress line carries threadId and text, and nothing else' }, 400)
+    if (text.length > PROGRESS_MAX) return c.json({ error: 'text is too long' }, 413)
+    const { status, body: answer } = await progressLine(db, threadId, text)
+    return c.json(answer, status)
+  }
   const external = parseExternalWork(payload.external)
-  if (!external.ok)
-    return c.json({ error: 'external must name a Multica issue, or be null' }, 400)
+  if (!external.ok) return c.json({ error: 'external must name a Multica issue, or be null' }, 400)
   // A note, or just what the thread waits on outside Brigade: a status change alone writes
   // no line in the timeline.
   if (!threadId || (!text && external.value === undefined))
     return c.json({ error: 'threadId and text are required' }, 400)
   if (text.length > 4000) return c.json({ error: 'text is too long' }, 413)
-  // Only a thread of this trigger's workspace is written in.
-  const db = scoped(scope)
   if (text) await noteInThread(db, threadId, text)
   // What it waits on outside Brigade, so the sidebar shows the thread at work while it runs
   // there: null once the issue reported.
   if (external.value !== undefined)
     await db.session.updateMany({
       where: { id: threadId },
-      data: { external: external.value === null ? Prisma.DbNull : (external.value as Prisma.InputJsonValue) },
+      data: {
+        external:
+          external.value === null ? Prisma.DbNull : (external.value as Prisma.InputJsonValue),
+      },
     })
   // wake: the thread's teammate answers the note in a turn of its own. A child thread (the Multica
   // proxy's) is asked to verify and report to its parent; a top-level thread closes out with the
@@ -324,10 +335,16 @@ export const threadNotes = new Hono().post('/:token', async (c) => {
     const thread = await loadThread(db, threadId).catch(() => null)
     if (thread)
       woke =
-        (await promptThread(db, scope, thread, {
-          text: wakePrompt(text, !!thread.parentId),
-          memberId: null,
-        }, { skipCaps: true }).catch(() => 'offline')) === 'sent'
+        (await promptThread(
+          db,
+          scope,
+          thread,
+          {
+            text: wakePrompt(text, !!thread.parentId),
+            memberId: null,
+          },
+          { skipCaps: true },
+        ).catch(() => 'offline')) === 'sent'
   }
   return c.json({ ok: true, woke })
 })
@@ -344,6 +361,37 @@ export function wakePrompt(text: string, child: boolean) {
         '然后用 report 回报上级线程：通过或需上级裁决用 report，确实无法完成用 failed，必须由人决定用 needs_person；' +
         '若退回 Multica 继续返修，不要 report，重设看门狗唤醒后结束本轮。'
     : '【外部回报】' + text + '\n\n请用两三句话向用户收尾：结果、是否需要他做什么。'
+}
+
+/** A progress line's longest text: what a runner takes in a thread.note (contracts' runner.ts). */
+const PROGRESS_MAX = 2000
+
+/**
+ * A progress line on outside work under way (a Multica run started or ended), for the child
+ * thread that waits on it: no wake-up, nothing changes but the line. Only a child thread takes
+ * one: in a top-level thread a note settles the card the thread ended on, which waits on a
+ * person (choices-waiting.ts), and a person's conversation is no run log. A line no runner was
+ * told of (its computer offline) is refused, for the sender to send again: nothing keeps it.
+ */
+export async function progressLine(
+  db: ScopedDb,
+  threadId: string,
+  text: string,
+  tell: (db: ScopedDb, threadId: string, text: string) => Promise<boolean> = noteInThread,
+): Promise<{ status: 200 | 404 | 409 | 503; body: Record<string, unknown> }> {
+  const thread = await db.session.findFirst({
+    where: { id: threadId },
+    select: { parentId: true },
+  })
+  if (!thread) return { status: 404, body: { error: 'No such thread' } }
+  if (!thread.parentId)
+    return {
+      status: 409,
+      body: { error: 'A progress line goes to a child thread only', topLevel: true },
+    }
+  if (!(await tell(db, threadId, text)))
+    return { status: 503, body: { error: "The thread's computer is offline: send it again later" } }
+  return { status: 200, body: { ok: true } }
 }
 
 /** Custom apps' events without an id: one body counts once within this window. */

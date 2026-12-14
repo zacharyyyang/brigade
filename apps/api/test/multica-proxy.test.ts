@@ -40,8 +40,8 @@ async function reachable() {
 }
 const skip = (await reachable()) ? false : 'no database to reach (apps/api/.env DATABASE_URL)'
 
-const { Prisma, prisma } = await import('../src/db.js')
-const { wakePrompt } = await import('../src/routes/events.js')
+const { Prisma, prisma, scoped } = await import('../src/db.js')
+const { progressLine, wakePrompt } = await import('../src/routes/events.js')
 
 type Row = Awaited<ReturnType<typeof prisma.session.create>>
 const id = randomUUID().slice(0, 8)
@@ -148,18 +148,99 @@ test('a top-level thread is asked to close out with the person, as before', () =
   )
 })
 
-test('an idle proxy child waiting on a Multica issue keeps its parent at work', { skip }, async () => {
-  const { parent } = await handedOff(ISSUE)
-  assert.equal(await atWork(parent.id), 1)
-})
+test(
+  'an idle proxy child waiting on a Multica issue keeps its parent at work',
+  { skip },
+  async () => {
+    const { parent } = await handedOff(ISSUE)
+    assert.equal(await atWork(parent.id), 1)
+  },
+)
 
 test('an idle child with no outside work does not', { skip }, async () => {
   const { parent } = await handedOff(null)
   assert.equal(await atWork(parent.id), 0)
 })
 
-test('once the issue reported (external cleared), the parent is no longer held', { skip }, async () => {
-  const { parent, child } = await handedOff(ISSUE)
-  await prisma.session.update({ where: { id: child.id }, data: { external: Prisma.DbNull } })
-  assert.equal(await atWork(parent.id), 0)
+test(
+  'once the issue reported (external cleared), the parent is no longer held',
+  { skip },
+  async () => {
+    const { parent, child } = await handedOff(ISSUE)
+    await prisma.session.update({ where: { id: child.id }, data: { external: Prisma.DbNull } })
+    assert.equal(await atWork(parent.id), 0)
+  },
+)
+
+/** In place of the hub: what a connected runner is told, or an offline one that hears nothing. */
+function runner(online: boolean) {
+  const told: { threadId: string; text: string }[] = []
+  const tell = async (_db: unknown, threadId: string, text: string) => {
+    if (online) told.push({ threadId, text })
+    return online
+  }
+  return { told, tell }
+}
+
+const LINE = 'Multica 进度 · GENO-99 第 1 次运行：Builder 开始。'
+
+test('a progress line is told to the proxy child thread', { skip }, async () => {
+  const { child } = await handedOff(ISSUE)
+  const { told, tell } = runner(true)
+  const answer = await progressLine(scoped(scope), child.id, LINE, tell)
+  assert.deepEqual(answer, { status: 200, body: { ok: true } })
+  assert.deepEqual(told, [{ threadId: child.id, text: LINE }])
+})
+
+test(
+  'a top-level thread takes none: a note there would settle the card it ended on',
+  { skip },
+  async () => {
+    const { parent } = await handedOff(ISSUE)
+    const { told, tell } = runner(true)
+    const answer = await progressLine(scoped(scope), parent.id, LINE, tell)
+    assert.equal(answer.status, 409)
+    assert.equal(answer.body.topLevel, true)
+    assert.deepEqual(told, [])
+  },
+)
+
+test(
+  'a line no runner was told of is refused, for the bridge to send again',
+  { skip },
+  async () => {
+    const { child } = await handedOff(ISSUE)
+    const answer = await progressLine(scoped(scope), child.id, LINE, runner(false).tell)
+    assert.equal(answer.status, 503)
+  },
+)
+
+test('a thread that is not there, or of another workspace, takes none', { skip }, async () => {
+  const { told, tell } = runner(true)
+  assert.equal((await progressLine(scoped(scope), `none-${id}`, LINE, tell)).status, 404)
+  const other = await prisma.workspace.create({
+    data: { organizationId: ids.organization, name: 'Other' },
+  })
+  const elsewhere = { organizationId: ids.organization, workspaceId: other.id }
+  const base = {
+    ...elsewhere,
+    startedByMemberId: ids.member,
+    computerId,
+    teammateId: proxy.id,
+    status: 'idle',
+  }
+  const top = await prisma.session.create({
+    data: { ...base, title: 'Elsewhere', origin: 'member' } as never,
+  })
+  const child = await prisma.session.create({
+    data: {
+      ...base,
+      title: 'Elsewhere, its child',
+      origin: 'child',
+      parentId: top.id,
+      parentTeammateId: proxy.id,
+    } as never,
+  })
+  assert.equal((await progressLine(scoped(scope), child.id, LINE, tell)).status, 404)
+  assert.deepEqual(told, [])
 })
