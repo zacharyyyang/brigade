@@ -88,7 +88,7 @@ import { computerStarting, desktopClipboard, hostedPort } from '../cloud.js'
 import { applyPick, checkPick } from '../designs.js'
 import { COMPUTER_ASLEEP, watchDesktop } from '../desktop-proxy.js'
 import { answerQuestion, answerTicket, mayAnswer, resolveTicket } from '../decide.js'
-import { prisma, type ScopedDb } from '../db.js'
+import { Prisma, prisma, type ScopedDb } from '../db.js'
 import { requireGuestRoom } from '../guests.js'
 import { hubs, scheduleUpdated, threadUpdated } from '../hub.js'
 import { codeFiles, findSource, readThreadFile, writeThreadFile } from '../runner-requests.js'
@@ -489,23 +489,23 @@ export const threads = new Hono<AppEnv>()
         })
       : []
     // Children it waits for, at work: it shows as working, as for its own background work. A
-    // child's review too, while that child waits for it.
+    // child's review too, while that child waits for it. A child idle between its turns while a
+    // Multica issue it handed work to runs (external) is at work too.
+    const atWork = {
+      awaited: true,
+      OR: [{ status: { in: ['starting', 'running'] } }, { external: { not: Prisma.DbNull } }],
+    } satisfies Prisma.SessionWhereInput
     const [working, workingBelow] = rows.length
       ? await Promise.all([
           c.var.db.session.groupBy({
             by: ['parentId'],
-            where: {
-              parentId: { in: rows.map((r) => r.id) },
-              awaited: true,
-              status: { in: ['starting', 'running'] },
-            },
+            where: { parentId: { in: rows.map((r) => r.id) }, ...atWork },
             _count: { _all: true },
           }),
           c.var.db.session.findMany({
             where: {
               parent: { parentId: { in: rows.map((r) => r.id) }, awaited: true },
-              awaited: true,
-              status: { in: ['starting', 'running'] },
+              ...atWork,
             },
             select: { parent: { select: { parentId: true } } },
           }),

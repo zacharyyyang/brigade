@@ -26,7 +26,7 @@ import {
 import { mayWrite } from './account-sharing.js'
 import { reportOf } from './children.js'
 import { type ChoiceWaiting, choicesWaitingAmong } from './choices-waiting.js'
-import type { Prisma, ScopedDb } from './db.js'
+import { Prisma, type ScopedDb } from './db.js'
 import { failedWaitingAmong, failingRoutines } from './failed.js'
 import { latersOf } from './later.js'
 import { actorNames } from './library-history.js'
@@ -451,13 +451,21 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
             select: { session: { select: ROOT } },
           })
         : [],
-      // Its sub-threads it waits for, at work: a child, or the review a child waits for.
+      // Its sub-threads it waits for, at work: a child, or the review a child waits for. A child
+      // idle between its turns while a Multica issue it handed work to runs (external) too.
       ids.length
         ? db.session.findMany({
             where: {
               OR: [{ parentId: { in: ids } }, { parent: { parentId: { in: ids }, awaited: true } }],
               awaited: true,
-              status: { in: ['starting', 'running'] },
+              AND: [
+                {
+                  OR: [
+                    { status: { in: ['starting', 'running'] } },
+                    { external: { not: Prisma.DbNull } },
+                  ],
+                },
+              ],
             },
             select: ROOT,
           })

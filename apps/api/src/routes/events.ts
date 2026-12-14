@@ -316,19 +316,35 @@ export const threadNotes = new Hono().post('/:token', async (c) => {
       where: { id: threadId },
       data: { external: external.value === null ? Prisma.DbNull : (external.value as Prisma.InputJsonValue) },
     })
-  // wake: the thread's teammate answers the note in a turn of its own (a closing reply).
+  // wake: the thread's teammate answers the note in a turn of its own. A child thread (the Multica
+  // proxy's) is asked to verify and report to its parent; a top-level thread closes out with the
+  // person.
   let woke = false
   if (payload.wake === true) {
     const thread = await loadThread(db, threadId).catch(() => null)
     if (thread)
       woke =
         (await promptThread(db, scope, thread, {
-          text: '【外部回报】' + text + '\n\n请用两三句话向用户收尾：结果、是否需要他做什么。',
+          text: wakePrompt(text, !!thread.parentId),
           memberId: null,
         }, { skipCaps: true }).catch(() => 'offline')) === 'sent'
   }
   return c.json({ ok: true, woke })
 })
+
+/**
+ * The turn a reported outside run starts. In a child thread its report goes to the thread that
+ * started it, so the teammate verifies and reports there; at the top it tells the person.
+ */
+export function wakePrompt(text: string, child: boolean) {
+  return child
+    ? '【外部回报】' +
+        text +
+        '\n\n这条是你所派 Multica 单的回报。先按本线程任务书的验收标准独立核对证据（不要采信自报），' +
+        '然后用 report 回报上级线程：通过或需上级裁决用 report，确实无法完成用 failed，必须由人决定用 needs_person；' +
+        '若退回 Multica 继续返修，不要 report，重设看门狗唤醒后结束本轮。'
+    : '【外部回报】' + text + '\n\n请用两三句话向用户收尾：结果、是否需要他做什么。'
+}
 
 /** Custom apps' events without an id: one body counts once within this window. */
 const BODY_BUCKET_MS = 5 * 60_000
