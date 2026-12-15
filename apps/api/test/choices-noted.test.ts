@@ -184,7 +184,8 @@ test('the card a thread ends on, from its events in order', () => {
   const at = (seq: number, event: Event) => ({ seq, event })
   assert.equal(choicesAfter(null, [at(1, person('Go')), at(2, card('Which?'))]), 2)
   assert.equal(choicesAfter(2, [at(3, person('Go with 1'))]), null, 'a message closes it')
-  assert.equal(choicesAfter(2, [at(3, replies)]), 2, 'reply buttons are no card')
+  // This fork: suggested replies wait in Needs you at once, as a choices card does.
+  assert.equal(choicesAfter(2, [at(3, replies)]), 3, 'reply buttons are a card too')
   assert.equal(
     choicesAfter(2, [at(3, card('Broken', { question: 'Broken' }))]),
     2,

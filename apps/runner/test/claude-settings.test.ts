@@ -17,11 +17,11 @@ test("Claude Code's own schedules, memory and other sessions are off in Brigade"
 
 test('what Brigade relies on in Claude Code stays on, skills included', () => {
   const denied = new Set(CLAUDE_SETTINGS.permissions.deny)
-  // Sub-agents (and SendMessage to go on with one), questions, background work, skills, search.
+  // Sub-agents (and SendMessage to go on with one), background work, skills, search. Questions
+  // (AskUserQuestion) are off since Claude Code asks without waiting (#1011): Brigade asks instead.
   for (const tool of [
     'Agent',
     'SendMessage',
-    'AskUserQuestion',
     'Bash',
     'Monitor',
     'TaskStop',
