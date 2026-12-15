@@ -1,6 +1,7 @@
 // The document library and memory: files in one shared folder per workspace,
 // Markdown memory at three levels, and one search over both.
 import { z } from 'zod'
+import type { DesignManifest } from './design.js'
 
 /**
  * Largest file the library takes, from a member or a teammate: straight to the bucket, never
@@ -78,21 +79,84 @@ export const LibraryFile = z.object({
 })
 export type LibraryFile = z.infer<typeof LibraryFile>
 
+/**
+ * The version a library file's content URL names (`/api/library/:id/content?v=`): its
+ * `updatedAt` in milliseconds, which each save changes. The API lets the browser keep the
+ * redirect to a video's bytes only on a URL naming the current version, so a file saved again
+ * at the same path never plays its old bytes from the browser's cache.
+ */
+export const libraryContentVersion = (updatedAt: string | Date) =>
+  String(new Date(updatedAt).getTime())
+
 /** A library file's public link, as members see it: GET, POST and DELETE /api/library/:id/share. */
 export const LibraryShare = z.object({
   /** brigade.lol/s/<token>: anyone with it reads the file as it is now, without signing in. */
   url: z.string(),
   createdAt: z.string(),
-  /** The member who turned it on, by name; null once they left. */
+  /** The member who turned it on, by name; null once they left. An app's link acts as them. */
   createdBy: z.string().nullable(),
+  /**
+   * An app's link (docs/apps.md, Public links): the read operations anyone with it may call, and
+   * whether the app changed since they were picked (its public calls are refused until then).
+   */
+  app: z
+    .object({
+      operations: z.array(z.object({ connectionId: z.string(), operation: z.string() })),
+      changed: z.boolean(),
+    })
+    .optional(),
 })
 export type LibraryShare = z.infer<typeof LibraryShare>
 
+/** One read operation of an attached account that an app's public link lets anyone call. */
+export const SharedAppOperation = z.object({
+  connectionId: z.string().min(1).max(64),
+  operation: z.string().min(1).max(200),
+})
+export type SharedAppOperation = z.infer<typeof SharedAppOperation>
+
+/**
+ * POST /api/library/:id/share: turns the link on. For an app, the version of its files the member
+ * saw (the view's `revision`): its link then makes the reads the app names and fixes the inputs
+ * of, decided by the API. `operations` is what an older dashboard sent: refused, to reload.
+ */
+export const ShareFileRequest = z.object({
+  app: z
+    .object({
+      operations: z.array(SharedAppOperation).max(200).optional(),
+      revision: z.string().regex(/^[0-9a-f]{64}$/),
+    })
+    .optional(),
+})
+export type ShareFileRequest = z.infer<typeof ShareFileRequest>
+
+/**
+ * What a member sees before sharing an app (GET /api/library/:id/share/app): each account
+ * attached to it, whether its link could use it on their behalf, and its read operations the app
+ * declares. Writes are never offered: a public link refuses them.
+ */
+export type AppShareOptions = {
+  /** The app's files now: sent back to share it. */
+  revision: string
+  accounts: {
+    connectionId: string
+    app: string
+    account: string
+    /** Why the link cannot use it on this member's behalf (a personal account of another, a changed app); null when it can. */
+    unavailable: string | null
+    /**
+     * `queries`: how many of the app's named queries run it. Only a read with some runs through
+     * the link, and only as those queries.
+     */
+    operations: { name: string; description: string; queries: number }[]
+  }[]
+}
+
 /** The library file a public link shows, as anyone with the link reads it: GET /api/shared/:token. */
 export type SharedFile = {
-  /** A Markdown document, a design (its whole folder) or any other file. */
-  kind: 'document' | 'design' | 'file'
-  /** The file's name, or the design's title. */
+  /** A Markdown document, a design (its whole folder), an app (docs/apps.md) or any other file. */
+  kind: 'document' | 'design' | 'app' | 'file'
+  /** The file's name, or the design's or the app's title. */
   name: string
   /** The workspace that shares it. */
   workspace: string
@@ -105,8 +169,21 @@ export type SharedFile = {
    * under the link.
    */
   markdown?: string
-  /** A design's page, on the sandbox origin, to show in a frame. */
+  /** A design's or an app's page, on the sandbox origin, to show in a frame. */
   url?: string
+  /**
+   * A design's `design.json` (null: none, or unreadable): its boards, each a page beside `url`,
+   * shown on a canvas as in the library.
+   */
+  manifest?: DesignManifest | null
+  /**
+   * An app's: the key its page's bridge connects with, and the accounts its page may call through
+   * the link, each by a reference of the link's own (never the account's id).
+   */
+  app?: {
+    bridgeKey: string
+    accounts: { ref: string; kind: string; app: string }[]
+  }
   /** A file's bytes under the link, and the API path (under /api) of its preview when it is a Word document, spreadsheet or deck. */
   contentUrl?: string
   previewPath?: string
@@ -273,6 +350,8 @@ export const CreateLibraryText = z.object({ path: LibraryPath, text: z.string().
 export const SaveLibraryUpload = z.object({
   path: LibraryPath,
   uploadId: z.string().min(1).max(64),
+  /** Only as a new file (a copy): 409 when one is at that path, the upload kept for another. */
+  createOnly: z.boolean().optional(),
 })
 export const WriteMemory = z.object({ text: z.string().max(MEMORY_MAX) })
 

@@ -49,7 +49,10 @@ runner-install-windows.ts`) to a file and runs it with Windows PowerShell 5.1, w
   bootstrap uses (`~/.ai-sdk-harness/.harness-bootstrap/<harness>`), with the same files and `pnpm install`, so a
   turn's bootstrap finds it there and nothing is downloaded twice. A Codex sign-in on a Mac or a Linux machine does
   the same: the person's own `codex` can be too old for it (no `login --device-auth` before October 2025). Claude's
-  sign-in, and reading the machine's own logins and limits, keep the CLIs on the PATH there.
+  sign-in, and reading the machine's own logins and limits, keep the CLIs on the PATH there. While a sign-in waits
+  on that install (a minute or two), the runner says so (`account.login.progress`, step `installing`, Antigravity's
+  download too) and its card reads "Installing Codex on …" rather than only "starting": people removed sign-ins
+  during that wait (Dec 2026). An older API drops the message, and the card stays at "starting" as before.
 - **Instructions**: teammates are told they are on Windows (`windowsComputer` in `instructions.ts`): Git Bash for
   Claude Code, PowerShell for Codex, Windows paths for Brigade's tools, line endings, what Linux has and Windows
   lacks.

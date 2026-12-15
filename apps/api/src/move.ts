@@ -12,7 +12,15 @@
 // keeps its folders: the checkouts still come back from their backups on GitHub.
 // Its steps run in the workspace's hub (src/hub/), which holds the computers' sockets.
 import { randomUUID } from 'node:crypto'
-import { MOVE_PROTOCOL, type ReplyTo, type ThreadAttachmentRef, loginOf } from '@brigade/contracts'
+import {
+  MOVE_PROTOCOL,
+  type ReplyTo,
+  type ThreadAttachmentRef,
+  loginName,
+  loginOf,
+  threadRun,
+  THREAD_RUN_PROTOCOL,
+} from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { attachToThread } from './attachments.js'
 import { audit } from './audit.js'
@@ -59,6 +67,22 @@ const moveOf = (value: unknown) => (value ? (value as Move) : null)
 const busy = (status: string) =>
   status === 'running' || status === 'starting' || status === 'waiting'
 
+/**
+ * Whether a side chat of the thread is at work, or has a message on its way to the computer
+ * (accepted before the move began): in the thread's folder, which a move takes away.
+ */
+export const sideChatsAtWork = async (db: ScopedDb, sessionId: string) =>
+  (await db.session.count({
+    where: {
+      parentId: sessionId,
+      side: true,
+      OR: [
+        { status: { in: ['running', 'starting', 'waiting'] } },
+        { runnerCommands: { some: { status: 'pending' } } },
+      ],
+    },
+  })) > 0
+
 /** What a member sees of a computer: its name, "the cloud computer" for the workspace's. */
 const label = (computer: { kind: string; name: string }) =>
   computer.kind === 'cloud' ? 'the cloud computer' : computer.name
@@ -78,21 +102,31 @@ async function checkTarget(db: ScopedDb, thread: LoadedThread, computerId: strin
     (computer.kind === 'member_machine' && computer.memberId !== thread.startedByMemberId)
   )
     throw new HTTPException(404, { message: 'Computer not found' })
-  // Each login its teammates run on (Pi's: its model's vendor's).
-  const needs = new Set(
-    (thread.teammates.length ? thread.teammates.map((t) => t.teammate) : [thread.teammate]).map(
-      (t) => loginOf(t.harness, t.model),
-    ),
+  // Each login its teammates run on (Pi's: its model's vendor's); the starter's, on the harness
+  // and model picked for the thread (threadRun).
+  // A runner there that may be too old for the thread's own model (THREAD_RUN_PROTOCOL) runs the
+  // teammate's own: an account for both, so the message waits for neither.
+  const old = thread.harness ? await runnerTooOldOrUnknown(thread.workspaceId, computerId) : false
+  // By harness and model: an endpoint's model runs on its own account, AI included's on its
+  // models only (usableAccounts).
+  const needs = new Map(
+    (thread.teammates.length ? thread.teammates.map((t) => t.teammate) : [thread.teammate])
+      .flatMap((t) => {
+        const run = t.id === thread.teammateId ? threadRun(t, thread) : t
+        return [run, ...(old ? [t] : [])]
+      })
+      .map(({ harness, model }) => [`${harness}:${model ?? ''}`, { harness, model }] as const),
   )
-  for (const provider of needs) {
+  for (const { harness, model } of needs.values()) {
     const [account] = await usableAccounts(db, {
       memberId: thread.startedByMemberId,
       computerId,
-      provider,
+      harness,
+      model,
     })
     if (!account)
       throw new HTTPException(409, {
-        message: `No ${provider === 'codex' ? 'Codex' : provider === 'antigravity' ? 'Antigravity' : 'Claude'} account you can use on ${label(computer)} is ready. Add or sign in to one under Accounts.`,
+        message: `No ${loginName(loginOf(harness, model))} account you can use on ${label(computer)} is ready. Add or sign in to one under Accounts.`,
       })
   }
   // A runner too old to take a thread in is no reason to refuse: the thread waits for its update (deliver).
@@ -119,6 +153,11 @@ export async function requestMove(
     throw new HTTPException(409, { message: 'Answer the pending request before moving the thread' })
   if (moveOf(thread.move))
     throw new HTTPException(409, { message: 'This thread is already moving' })
+  // A side chat works in its thread's folder (docs/side-panel.md): it goes where its thread is.
+  if ((thread as { side?: boolean }).side)
+    throw new HTTPException(409, {
+      message: 'A side chat runs where its thread does. Move the thread instead.',
+    })
   const computer = await checkTarget(db, thread, computerId)
   let prompt: MovePrompt | undefined
   if (message) {
@@ -135,12 +174,21 @@ export async function requestMove(
     ...(prompt ? { prompt } : {}),
     since: new Date().toISOString(),
   }
-  // One move at a time, even when two requests race.
+  // One move at a time, even when two requests race; and only while the thread's own model is
+  // the one checkTarget found accounts for (a change since then would leave it none there).
   const { count } = await db.session.updateMany({
-    where: { id: thread.id, move: { equals: Prisma.AnyNull } },
+    where: {
+      id: thread.id,
+      move: { equals: Prisma.AnyNull },
+      harness: thread.harness,
+      model: thread.model,
+    },
     data: { move: move as unknown as Prisma.InputJsonValue },
   })
-  if (count === 0) throw new HTTPException(409, { message: 'This thread is already moving' })
+  if (count === 0)
+    throw new HTTPException(409, {
+      message: 'This thread is already moving, or its model just changed: try again',
+    })
   await audit({
     ...scope,
     actor: { type: 'member', id: scope.memberId },
@@ -218,8 +266,10 @@ async function step(given: Scope, sessionId: string, released?: { ok: boolean; e
 
   if (move.phase === 'waiting') {
     const online = hub.isOnline(source.id)
-    // Its turn goes on there; a computer gone offline mid-turn has nothing to wait for.
+    // Its turn goes on there, or one of its side chats', in its folder (docs/side-panel.md): the
+    // folder goes once they end. A computer gone offline mid-turn has nothing to wait for.
     if (online && busy(session.status)) return
+    if (online && (await sideChatsAtWork(db, sessionId))) return
     const protocol = hub.runnerProtocol(source.id) ?? 0
     if (!online || protocol < MOVE_PROTOCOL) return arrive(db, scope, session, move, false)
     const teammateIds = (
@@ -415,4 +465,13 @@ export function movePublic(value: unknown) {
         ...(move.waitingFor ? { waitingFor: move.waitingFor } : {}),
       }
     : null
+}
+
+/** The runner there is older than THREAD_RUN_PROTOCOL, or not connected to say. */
+async function runnerTooOldOrUnknown(workspaceId: string, computerId: string) {
+  const protocol = await hubs
+    .get(workspaceId)
+    .runnerProtocol(computerId)
+    .catch(() => undefined)
+  return protocol === undefined || protocol < THREAD_RUN_PROTOCOL
 }

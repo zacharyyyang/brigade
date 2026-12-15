@@ -91,10 +91,27 @@ export class GitRefused extends Error {}
 
 type Repository = { fullName: string; private: boolean }
 const REPOS_TTL_MS = 5 * 60_000
+const REPOS_PAGE_BATCH = 5
 const repoLists = new Map<number, { repos: Map<string, Repository>; at: number }>()
+const repoFetches = new Map<number, Promise<Map<string, Repository>>>()
 
 /** The installation's repositories changed on GitHub: list them again on the next request. */
-export const forgetInstallation = (installationId: number) => repoLists.delete(installationId)
+export const forgetInstallation = (installationId: number) => {
+  repoLists.delete(installationId)
+  repoFetches.delete(installationId)
+}
+
+async function fetchInstallationPage(token: string, page: number) {
+  const response = await fetch(
+    `${GITHUB_API}/installation/repositories?per_page=100&page=${page}`,
+    { headers: { ...githubHeaders, authorization: `Bearer ${token}` } },
+  )
+  if (!response.ok) throw new Error(`GitHub refused the repository list (${response.status})`)
+  return (await response.json()) as {
+    total_count?: number
+    repositories: { full_name: string; private: boolean }[]
+  }
+}
 
 /**
  * The repositories an installation reaches, cached for a few minutes, or for at most
@@ -103,23 +120,48 @@ export const forgetInstallation = (installationId: number) => repoLists.delete(i
 async function installationRepos(installationId: number, maxAgeMs = REPOS_TTL_MS) {
   const cached = repoLists.get(installationId)
   if (cached && Date.now() - cached.at < Math.min(maxAgeMs, REPOS_TTL_MS)) return cached.repos
-  const token = await installationToken(installationId)
-  const repos = new Map<string, Repository>()
-  for (let page = 1; page <= 50; page++) {
-    const response = await fetch(
-      `${GITHUB_API}/installation/repositories?per_page=100&page=${page}`,
-      { headers: { ...githubHeaders, authorization: `Bearer ${token}` } },
-    )
-    if (!response.ok) throw new Error(`GitHub refused the repository list (${response.status})`)
-    const body = (await response.json()) as {
-      repositories: { full_name: string; private: boolean }[]
+  const inFlight = repoFetches.get(installationId)
+  if (inFlight) return inFlight
+  const load = (async () => {
+    const token = await installationToken(installationId)
+    const repos = new Map<string, Repository>()
+    const add = (list: { full_name: string; private: boolean }[]) => {
+      for (const r of list)
+        repos.set(r.full_name.toLowerCase(), { fullName: r.full_name, private: r.private })
     }
-    for (const r of body.repositories)
-      repos.set(r.full_name.toLowerCase(), { fullName: r.full_name, private: r.private })
-    if (body.repositories.length < 100) break
+    const first = await fetchInstallationPage(token, 1)
+    add(first.repositories)
+    if (first.repositories.length === 100) {
+      if (typeof first.total_count === 'number') {
+        const lastPage = Math.min(50, Math.ceil(first.total_count / 100))
+        for (let start = 2; start <= lastPage; start += REPOS_PAGE_BATCH) {
+          const end = Math.min(lastPage, start + REPOS_PAGE_BATCH - 1)
+          const batch = await Promise.all(
+            Array.from({ length: end - start + 1 }, (_, i) =>
+              fetchInstallationPage(token, start + i),
+            ),
+          )
+          for (const body of batch) add(body.repositories)
+        }
+      } else {
+        for (let page = 2; page <= 50; page++) {
+          const body = await fetchInstallationPage(token, page)
+          add(body.repositories)
+          if (body.repositories.length < 100) break
+        }
+      }
+    }
+    return repos
+  })()
+  repoFetches.set(installationId, load)
+  try {
+    const repos = await load
+    if (repoFetches.get(installationId) === load)
+      repoLists.set(installationId, { repos, at: Date.now() })
+    return repos
+  } finally {
+    if (repoFetches.get(installationId) === load) repoFetches.delete(installationId)
   }
-  repoLists.set(installationId, { repos, at: Date.now() })
-  return repos
 }
 
 /**
@@ -130,28 +172,35 @@ export async function workspaceRepositories(db: ScopedDb, scope: Scope) {
   const connections = await db.connection.findMany({
     where: { kind: 'github', status: 'active', vaultSecretId: { not: null } },
   })
+  const listed = await Promise.all(
+    connections.map(async (connection) => {
+      const { installationId } = await openSecret<GitHubCredential>(
+        db,
+        scope,
+        connection.vaultSecretId!,
+      )
+      try {
+        return { connection, repos: await installationRepos(installationId) }
+      } catch (error) {
+        if (!(error instanceof GitHubInstallationGone)) throw error
+        await db.connection.updateMany({
+          where: { id: connection.id },
+          data: { status: 'needs_reauth' },
+        })
+        return { connection, repos: null }
+      }
+    }),
+  )
   const found = new Map<string, { repository: string; private: boolean; connection: string }>()
-  for (const connection of connections) {
-    const { installationId } = await openSecret<GitHubCredential>(
-      db,
-      scope,
-      connection.vaultSecretId!,
-    )
-    try {
-      for (const [key, repo] of await installationRepos(installationId))
-        if (!found.has(key))
-          found.set(key, {
-            repository: key,
-            private: repo.private,
-            connection: connection.externalAccount ?? connection.label,
-          })
-    } catch (error) {
-      if (!(error instanceof GitHubInstallationGone)) throw error
-      await db.connection.updateMany({
-        where: { id: connection.id },
-        data: { status: 'needs_reauth' },
-      })
-    }
+  for (const { connection, repos } of listed) {
+    if (!repos) continue
+    for (const [key, repo] of repos)
+      if (!found.has(key))
+        found.set(key, {
+          repository: key,
+          private: repo.private,
+          connection: connection.externalAccount ?? connection.label,
+        })
   }
   return [...found.values()].sort((a, b) => a.repository.localeCompare(b.repository))
 }

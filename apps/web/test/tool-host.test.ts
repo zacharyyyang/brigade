@@ -28,7 +28,7 @@ const account = (over: Partial<ToolAccount> = {}): ToolAccount => ({
 const view = (accounts: ToolAccount[] = [account()]): ToolView => ({
   url: 'https://designs.example/t/x/index.html',
   bridgeKey: 'k3y',
-  folder: 'Film/review.tool',
+  folder: 'Film/review.webapp',
   manifest: { title: 'Review' },
   toolId: 'doc1',
   thread: { id: 'th1', title: 'Film', mayPrompt: true },
@@ -52,9 +52,10 @@ function host(options: { accounts?: ToolAccount[]; yes?: boolean; threadId?: str
       api: async <T>(path: string, body: unknown) => {
         calls.push({ path, body })
         const b = body as { confirmed?: boolean }
-        if (path === '/tools/call' && !b.confirmed)
+        if (path === '/apps/call' && !b.confirmed)
           throw new ApiError('A person confirms each write first', 428)
-        return (path === '/tools/call' ? { ok: true, output: { done: 1 } } : { result: 'r' }) as T
+        if (path === '/apps/query') return { ok: true, output: { rows: 1 } } as T
+        return (path === '/apps/call' ? { ok: true, output: { done: 1 } } : { result: 'r' }) as T
       },
       confirm: async (what: ToolConfirm) => {
         asked.push(what)
@@ -83,6 +84,27 @@ test('an account by its id or its kind, a usable one first', () => {
   assert.equal(accountFor(list, 'p')?.connectionId, 'p')
   assert.equal(accountFor(list, 'stripe'), undefined)
   assert.equal(accountFor(list, 42), undefined)
+})
+
+test('a query goes by name with its values, the account only when named', async () => {
+  const h = host()
+  const reply = await answer(
+    h.host,
+    ask('apps.query', { name: 'visits', params: { from: '2026-11-01' } }),
+  )
+  assert.deepEqual(reply, { source: 'brigade-host', id: 'c1', ok: true, result: { rows: 1 } })
+  assert.deepEqual(h.calls, [
+    {
+      path: '/apps/query',
+      body: {
+        path: 'Film/review.webapp',
+        id: 'doc1',
+        name: 'visits',
+        params: { from: '2026-11-01' },
+      },
+    },
+  ])
+  assert.equal(h.asked.length, 0, 'a query reads: nothing to confirm')
 })
 
 test('a write goes once the person confirms it, and not when they do not', async () => {
@@ -136,7 +158,10 @@ test('a message to the thread goes as the person, said to come from the tool, on
   assert.deepEqual(h.calls, [
     { path: '/threads/th1/messages', body: { text: toolMessage(view(), 'Approved: a.mp4') } },
   ])
-  assert.match(toolMessage(view(), 'x'), /^From the tool @\[Film\/review\.tool\]\(document:doc1\):/)
+  assert.match(
+    toolMessage(view(), 'x'),
+    /^From the app @\[Film\/review\.webapp\]\(document:doc1\):/,
+  )
 
   const declined = host({ yes: false })
   await answer(declined.host, ask('thread.send', { text: 'hi' }))
@@ -148,27 +173,36 @@ test('a message to the thread goes as the person, said to come from the tool, on
   assert.equal(nowhere.asked.length, 0)
 })
 
-test('state and files go to the API for this tool, whatever path the page names', async () => {
+test('state and files go to the API for this tool and its id, whatever path the page names', async () => {
   const h = host()
   await answer(h.host, ask('state.set', { shared: true, key: 'k', value: [1], version: 2 }))
   await answer(h.host, ask('state.list', { shared: false, prefix: 'clip:', after: 'clip:9' }))
-  await answer(h.host, ask('files.list', { folder: 'Film/clips', path: 'Other/evil.tool' }))
+  await answer(h.host, ask('files.list', { folder: 'Film/clips', path: 'Other/evil.webapp' }))
   assert.deepEqual(h.calls, [
     {
-      path: '/tools/state',
-      body: { op: 'set', path: 'Film/review.tool', shared: true, key: 'k', value: [1], version: 2 },
+      path: '/apps/state',
+      body: {
+        op: 'set',
+        path: 'Film/review.webapp',
+        id: 'doc1',
+        shared: true,
+        key: 'k',
+        value: [1],
+        version: 2,
+      },
     },
     {
-      path: '/tools/state',
+      path: '/apps/state',
       body: {
         op: 'list',
-        path: 'Film/review.tool',
+        path: 'Film/review.webapp',
+        id: 'doc1',
         shared: false,
         prefix: 'clip:',
         after: 'clip:9',
       },
     },
-    { path: '/tools/files', body: { path: 'Film/review.tool', folder: 'Film/clips' } },
+    { path: '/apps/files', body: { path: 'Film/review.webapp', id: 'doc1', folder: 'Film/clips' } },
   ])
 })
 
@@ -190,4 +224,32 @@ test("a page opens its channel only with its address's key, and one port", () =>
     port1.close()
     port2.close()
   }
+})
+
+test('a badge shows only where the app has its own icon, as a whole number', async () => {
+  const { host: h } = host()
+  // In a panel: nothing to show it on.
+  assert.deepEqual(await answer(h, ask('badge.set', { count: 3 })), {
+    source: 'brigade-host',
+    id: 'c1',
+    ok: true,
+    result: { shown: false },
+  })
+  const shown: number[] = []
+  const installed = {
+    ...h,
+    setBadge: (n: number) => {
+      shown.push(n)
+      return true
+    },
+  }
+  const reply = await answer(installed, ask('badge.set', { count: 4 }))
+  assert.deepEqual(reply.ok && reply.result, { shown: true })
+  await answer(installed, ask('badge.set', {}))
+  await answer(installed, ask('badge.set', { count: 1e12 }))
+  for (const count of [-1, 1.5, '3']) {
+    const refused = await answer(installed, ask('badge.set', { count }))
+    assert.equal(refused.ok, false, String(count))
+  }
+  assert.deepEqual(shown, [4, 0, 100_000])
 })

@@ -16,6 +16,9 @@ process.env.BRIGADE_MEMORY_NOTICE_MS = '300'
 await mkdir(join(home, 'state'), { recursive: true })
 const { Threads } = await import('../src/threads.js')
 
+/** How a turn's folder gets ready (Folders.ready): at once, unless a test holds it. */
+let folderReady: () => Promise<unknown> = async () => undefined
+
 /** The runner's timers (parking a session, taking memory) would keep the tests from ending. */
 const made: InstanceType<typeof Threads>[] = []
 const seats: { parkTimer?: NodeJS.Timeout }[] = []
@@ -44,14 +47,18 @@ type Outcome = {
 function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promise<boolean>) {
   const events: AgentEvent[] = []
   const prompts: string[] = []
+  /** What each turn was given: a prompt, an approval, an answer. */
+  const kinds: string[] = []
   /** Which turns came as a failed turn's retry (ThreadInput's `retry`). */
   const retries: boolean[] = []
+  /** Whether each turn was to fail on a limit with no end, for a try (HarnessThread.run). */
+  const retryLimits: boolean[] = []
   const threads = new Threads({
     concurrency: 2,
     emit: (_, event) => events.push(event),
     folders: {
       arrive: async () => undefined,
-      ready: async () => undefined,
+      ready: () => folderReady(),
       takeNote: async () => '',
       touch: () => undefined,
     },
@@ -63,9 +70,16 @@ function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promis
   made.push(threads)
   const harness = {
     active: false,
-    run: async (input: { kind: string; text?: string; retry?: boolean }, spec: ThreadSpec) => {
+    run: async (
+      input: { kind: string; text?: string; retry?: boolean },
+      spec: ThreadSpec,
+      _signal: AbortSignal,
+      options: { retryLimits?: boolean } = {},
+    ) => {
       prompts.push(input.text ?? '')
+      kinds.push(input.kind)
       retries.push(!!input.retry)
+      retryLimits.push(!!options.retryLimits)
       const outcome = outcomes.shift() ?? { status: 'idle' }
       // The memory guard stops the turn while it runs: its harness's process goes with it.
       if (outcome.memoryStop) threads.stoppedForMemory(spec.sessionId, outcome.memoryStop)
@@ -116,8 +130,8 @@ function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promis
   ;(threads as unknown as { harness: () => unknown }).harness = () => seat
   const spec = {
     sessionId,
-    teammate: { id: 'mark', name: 'Mark', harness: 'claude-code' },
-    teammates: [{ id: 'mark', name: 'Mark', harness: 'claude-code' }],
+    teammate: { id: 'mark', name: 'Mark', harness: 'claude_code' },
+    teammates: [{ id: 'mark', name: 'Mark', harness: 'claude_code' }],
     account: { id: 'acct' },
     attachments: [],
   } as unknown as ThreadSpec
@@ -133,7 +147,7 @@ function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promis
     })
   const notes = () =>
     events.flatMap((e) => (e.type === 'raw' && typeof e.value === 'string' ? [e.value] : []))
-  return { threads, events, prompts, retries, spec, message, notes }
+  return { threads, events, prompts, kinds, retries, retryLimits, spec, message, notes }
 }
 
 const turns = (events: AgentEvent[]) => events.filter((e) => e.type === 'turn.started').length
@@ -195,6 +209,19 @@ test('a turn whose harness process went away is tried again on its own', async (
   await sleep(400)
   assert.equal(turns(t.events), 2)
   assert.match(t.notes().join('\n'), /Mark tries again in/)
+})
+
+test('a turn whose harness said nothing within its start timeout is tried again on its own', async () => {
+  // Claude Code's harness gives up on a turn whose bridge sends no event in 2 minutes: nothing
+  // ran yet, and a slow start (the computer just woken, the model slow to answer) passes.
+  const t = setup('start-timeout', [
+    { status: 'failed', error: 'claude-code bridge did not emit a turn event within 120000ms.' },
+  ])
+  t.message('Go')
+  await sleep(400)
+  assert.equal(turns(t.events), 2)
+  assert.match(t.notes().join('\n'), /Mark tries again in/)
+  assert.deepEqual(t.retries, [false, true])
 })
 
 test('a turn the memory guard stopped goes on once the computer has memory again', async () => {
@@ -330,4 +357,152 @@ test('the last try that fails says no more come', async () => {
     .filter((e) => e.type === 'error')
     .map((e) => (e as { retrying?: boolean }).retrying ?? false)
   assert.deepEqual(retrying, [true, true, true, false])
+})
+
+const RATE_LIMITED = "Rate limited by the account's provider: API Error: 429 Too many requests"
+
+test('a rate limit with no end is tried four times on its own, then the last turn pauses instead', async () => {
+  const t = setup(
+    'rate-limited',
+    Array.from({ length: 4 }, () => ({ status: 'failed' as const, error: RATE_LIMITED })),
+  )
+  t.message('Go')
+  await sleep(1_000)
+  assert.equal(turns(t.events), 5, 'the turn and four tries')
+  // The fifth turn is told to pause rather than fail, were it limited again.
+  assert.deepEqual(t.retryLimits, [true, true, true, true, false])
+  assert.match(t.prompts[1]!, /stopped on an error: Rate limited by the account's provider/)
+  assert.match(t.notes().join('\n'), /Mark tries again in/)
+  const retrying = t.events
+    .filter((e) => e.type === 'error')
+    .map((e) => (e as { retrying?: boolean }).retrying ?? false)
+  assert.deepEqual(retrying, [true, true, true, true])
+})
+
+test('the runner stopping while a rate-limited turn waits for its try: the thread pauses', async () => {
+  const t = setup('limited-stop', [{ status: 'failed', error: RATE_LIMITED }])
+  t.message('Go')
+  await sleep(50)
+  await t.threads.stop()
+  const paused = t.events.filter((e) => e.type === 'account.switched')
+  assert.deepEqual(
+    paused.map((e) => e.type === 'account.switched' && [e.toAccountId, e.message]),
+    [[null, 'API Error: 429 Too many requests']],
+  )
+  await sleep(200)
+  assert.equal(turns(t.events), 1, 'no try after the stop')
+})
+
+test('the runner stopping once the try is due but before it starts: the thread pauses too', async () => {
+  const t = setup('limited-due', [{ status: 'failed', error: RATE_LIMITED }])
+  t.message('Go')
+  await sleep(50)
+  // Its timer went off, its try queued for a slot that is not free yet.
+  const failed = (
+    t.threads as unknown as { threads: Map<string, { failed?: { timer?: NodeJS.Timeout } }> }
+  ).threads.get('limited-due')!.failed!
+  clearTimeout(failed.timer)
+  failed.timer = undefined
+  await t.threads.stop()
+  assert.deepEqual(
+    t.events.flatMap((e) => (e.type === 'account.switched' ? [e.toAccountId] : [])),
+    [null],
+  )
+})
+
+test('the runner stopping while the try gets its folder ready: the thread pauses, and no try starts', async () => {
+  const t = setup('limited-preparing', [{ status: 'failed', error: RATE_LIMITED }])
+  let release!: () => void
+  let preparing!: () => void
+  const held = new Promise<void>((resolve) => (preparing = resolve))
+  t.message('Go')
+  await sleep(50)
+  // The try's folder (an archived one, say) takes its time to come back.
+  folderReady = () => {
+    preparing()
+    return new Promise<void>((resolve) => (release = resolve))
+  }
+  try {
+    await held
+    const stopped = t.threads.stop()
+    release()
+    await stopped
+  } finally {
+    folderReady = async () => undefined
+  }
+  assert.deepEqual(
+    t.events.flatMap((e) => (e.type === 'account.switched' ? [e.toAccountId] : [])),
+    [null],
+  )
+  assert.equal(turns(t.events), 1, 'the try never started')
+})
+
+test('a turn whose files could not come back fails, shown, and is tried again on its own', async () => {
+  // On 2026-12-03 a scheduled run's folder could not be restored ("fetch failed"): said only as
+  // a note, its thread showed running with nothing from its runner for 4 hours.
+  const t = setup('restore', [])
+  let failures = 1
+  folderReady = async () => {
+    if (failures-- > 0) throw new TypeError('fetch failed')
+  }
+  try {
+    t.message('Pick a backlog line')
+    await sleep(400)
+  } finally {
+    folderReady = async () => undefined
+  }
+  const error = t.events.find((e) => e.type === 'error')
+  assert.ok(error?.type === 'error', 'the thread shows it failed, and stops showing it running')
+  assert.match(error.message, /^Could not put Mark's files .* \(TypeError: fetch failed\)\.$/)
+  assert.equal(error.retrying, true, 'tried again on its own: not over yet')
+  assert.ok(
+    t.events.indexOf(error) < t.events.findIndex((e) => e.type === 'turn.started'),
+    'before the try',
+  )
+  assert.equal(turns(t.events), 1, 'the try ran')
+  assert.deepEqual(t.prompts, ['Pick a backlog line'], 'given the message it never got')
+  assert.deepEqual(t.retries, [false], 'as that message, not as a turn that stopped')
+})
+
+test("a person's decision whose turn's files could not come back is given on the try", async () => {
+  // The approval is recorded once decided: a try that told the turn only of an error would
+  // leave the call it waits on without its decision.
+  const t = setup('restore-approval', [])
+  let failures = 1
+  folderReady = async () => {
+    if (failures-- > 0) throw new TypeError('fetch failed')
+  }
+  try {
+    t.threads.handle({
+      type: 'thread.approval',
+      commandId: 'ap-1',
+      thread: t.spec,
+      approvalId: 'ap-1',
+      approved: true,
+      memberId: 'm1',
+    })
+    await sleep(400)
+  } finally {
+    folderReady = async () => undefined
+  }
+  assert.equal(t.events.find((e) => e.type === 'error')?.type, 'error')
+  assert.deepEqual(t.kinds, ['approval'], 'the decision itself, on the try')
+})
+
+test('a turn whose files could not come back on an error that does not pass waits for a person', async () => {
+  const t = setup('restore-bug', [])
+  folderReady = async () => {
+    throw new Error('the folder is corrupt')
+  }
+  try {
+    t.message('Go')
+    await sleep(300)
+  } finally {
+    folderReady = async () => undefined
+  }
+  const error = t.events.find((e) => e.type === 'error')
+  assert.ok(error?.type === 'error')
+  assert.match(error.message, /Send a message to try again\.$/)
+  assert.equal(error.retrying, undefined)
+  assert.equal(turns(t.events), 0)
 })

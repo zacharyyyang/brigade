@@ -15,15 +15,6 @@ onlyBuiltDependencies:
   - prisma
   - workerd
 
-patchedDependencies:
-  '@ai-sdk/harness-claude-code@1.0.191': patches/@ai-sdk__harness-claude-code@1.0.191.patch
-  '@ai-sdk/harness-codex@1.0.189': patches/@ai-sdk__harness-codex@1.0.189.patch
-  '@ai-sdk/harness@1.0.187': patches/@ai-sdk__harness@1.0.187.patch
-  '@blocknote/react@0.56.0': patches/@blocknote__react@0.56.0.patch
-  '@opennextjs/cloudflare@1.20.7': patches/@opennextjs__cloudflare@1.20.7.patch
-  '@prisma/client@7.10.1': patches/@prisma__client@7.10.1.patch
-  pg-cloudflare@1.4.1: patches/pg-cloudflare@1.4.1.patch
-
 # Dependencies of dependencies with known vulnerabilities (pnpm audit, OWASP dependency-check
 # for Google's CASA assessment), raised to their first fixed version. image-size is listed by
 # pptxgenjs but never loaded by it; glob and minimatch run only in builds and lint.
@@ -35,3 +26,11 @@ overrides:
   minimatch@>=7.0.0 <11.0.1: ^11.0.1
   qs@>=6.7.0 <6.16.1: ^6.16.1
   undici@>=7.0.0 <7.30.1: ^7.30.1
+
+patchedDependencies:
+  '@ai-sdk/harness-claude-code@1.0.212': patches/@ai-sdk__harness-claude-code@1.0.212.patch
+  '@ai-sdk/harness-codex@1.0.210': patches/@ai-sdk__harness-codex@1.0.210.patch
+  '@ai-sdk/harness@1.0.208': patches/@ai-sdk__harness@1.0.208.patch
+  '@blocknote/react@0.56.0': patches/@blocknote__react@0.56.0.patch
+  '@prisma/client@7.10.1': patches/@prisma__client@7.10.1.patch
+  pg-cloudflare@1.4.1: patches/pg-cloudflare@1.4.1.patch

@@ -86,12 +86,15 @@ export function MemoryCard({
   file,
   target,
   onSaved,
+  onEdit,
 }: {
   title: string
   description: string
   file: MemoryFile
   target: EditTarget
   onSaved: () => Promise<void>
+  /** Before the editor opens beside the page, e.g. to close Settings, which would cover it. */
+  onEdit?: () => void
 }) {
   const documents = useDocumentPanel()
   const editing = JSON.stringify(documents.current?.target) === JSON.stringify(target)
@@ -117,6 +120,7 @@ export function MemoryCard({
           aria-pressed={editing}
           onClick={() => {
             if (!editing) {
+              onEdit?.()
               documents.open({ target, title: `${title} memory`, subtitle: description })
               return
             }

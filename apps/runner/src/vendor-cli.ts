@@ -108,11 +108,18 @@ export function onPath(name: string, path = process.env.PATH ?? ''): boolean {
  */
 export async function vendorCli(
   vendor: Vendor,
-  options: { install?: boolean; own?: boolean; path?: string } = {},
+  options: {
+    install?: boolean
+    own?: boolean
+    path?: string
+    /** Called when it has to wait for that install (its own, or one already under way). */
+    onInstall?: () => void
+  } = {},
 ): Promise<[string, string[]] | undefined> {
   if (!WINDOWS && !options.own && onPath(vendor, options.path)) return [vendor, []]
   const found = installed(vendor)
   if (found || !options.install) return found
+  options.onInstall?.()
   let pending = installing.get(vendor)
   if (!pending) {
     pending = install(vendor).finally(() => installing.delete(vendor))

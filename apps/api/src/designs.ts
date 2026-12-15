@@ -12,6 +12,8 @@ import {
   DESIGN_SYSTEM_README,
   DESIGN_THUMBNAIL,
   Choices,
+  DesignBoard,
+  designBoards,
   designFolderOf,
   DesignKnobs,
   designOptionsOf,
@@ -29,6 +31,7 @@ import {
   type DesignOption,
   type DesignWhere,
   type SaveDesignThumbnail,
+  type SaveBoards,
   type SaveKnobs,
   type SaveDesignSystem,
   type TeammateDesignSystem,
@@ -47,7 +50,7 @@ import { bridgeScript } from './design-bridge.js'
 import { annotate, applyEdits, EditError } from './design-source.js'
 import { actorNames, trashLibraryFile } from './library-history.js'
 import { fileKey } from './library-objects.js'
-import { readLibraryFile, saveLibraryFile } from './library.js'
+import { readLibraryFile, saveLibraryFile, StaleMemory } from './library.js'
 import { sharedRow, shareKind } from './library-shares.js'
 import { discardUpload, readyUpload, uploadBytesKey } from './uploads.js'
 
@@ -308,15 +311,16 @@ export async function openDesignView(
   const at = (name: string) => rows.find((r) => r.path === `${folder}/${name}`) ?? null
   const entry = at(DESIGN_ENTRY)
   if (!entry) throw new HTTPException(404, { message: `The design has no ${DESIGN_ENTRY} yet` })
-  const [manifest, knobs] = await Promise.all([
-    readJson(scope, at(DESIGN_MANIFEST), DesignManifest),
+  const [rawManifest, knobs] = await Promise.all([
+    readJson(scope, at(DESIGN_MANIFEST), { safeParse: (v: unknown) => ({ data: v }) }),
     readJson(scope, at(DESIGN_KNOBS), DesignKnobs),
   ])
+  const manifest = DesignManifest.safeParse(rawManifest ?? undefined).data ?? null
   // The latest save from a thread, and the latest by a teammate.
   const latest = [...rows].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
   const sessionId = latest.find((r) => r.updatedInSessionId)?.updatedInSessionId
   const teammateId = latest.find((r) => r.updatedByType === 'teammate')?.updatedById
-  const [session, teammate] = await Promise.all([
+  const [session, teammate, projects] = await Promise.all([
     sessionId
       ? db.session.findFirst({
           where: {
@@ -327,7 +331,15 @@ export async function openDesignView(
         })
       : null,
     teammateId ? db.teammate.findFirst({ where: { id: teammateId, archivedAt: null } }) : null,
+    db.project.findMany({
+      where: { archivedAt: null, folder: { not: null } },
+      select: { id: true, folder: true },
+    }),
   ])
+  // The project whose folder holds the design, the deepest one when folders nest.
+  const project = projects
+    .filter((p) => folder.startsWith(`${p.folder!.replace(/\/+$/, '')}/`))
+    .sort((a, b) => b.folder!.length - a.folder!.length)[0]
   const { token, expiresAt } = viewToken(scope, folder)
   return {
     url: `${env.DESIGN_URL}/v/${token}/${DESIGN_ENTRY}`,
@@ -348,8 +360,167 @@ export async function openDesignView(
         }
       : null,
     teammate: teammate ? { id: teammate.id, name: teammate.name } : null,
+    projectId: project?.id ?? null,
+    manifestSha: at(DESIGN_MANIFEST)?.sha256 ?? null,
+    boards: writtenBoards(rawManifest),
     expiresAt: expiresAt.toISOString(),
   }
+}
+
+/** A design's boards as written in its `design.json`: those that read as boards, in order. */
+const writtenBoards = (raw: unknown): Record<string, unknown>[] =>
+  raw && typeof raw === 'object' && Array.isArray((raw as { boards?: unknown }).boards)
+    ? ((raw as { boards: unknown[] }).boards.filter(
+        (w) => DesignBoard.safeParse(w).success,
+      ) as Record<string, unknown>[])
+    : []
+
+/**
+ * The boards as a person arranged them on the canvas, into `design.json` as a new version of
+ * it, each written as given (fields the canvas does not know came with it). Made on the version
+ * the canvas had (`base`): when someone saved it since, nothing is written (409). Boards that
+ * are copies (a duplicate) get a page of their own, made here: a copy no list was written with
+ * goes to the trash before anyone could show it. Then pages no board shows any more, asked for,
+ * go to the trash.
+ */
+export async function saveBoards(
+  db: ScopedDb,
+  scope: Scope,
+  actor: Actor,
+  input: z.output<typeof SaveBoards>,
+) {
+  const folder = designFolderOf(input.path)
+  if (!folder) throw new HTTPException(400, { message: 'That is not in a design folder' })
+  const rows = await designRows(db, folder)
+  const pages = new Set(
+    rows.filter((r) => r.path.endsWith('.html')).map((r) => r.path.slice(folder.length + 1)),
+  )
+  const copies = input.copies ?? []
+  if (new Set(copies.map((c) => c.index)).size !== copies.length)
+    throw new HTTPException(400, { message: 'One copy per board' })
+  for (const c of copies) {
+    if (!input.boards[c.index])
+      throw new HTTPException(400, { message: `No board at place ${c.index}` })
+    if (!pages.has(c.from))
+      throw new HTTPException(409, {
+        message: `${c.from} is not in the design any more. Reload it and try again.`,
+      })
+  }
+  const copied = new Set(copies.map((c) => c.index))
+  const missing = input.boards.find((b, i) => !copied.has(i) && !pages.has(b.file))
+  if (missing)
+    throw new HTTPException(409, {
+      message: `${missing.file} is not in the design any more. Reload it and try again.`,
+    })
+  const changed = () =>
+    new HTTPException(409, {
+      message: 'The design changed since it was shown. Its new version shows now: try again.',
+    })
+  const row = rows.find((r) => r.path === `${folder}/${DESIGN_MANIFEST}`) ?? null
+  if ((row?.sha256 ?? null) !== input.base) throw changed()
+  let raw: Record<string, unknown> = {}
+  if (row) {
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(await readLibraryFile(scope, row)))
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) raw = parsed
+    } catch {
+      // Unreadable: written anew, with what the canvas showed.
+    }
+  }
+  const boards = input.boards.map((b) => ({ ...b }))
+  // The copies' pages, made for this save only: nobody else can name them until it is written.
+  const made: string[] = []
+  // Past this, the manifest may be written even when the save throws (its commit done, a later
+  // step failing): its copies are then kept, since a page left over is harmless and a missing one
+  // is not. Before it, or refused at its commit (StaleMemory), nothing shows them.
+  let writing = false
+  let saved
+  try {
+    for (const c of copies) {
+      const file = await copyPage(db, scope, actor, folder, rows, c.from)
+      made.push(file)
+      boards[c.index] = { ...boards[c.index]!, file }
+    }
+    writing = true
+    saved = await saveLibraryFile(
+      db,
+      scope,
+      actor,
+      {
+        path: `${folder}/${DESIGN_MANIFEST}`,
+        bytes: new TextEncoder().encode(`${JSON.stringify({ ...raw, boards }, null, 2)}\n`),
+        contentType: 'application/json',
+      },
+      {},
+      // Checked again as it commits: a save landing in between wins, this one is refused.
+      { expect: input.base ? { sha256: input.base } : { absent: true } },
+    )
+  } catch (error) {
+    // Not written: the copies it made show nowhere, so they go.
+    const unwritten = !writing || error instanceof StaleMemory
+    for (const file of unwritten ? made : []) {
+      const page = await db.document.findFirst({
+        where: { kind: 'library', path: `${folder}/${file}`, deletedAt: null },
+        select: { id: true },
+      })
+      if (page)
+        await trashLibraryFile(db, scope, actor, page.id).catch((e) =>
+          console.warn(`designs: copy ${file} not trashed: ${String(e)}`),
+        )
+    }
+    if (error instanceof StaleMemory) throw changed()
+    throw error
+  }
+  const shown = new Set(boards.map((b) => b.file))
+  for (const file of new Set(input.trash ?? [])) {
+    if (shown.has(file) || file === DESIGN_ENTRY) continue
+    const page = rows.find((r) => r.path === `${folder}/${file}`)
+    if (page) await trashLibraryFile(db, scope, actor, page.id)
+  }
+  return { boards, sha256: saved.sha256 }
+}
+
+/**
+ * A copy of a page, beside it (`signin-copy.html`, `signin-copy-2.html`): its new name. Made
+ * only where no file is, checked as it commits, so two copies made at once never share a name.
+ */
+async function copyPage(
+  db: ScopedDb,
+  scope: Scope,
+  actor: Actor,
+  folder: string,
+  rows: { path: string }[],
+  from: string,
+) {
+  const source = await db.document.findFirst({
+    where: { kind: 'library', path: `${folder}/${from}`, deletedAt: null },
+  })
+  if (!source) throw new HTTPException(409, { message: `${from} is not in the design any more` })
+  const bytes = await readLibraryFile(scope, source)
+  // A page's name is 200 characters at most (DesignFile): a long one is cut to fit its suffix.
+  const base = from.slice(0, -'.html'.length)
+  const names = new Set(rows.map((r) => r.path.slice(folder.length + 1)))
+  for (let n = 1; n <= 100; n++) {
+    const suffix = n === 1 ? '-copy.html' : `-copy-${n}.html`
+    const file = `${base.slice(0, 200 - suffix.length)}${suffix}`
+    if (names.has(file)) continue
+    try {
+      await saveLibraryFile(
+        db,
+        scope,
+        actor,
+        { path: `${folder}/${file}`, bytes, contentType: 'text/html' },
+        {},
+        { expect: { absent: true } },
+      )
+      return file
+    } catch (error) {
+      // Taken meanwhile: the next name.
+      if (!(error instanceof StaleMemory)) throw error
+      names.add(file)
+    }
+  }
+  throw new HTTPException(409, { message: `Too many copies of ${from}` })
 }
 
 /** Save the values chosen in the viewer into `knobs.json`, as a new version of it. */
@@ -437,13 +608,14 @@ if (!separateHost)
     `Designs are served from the API's own host (${designHost}). Set DESIGN_URL to another host that points at this API, ideally on another domain.`,
   )
 
-/** On the sandbox host, only designs and tools answer: nothing else of the API is reachable there. */
+/** On the sandbox host, only designs, tools and widgets answer: nothing else of the API is reachable there. */
 export const sandboxHostOnlyDesigns: MiddlewareHandler = async (c, next) => {
   if (
     separateHost &&
     c.req.header('host') === designHost &&
     !c.req.path.startsWith('/v/') &&
     !c.req.path.startsWith('/t/') &&
+    !c.req.path.startsWith('/w/') &&
     !c.req.path.startsWith('/s/')
   )
     return c.text('Not found', 404)
@@ -494,15 +666,16 @@ export function askedFile(path: string, prefix: string) {
 }
 
 /**
- * A file of a design's folder on the sandbox origin, its pages with the knobs' values. On the
- * canvas (`canvas`), its pages also carry the bridge and their elements' numbers.
+ * A file of a design's folder on the sandbox origin, its pages with the knobs' values. Its pages
+ * also carry the bridge and their elements' numbers: the canvas around them (in the library, or
+ * read-only behind a public link: `shared`, kept out of search engines) talks to them through it.
  */
 async function serveDesignFile(
   c: Context,
   scope: Scope,
   folder: string,
   rest: string[],
-  canvas: boolean,
+  from: 'canvas' | 'shared',
 ) {
   const db = scoped(scope)
   const row = await libraryRow(db, [folder, ...rest].join('/'))
@@ -520,7 +693,7 @@ async function serveDesignFile(
     'access-control-allow-origin': '*',
     // A page is numbered from its bytes of now: a cached one would number another version.
     'cache-control': html ? 'no-store' : 'private, max-age=60',
-    ...(!canvas && { 'x-robots-tag': 'noindex, nofollow' }),
+    ...(from === 'shared' && { 'x-robots-tag': 'noindex, nofollow' }),
   }
   // Any other file as it streams, by ranges: a video beside the page can be hundreds of MB.
   if (!html) return serveObject(c, fileKey(scope, row), headers)
@@ -529,7 +702,7 @@ async function serveDesignFile(
     db,
     folder,
     new TextDecoder().decode(await readLibraryFile(scope, row)),
-    canvas ? { file: rest.join('/'), sha256: row.sha256 } : undefined,
+    { file: rest.join('/'), sha256: row.sha256 },
   )
   return c.body(new TextEncoder().encode(page), 200, headers)
 }
@@ -541,12 +714,19 @@ export const designFiles = new Hono().get('/:token/*', async (c) => {
   if (!claim) return c.text('This link has expired. Open the design again.', 410)
   const rest = askedFile(c.req.path, `/v/${c.req.param('token')}/`)
   if (!rest) return c.text('Not found', 404)
-  return serveDesignFile(c, { organizationId: claim.o, workspaceId: claim.w }, claim.p, rest, true)
+  return serveDesignFile(
+    c,
+    { organizationId: claim.o, workspaceId: claim.w },
+    claim.p,
+    rest,
+    'canvas',
+  )
 })
 
 /**
  * A shared design's files, under `/s/<share token>/` (src/library-shares.ts): as people see it,
- * without the canvas's bridge, for as long as its link is on. Framed by the page at <web>/s/<token>.
+ * with the bridge for the read-only canvas of the page at <web>/s/<token>, which frames them,
+ * for as long as its link is on.
  */
 export const sharedDesignFiles = new Hono().get('/:token/*', async (c) => {
   if (separateHost && c.req.header('host') !== designHost) return c.text('Not found', 404)
@@ -556,8 +736,18 @@ export const sharedDesignFiles = new Hono().get('/:token/*', async (c) => {
     return c.text('This link is off or no longer exists.', 404)
   const rest = askedFile(c.req.path, `/s/${c.req.param('token')}/`)
   if (!rest) return c.text('Not found', 404)
-  return serveDesignFile(c, shared.scope, design.folder, rest, false)
+  return serveDesignFile(c, shared.scope, design.folder, rest, 'shared')
 })
+
+/** A shared design's title and manifest, for the canvas its public link shows. */
+export async function sharedDesign(scope: Scope, db: ScopedDb, folder: string) {
+  const manifest = await readJson(
+    scope,
+    await libraryRow(db, `${folder}/${DESIGN_MANIFEST}`),
+    DesignManifest,
+  )
+  return { title: manifest?.title || designName(folder), manifest: manifest ?? null }
+}
 
 /** A design's title for people: its `design.json` title, else its folder's name. */
 export async function designTitle(scope: Scope, db: ScopedDb, folder: string) {

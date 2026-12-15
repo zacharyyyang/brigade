@@ -46,12 +46,35 @@ let pdfWorker: Worker | undefined
  * A PDF, drawn page by page with pdf.js to the panel's width: the same in every
  * browser, including those that show no PDF in a frame. Loaded only when one opens.
  */
-export function PdfView({ url, name }: { url: string; name: string }) {
+export function PdfView({
+  url,
+  name,
+  scale = 1,
+  onPage,
+}: {
+  url: string
+  name: string
+  /** Its pages' width, as a share of the panel's: 1 fills it. */
+  scale?: number
+  /** The page most in view, and how many there are: for a bar that says "3 / 12". */
+  onPage?: (page: number, count: number) => void
+}) {
   const pages = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<{ error?: string; count?: number }>({})
+  const reportPage = useRef(onPage)
+  reportPage.current = onPage
+  // The page in view: drawn again at another zoom, it opens there, not back on page 1.
+  const inView = useRef(1)
+  // Another file starts at its first page (before the drawing below reads where it was).
+  const drawn = useRef(url)
   useEffect(() => {
+    if (drawn.current !== url) inView.current = 1
+    drawn.current = url
+    const back = inView.current
+    let restored = back <= 1
     let cancelled = false
     let destroy: (() => Promise<void>) | undefined
+    let observer: IntersectionObserver | undefined
     setStatus({})
     pages.current?.replaceChildren()
     void (async () => {
@@ -73,7 +96,25 @@ export function PdfView({ url, name }: { url: string; name: string }) {
       setStatus({ count: doc.numPages })
       const root = pages.current
       if (!root) return
-      const width = Math.max(200, root.clientWidth - 32)
+      if (restored) reportPage.current?.(1, doc.numPages)
+      // The page most in view, as it scrolls.
+      const seen = new Map<number, number>()
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries)
+            seen.set(Number((e.target as HTMLElement).dataset.page), e.intersectionRatio)
+          // Until the page it was on is drawn again, the first pages are not where it is.
+          if (!restored) return
+          let best = 1
+          let most = -1
+          for (const [n, ratio] of seen)
+            if (ratio > most || (ratio === most && n < best)) [best, most] = [n, ratio]
+          inView.current = best
+          reportPage.current?.(best, doc.numPages)
+        },
+        { threshold: [0, 0.25, 0.5, 0.75, 1] },
+      )
+      const width = Math.max(200, (root.clientWidth - 32) * scale)
       const ratio = window.devicePixelRatio || 1
       for (let n = 1; n <= Math.min(doc.numPages, PDF_PAGES) && !cancelled; n++) {
         const page = await doc.getPage(n)
@@ -84,16 +125,24 @@ export function PdfView({ url, name }: { url: string; name: string }) {
         canvas.height = Math.floor(viewport.height)
         canvas.style.width = `${Math.floor(viewport.width / ratio)}px`
         canvas.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`)
-        canvas.className = 'mx-auto block rounded-sm bg-white shadow-sm'
+        canvas.className = 'mx-auto block max-w-none rounded-sm bg-white shadow-sm'
+        canvas.dataset.page = String(n)
         root.append(canvas)
+        observer.observe(canvas)
+        if (n === back && !restored) {
+          canvas.scrollIntoView({ block: 'start' })
+          restored = true
+          reportPage.current?.(n, doc.numPages)
+        }
         await page.render({ canvas, viewport }).promise
       }
     })().catch((e: Error) => !cancelled && setStatus({ error: e.message }))
     return () => {
       cancelled = true
+      observer?.disconnect()
       void destroy?.()
     }
-  }, [url])
+  }, [url, scale])
   return (
     <div className="flex min-h-full flex-col gap-4 bg-muted p-4">
       {status.error ? (
@@ -103,7 +152,12 @@ export function PdfView({ url, name }: { url: string; name: string }) {
           <p className="text-sm text-muted-foreground">Opening {name}…</p>
         )
       )}
-      <div ref={pages} role="document" aria-label={name} className="flex flex-col gap-4" />
+      <div
+        ref={pages}
+        role="document"
+        aria-label={name}
+        className="flex flex-col gap-4 overflow-x-auto"
+      />
       {(status.count ?? 0) > PDF_PAGES && (
         <p className="text-center text-xs text-muted-foreground">
           Showing the first {PDF_PAGES} of {status.count} pages. Download it to see the rest.
@@ -318,12 +372,21 @@ function Office({ url, name }: { url: string; name: string }) {
   )
 }
 
+/** Plays it, or pauses it. */
+export function togglePlay(video: HTMLVideoElement) {
+  if (video.paused) return video.play().catch(() => undefined)
+  video.pause()
+}
+
 export function FilePreview({
   url,
   previewUrl,
   name,
   contentType,
   download,
+  zoom,
+  pdf,
+  video,
 }: {
   /** The file's bytes. */
   url: string
@@ -333,22 +396,41 @@ export function FilePreview({
   contentType: string
   /** Where to download it, for files with no preview. */
   download?: string
+  /** An image's width as a share of the panel's (1: it fits); unset, as large as fits. */
+  zoom?: number
+  /** A PDF's zoom and the page in view (PdfView). */
+  pdf?: { scale?: number; onPage?: (page: number, count: number) => void }
+  /** A video played from a bar around it (the document panel's): its element, no controls of its own. */
+  video?: (element: HTMLVideoElement | null) => void
 }) {
   const isText = TEXT_TYPE.test(contentType)
   const text = useText(url, isText)
 
   if (IMAGE_TYPE.test(contentType))
     return (
-      <div className="flex justify-center bg-muted p-4">
+      <div
+        className={cn('flex bg-muted p-4', zoom && zoom > 1 ? 'overflow-auto' : 'justify-center')}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={url} alt={name} className="max-w-full" />
+        <img
+          src={url}
+          alt={name}
+          className={cn(zoom ? 'max-w-none shrink-0' : 'max-w-full')}
+          style={zoom ? { width: `${zoom * 100}%` } : undefined}
+        />
       </div>
     )
   if (ZIP_TYPE.test(contentType)) return <ArchivePreview key={url} url={url} download={download} />
   if (VIDEO_TYPE.test(contentType))
     return (
       <div className="flex justify-center bg-black">
-        <RenewingVideo src={url} controls className="max-h-[80vh] max-w-full" aria-label={name} />
+        <RenewingVideo
+          src={url}
+          controls={!video}
+          {...(video ? { ref: video, onClick: (e) => void togglePlay(e.currentTarget) } : {})}
+          className="max-h-[80vh] max-w-full"
+          aria-label={name}
+        />
       </div>
     )
   if (AUDIO_TYPE.test(contentType))
@@ -357,7 +439,8 @@ export function FilePreview({
         <RenewingAudio src={url} controls className="w-full" aria-label={name} />
       </div>
     )
-  if (contentType === 'application/pdf') return <PdfView url={url} name={name} />
+  if (contentType === 'application/pdf')
+    return <PdfView url={url} name={name} scale={pdf?.scale} onPage={pdf?.onPage} />
   if (OFFICE_TYPE.test(contentType) && previewUrl) return <Office url={previewUrl} name={name} />
   if (!isText)
     return (

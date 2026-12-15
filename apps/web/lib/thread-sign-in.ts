@@ -1,7 +1,12 @@
 import type { Account, AccountLogin } from './api'
 
 /** A sign-in that still waits on the computer or on the member. */
-const UNDER_WAY = new Set<AccountLogin['state']>(['starting', 'open_url', 'verifying'])
+const UNDER_WAY = new Set<AccountLogin['state']>([
+  'starting',
+  'installing',
+  'open_url',
+  'verifying',
+])
 export const underWay = (login: AccountLogin | null) => !!login && UNDER_WAY.has(login.state)
 
 /**
@@ -49,6 +54,20 @@ export async function catchUpAfterReconnect(
     list.find((a) => a.id === accountId),
     followed(),
   )
+}
+
+/**
+ * The sign-ins heard on the socket, by account, as Accounts and onboarding keep them: each
+ * outranks the account list's (`heard[a.id] ?? a.login`). Once the socket is back after it
+ * dropped, what it said meanwhile is lost (a link after its install, an end), so none outranks the
+ * list any more: they start again from it.
+ */
+export function heardLogins(
+  current: Record<string, AccountLogin>,
+  heard: (AccountLogin & { accountId: string }) | 'reconnected',
+): Record<string, AccountLogin> {
+  if (heard === 'reconnected') return {}
+  return { ...current, [heard.accountId]: heard }
 }
 
 /**

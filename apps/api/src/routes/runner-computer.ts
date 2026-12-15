@@ -17,6 +17,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { AccountLogin, TEAMMATE_BACKUP_KINDS, type TeammateBackupKind } from '@brigade/contracts'
 import {
+  browserProfileBackupKey,
   deleteObject,
   directUploads,
   objectSize,
@@ -52,6 +53,16 @@ async function backupOf(c: Ctx) {
   })
   if (!teammate) throw new HTTPException(404, { message: 'Unknown teammate' })
   return { teammateId: teammate.id, kind, key: teammateBackupKey(c.var.runner, teammate.id, kind) }
+}
+
+/** The shared browser profile backup a request names: a profile of the runner's workspace. */
+async function profileBackupOf(c: Ctx) {
+  const profile = await scoped(c.var.runner).browserProfile.findFirst({
+    where: { id: c.req.param('profileId') },
+    select: { id: true },
+  })
+  if (!profile) throw new HTTPException(410, { message: 'Unknown browser profile' })
+  return { profileId: profile.id, key: browserProfileBackupKey(c.var.runner, profile.id) }
 }
 
 /** An account of the runner's computer, signed in through Brigade. */
@@ -125,6 +136,53 @@ export const runnerComputer = new Hono<{ Variables: { runner: Runner } }>()
     const { teammateId, kind, key } = await backupOf(c)
     const row = await scoped(c.var.runner).teammateBackup.findFirst({
       where: { teammateId, kind },
+      select: { id: true },
+    })
+    if (!row) throw new HTTPException(404, { message: 'No backup' })
+    if (directUploads) {
+      if ((await objectSize(key)) === null) throw new HTTPException(404, { message: 'No backup' })
+      const { url } = await presignGet(key, { contentType: SEALED, disposition: 'attachment' })
+      return c.redirect(url, 302)
+    }
+    const body = await streamObject(key)
+    if (!body) throw new HTTPException(404, { message: 'No backup' })
+    return c.body(body, 200, { 'content-type': SEALED })
+  })
+
+  .post('/browser-profiles/:profileId/browser/upload', async (c) => {
+    const { key } = await profileBackupOf(c)
+    await notWhileRestoring(c)
+    const { size } = await parseBody(c.req.raw, Size)
+    return c.json(await uploadTarget(key, size, SEALED))
+  })
+
+  .post('/browser-profiles/:profileId/browser/done', async (c) => {
+    const { profileId, key } = await profileBackupOf(c)
+    await notWhileRestoring(c)
+    const { size } = await parseBody(c.req.raw, Size)
+    const stored = await objectSize(key)
+    if (stored !== size)
+      throw new HTTPException(409, {
+        message: `The bucket has ${stored ?? 'no'} bytes for this backup, not ${size}`,
+      })
+    const head = await readHead(key, SEALED_MAGIC.length)
+    if (!head || SEALED_MAGIC.some((byte, i) => head[i] !== byte)) {
+      await deleteObject(key)
+      throw new HTTPException(409, { message: 'The bucket holds no backup here; upload it again' })
+    }
+    const data = { computerId: c.var.runner.computerId, size: BigInt(size), takenAt: new Date() }
+    await scoped(c.var.runner).browserProfileBackup.upsert({
+      where: { profileId },
+      create: { profileId, ...data } as never,
+      update: data,
+    })
+    return c.json({ ok: true })
+  })
+
+  .get('/browser-profiles/:profileId/browser', async (c) => {
+    const { profileId, key } = await profileBackupOf(c)
+    const row = await scoped(c.var.runner).browserProfileBackup.findFirst({
+      where: { profileId },
       select: { id: true },
     })
     if (!row) throw new HTTPException(404, { message: 'No backup' })

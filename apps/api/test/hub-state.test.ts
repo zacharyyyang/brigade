@@ -12,6 +12,13 @@ const ALLOWED: Record<string, string> = {
   'src/hub/memory-host.ts:local': "this process's hubs themselves",
   'src/inbound.ts:handlers': 'webhook handlers, registered as modules load',
   'src/held-calls.ts:executors': 'how each kind of held call is made, registered as modules load',
+  'src/db.ts:objectOwned': 'database clients isolated by Durable Object id',
+  'src/devices-turn.ts:turnCache': 'short-lived TURN credentials cached by provider credentials',
+  'src/devices-turn.ts:turnInflight':
+    'deduplicates TURN requests for the same provider credentials',
+  'src/git.ts:repoFetches': 'in-flight repository listings keyed by GitHub installation',
+  'src/included-ai.ts:callsUnderWay':
+    'request-scoped stream settlement promises, weakly keyed by the exact Worker request',
   'src/db.ts:writeListeners': 'listeners registered as modules load',
   'src/git.ts:repoLists': "a cache of GitHub installations' repositories: data",
   'src/git.ts:publicRepos': 'a cache of public repositories: data',

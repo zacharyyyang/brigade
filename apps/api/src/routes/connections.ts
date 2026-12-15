@@ -387,6 +387,7 @@ export const availableApps = (): Record<ConnectorKind, boolean> => ({
   google_search_console: googleConfigured(),
   google_analytics: googleConfigured(),
   google_ads: googleConfigured(),
+  google_play: googleConfigured(),
   meta_ads: metaConfigured(),
   stripe: true,
   github: githubConfigured(),

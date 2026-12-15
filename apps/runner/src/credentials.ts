@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BUILT_IN_ENV } from '@brigade/contracts'
 import type {
   CredentialSecret,
   CredentialSummary,
@@ -87,6 +88,14 @@ export function envFor(
   } else if (credential.kind === 'other') {
     env.SECRET = secret.value
   }
+  // Its more values (CredentialField), each its own variable: only those its details still name,
+  // and never one of the names above.
+  if (credential.kind !== 'website')
+    for (const field of d.fields ?? []) {
+      const value = secret.fields?.[field.name]
+      if (value && !BUILT_IN_ENV.includes(field.name.toUpperCase()) && !(field.name in env))
+        env[field.name] = value
+    }
   return Object.fromEntries(
     Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'),
   )
@@ -124,8 +133,8 @@ export class ThreadCredentials {
       request: CredentialRequester
       /** On a cloud computer: the teammate's Linux user. */
       runAs?: string
-      /** The teammate's browser, when it has one: its debugging port and this thread's tabs. */
-      browser?: { port: number; tabsFile: string }
+      /** The browser, when it has one: its debugging port, this thread's tabs, and the user running Chrome. */
+      browser?: { port: number; tabsFile: string; runAs?: string }
       /** Read a file the teammate names, as its user: where a secret it saves comes from. */
       readFile: (file: string) => Promise<Buffer>
     },
@@ -192,12 +201,13 @@ export class ThreadCredentials {
     if (known.kind !== 'website' || !known.details.url)
       throw new Error(`${known.name} is not a website login: use use_credential.`)
     const host = new URL(known.details.url).hostname
+    const fillUser = browser.runAs ?? runAs
     const helper = (input: object) =>
       run(
         process.execPath,
         [FILL, String(browser.port), browser.tabsFile],
         JSON.stringify(input),
-        runAs,
+        fillUser,
         // The helper gives up on its own after 30 seconds; this is in case it cannot.
         45_000,
       ).then(

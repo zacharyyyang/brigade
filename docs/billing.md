@@ -101,14 +101,50 @@ on the same row, at the next reconcile.
   and Max side by side, and onboarding offers Starter in a line under Max. `GET /api/billing` gives the plan's
   `tier` and, on Starter, its `hours` (used, included, when they start over).
 
+## Free trial
+
+Onboarding and Billing offer eligible owners and admins a seven-day Starter trial.
+`POST /api/billing/trial?from=onboarding` (or `from=billing`) returns the Stripe Checkout URL.
+Stripe requires a card and starts the clock at Checkout completion. The subscription renews at
+the monthly Starter price unless canceled before the trial ends. Manage it in Settings › Billing.
+
+A Checkout reservation locks the workspace, organization, person and normalized email against
+duplicate claims. It grants no compute. The same person can retry in the same workspace after
+abandoning Checkout. The Stripe return and webhook reconcile the subscription under the workspace
+billing lock. While `trialing`, Starter gets 10 cloud hours. Exhaustion pauses work without
+advancing the first charge. A failed first charge keeps Cloud paused. Brigade stores this
+as `trial_payment_due` and reports `past_due` with `active: false` until Stripe confirms payment.
+Later renewals retain the normal retry grace period. The first paid period starts with 100 hours. AI included and Max
+keep their immediate paid Checkout. Legacy reservations have their own clock in `src/trial.ts`.
+
+## AI included
+
+AI included is the third tier (`tier: 'included'`, lookup key `brigade_cloud_included_monthly`,
+$29 / €29 a month): Starter's 100 hours of cloud computer, without threads' own machines, and $10
+of AI each month without overage, for a workspace with no AI account of its own.
+
+- Its AI comes from `src/included-ai.ts` (the AI engine): `includedAvailable()` says whether it can
+  be sold (`aiIncludedAvailable` in `GET /api/billing`; Checkout of `included` answers 409
+  without it), and `ensureIncludedAI(workspaceId)` gives a paid period's AI.
+- `includedPeriod(workspaceId)` (`src/billing.ts`) is the current paid period, `{ start, end }`,
+  only of an AI included subscription Stripe has as `active`: null on another tier, while a
+  payment is retried (`past_due`), on a plan given by hand, or out of its period.
+- **Given once per paid period** (`grantIncludedAI`, from `applyPlan` after each reconcile): at
+  the start and at each renewal, marked on the row (`includedAiPeriodStart`). When
+  `ensureIncludedAI` throws, the webhook answers 503 and Stripe's retry gives it again; it must be
+  idempotent all the same (two events at once may both call it).
+- Upgrade to Max works from AI included as from Starter (`startUpgrade`).
+
 ## Setting up an account
 
 `pnpm --filter @brigade/api stripe:setup` with `STRIPE_SECRET_KEY` set makes, once:
 the product `brigade_cloud` (named Brigade Max), its price `brigade_cloud_monthly`, the product
 `brigade_cloud_starter` (Brigade Starter) and its price `brigade_cloud_starter_monthly` ($15,
-€15), renaming products made under another name, and
+€15), the product `brigade_cloud_included` (Brigade AI included) and its price
+`brigade_cloud_included_monthly` ($29, €29), renaming products made under another name, and
 Brigade's own customer portal settings (metadata `brigade=portal`, which the API uses rather
-than the account's default), with moving between the two prices allowed; portal settings made
+than the account's default), with moving between the three prices allowed (run it on the live
+account only once AI included is sold: the portal would offer its price); portal settings made
 before Starter get that added. A live key needs `--live`. A preview whose `STRIPE_SECRET_KEY`
 preview variable is a test key runs it on start.
 

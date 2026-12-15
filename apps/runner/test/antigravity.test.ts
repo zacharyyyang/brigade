@@ -62,6 +62,7 @@ read code
 [ "$code" = "4/good-code" ] || { echo "login failed: invalid_grant"; exit 1; }
 mkdir -p "$dir/antigravity-cli"
 printf '%s' '${login('refresh-1')}' > "$dir/antigravity-cli/antigravity-oauth-token"
+printf '%s' "\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-unset}" > "$dir/../signed-in-storage"
 echo "Logged in as ada@example.com."
 `
 
@@ -96,6 +97,43 @@ test('a Google account signs in with Antigravity’s own sign-in, its login kept
   assert.equal(statSync(file).mode & 0o777, 0o600)
   // Only the login stays: the rest of Antigravity's folder from the sign-in goes.
   assert.deepEqual(attempts(dir), [])
+  // Sign-in bypasses the OS Keychain/keyring so the token lands in its folder's file.
+  assert.equal(readFileSync(join(dir, 'signed-in-storage'), 'utf8'), '1')
+})
+
+test('a login file that cannot be read says why, rather than that there is none', async () => {
+  const dir = mkdtempSync(join(root, 'acct-unreadable-'))
+  // A folder where the login should be: read fails with EISDIR, not ENOENT.
+  mkdirSync(agy.agyTokenIn(join(dir, agy.signInDir('unreadable'))), { recursive: true })
+  await assert.rejects(agy.keepLogin(dir, 'unreadable'), (error: NodeJS.ErrnoException) => {
+    assert.equal(error.code, 'EISDIR')
+    return true
+  })
+})
+
+test('a sign-in that saved no login file says so, without a file error', async () => {
+  const bin = agy.agyPath()
+  mkdirSync(join(bin, '..'), { recursive: true })
+  // As Antigravity did on a Mac: its login went to the Keychain, none to its folder.
+  writeFileSync(
+    bin,
+    '#!/bin/sh\necho "  https://accounts.google.com/o/oauth2/auth?client_id=x"\nread code\nexit 0\n',
+  )
+  chmodSync(bin, 0o755)
+  const result = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    const accounts = new Accounts({
+      prompt: () => accounts.submit('login-nofile', '4/good-code'),
+      done: (_id, r) => resolve(r),
+    })
+    void accounts.start('login-nofile', {
+      id: 'acct-nofile',
+      provider: 'antigravity',
+      source: 'brigade',
+    })
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.error ?? '', /Antigravity saved no Google login/)
+  assert.doesNotMatch(result.error ?? '', /ENOENT/)
 })
 
 test('a wrong code fails the sign-in and leaves no login', async () => {
@@ -127,6 +165,7 @@ test('a turn gets the account’s login where it runs, and a refreshed copy is l
   assert.equal(env.AGY_BRIGADE_BIN, agy.agyPath())
   assert.equal(env.AGY_BRIGADE_HOME, home)
   assert.equal(env.AGY_CLI_DISABLE_AUTO_UPDATE, '1')
+  assert.equal(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, '1')
   assert.equal(env.AGY_BRIGADE_GEMINI_DIR, join(dir, '.gemini'))
   const copy = agy.agyTokenIn(env.AGY_BRIGADE_GEMINI_DIR!)
   assert.equal(agy.refreshTokenOf(readFileSync(copy, 'utf8')), 'refresh-2')
@@ -138,13 +177,14 @@ test('a turn gets the account’s login where it runs, and a refreshed copy is l
   writeFileSync(join(dir, agy.AGY_TOKEN_FILE), login('refresh-3'))
   await agy.antigravityEnv({ account, accountDir: dir, home })
   assert.equal(agy.refreshTokenOf(readFileSync(copy, 'utf8')), 'refresh-3')
-  // The machine's own login: used where it is, with no folder of Brigade's.
+  // The machine's own login: used where it is, with no folder of Brigade's and Keychain intact.
   const machine = await agy.antigravityEnv({
     account: { ...account, source: 'machine' },
     accountDir: null,
     home,
   })
   assert.equal(machine.AGY_BRIGADE_GEMINI_DIR, undefined)
+  assert.equal(machine.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, undefined)
 })
 
 test('an account without its login says to sign in again', async () => {
@@ -177,6 +217,133 @@ test('the wrapper gives Antigravity the teammate’s home and the account’s fo
   assert.equal(run({}), `HOME=${home}\nARGS=acp --disable-telemetry\n`)
 })
 
+test('the wrapper’s install script stays as it was: the adapter keys saved sessions on it', () => {
+  // Changing it leaves every parked Antigravity thread unable to resume ("ACP lifecycle state is
+  // incompatible with the configured agent"): change what it runs instead (AGY_BRIGADE_BIN).
+  assert.equal(
+    createHash('sha256').update(agy.WRAPPER_INSTALL).digest('hex'),
+    '149a12347828551c48601c3820eb0d9ec6ddba61efb00032be49a0530d49010a',
+  )
+})
+
+test('Antigravity’s clientApp is pinned and sessions saved under older @ai-sdk/harness-acp versions resume', async () => {
+  assert.deepEqual(agy.AGY_CLIENT_APP, { name: 'ai-sdk-harness-acp', version: '1.0.142' })
+  const harness = agy.createAntigravityHarness({ mcpServers: {} })
+  // Authentication profile digest produced by @ai-sdk/harness-acp when neither authentication nor
+  // providerAuthentication is configured.
+  const authDigest = createHash('sha256')
+    .update(JSON.stringify({ authentication: null, providerAuthentication: null }))
+    .digest('hex')
+  const sentinel = new Error('PAST_VALIDATION')
+  const sandboxSession = {
+    id: 'sb-1',
+    getPortEndpoint: async () => 'http://127.0.0.1:0',
+    run: async () => {
+      throw sentinel
+    },
+    readTextFile: async () => '',
+    writeTextFile: async () => undefined,
+  }
+  const startWith = (resumeFrom: unknown) =>
+    harness.doStart({
+      sessionId: 's-1',
+      sandboxSession: sandboxSession as never,
+      sessionWorkDir: '/tmp',
+      resumeFrom: resumeFrom as never,
+    })
+
+  // A session saved under an older @ai-sdk/harness-acp version (e.g. 1.0.136 before clientApp was
+  // pinned) is rejected raw, and passes compatibility once normalized by antigravityResume.
+  const from136 = {
+    type: 'resume-session',
+    specificationVersion: 'harness-v1',
+    harnessId: 'antigravity',
+    data: {
+      agentIdentity: agy.antigravityAgentIdentity({
+        name: 'ai-sdk-harness-acp',
+        version: '1.0.136',
+      }),
+      authenticationProfile: { digest: authDigest, providerKind: 'direct' },
+      acpSessionId: 'acp-sess-1',
+    },
+  }
+  await assert.rejects(
+    startWith(from136),
+    /ACP lifecycle state is incompatible with the configured agent/,
+  )
+  await assert.rejects(
+    startWith(agy.antigravityResume(from136)),
+    (err: unknown) => err === sentinel,
+  )
+
+  // A session saved under 1.0.142 already matches the pinned identity (no rewrite, rollback safe).
+  const from142 = {
+    ...from136,
+    data: {
+      ...from136.data,
+      agentIdentity: agy.antigravityAgentIdentity({
+        name: 'ai-sdk-harness-acp',
+        version: '1.0.142',
+      }),
+    },
+  }
+  assert.equal(agy.antigravityResume(from142), from142)
+  await assert.rejects(startWith(from142), (err: unknown) => err === sentinel)
+
+  // A handed-over / suspended continueFrom state also gets its agentIdentity updated.
+  const suspended = {
+    type: 'resume-session',
+    specificationVersion: 'harness-v1',
+    harnessId: 'antigravity',
+    data: { ...from136.data },
+    continueFrom: {
+      specificationVersion: 'harness-v1',
+      harnessId: 'antigravity',
+      data: {
+        agentIdentity: agy.antigravityAgentIdentity({
+          name: 'ai-sdk-harness-acp',
+          version: '1.0.127',
+        }),
+        authenticationProfile: { digest: authDigest, providerKind: 'direct' },
+        acpSessionId: 'acp-sess-1',
+      },
+    },
+  }
+  await assert.rejects(
+    startWith(suspended),
+    /ACP lifecycle state is incompatible with the configured agent/,
+  )
+  await assert.rejects(
+    startWith(agy.antigravityResume(suspended)),
+    (err: unknown) => err === sentinel,
+  )
+
+  // Other harnesses' resume states are left untouched.
+  const codex = {
+    type: 'resume-session',
+    specificationVersion: 'harness-v1',
+    harnessId: 'codex',
+    data: { threadId: 't-1' },
+  }
+  assert.equal(agy.antigravityResume(codex), codex)
+})
+
+test('Brigade’s MCP servers convert env objects into ACP name/value pairs', () => {
+  const env = [{ name: 'A', value: '1' }]
+  const server = { command: 'node', args: ['x.js'], env }
+  assert.deepEqual(agy.acpMcpServer(server), {
+    command: 'node',
+    args: ['x.js'],
+    env: [{ name: 'A', value: '1' }],
+  })
+  assert.deepEqual(agy.acpMcpServer({ command: 'n', env: { HOME: '/h' } }), {
+    command: 'n',
+    args: [],
+    env: [{ name: 'HOME', value: '/h' }],
+  })
+  assert.deepEqual(agy.acpMcpServer({ command: 'n' }), { command: 'n', args: [], env: [] })
+})
+
 test('the pinned CLI is downloaded once, checked against its SHA-512', async () => {
   const dir = mkdtempSync(join(root, 'install-'))
   // A real archive holding `antigravity`, standing in for Google's.
@@ -198,10 +365,15 @@ test('the pinned CLI is downloaded once, checked against its SHA-512', async () 
   const sum = createHash('sha512').update(archive).digest('hex')
   ;(agy.AGY_RELEASE.builds[build] as { sha512: string }).sha512 = sum
   try {
-    const bin = await agy.installAgy({ root: dir, fetchImpl, build })
+    // A sign-in waiting on the download says so (account.login.progress); once there, it does not.
+    let waited = 0
+    const onInstall = () => waited++
+    const bin = await agy.installAgy({ root: dir, fetchImpl, build, onInstall })
     assert.equal(execFileSync(bin).toString(), 'agy\n')
-    await agy.installAgy({ root: dir, fetchImpl, build })
+    assert.equal(waited, 1)
+    await agy.installAgy({ root: dir, fetchImpl, build, onInstall })
     assert.equal(fetched, 2)
+    assert.equal(waited, 1)
   } finally {
     ;(agy.AGY_RELEASE.builds[build] as { sha512: string }).sha512 = original
   }
@@ -214,7 +386,7 @@ test('Antigravity’s builds: Linux and macOS, none on Windows', () => {
   assert.equal(agy.agyBuild('win32', 'x64', false), undefined)
 })
 
-test('Brigade’s tools as Antigravity calls them: mcp_<server>_<tool>, without its own summary', () => {
+test('Brigade’s tools as Antigravity calls them: eager mcp_<server>_<tool> and lazy call_mcp_tool', () => {
   assert.equal(
     agy.mcpToolOf('mcp_ai-sdk-harness-tools_open_ticket', 'ai-sdk-harness-tools'),
     'open_ticket',
@@ -222,6 +394,121 @@ test('Brigade’s tools as Antigravity calls them: mcp_<server>_<tool>, without 
   assert.equal(agy.mcpToolOf('run_command', 'ai-sdk-harness-tools'), undefined)
   assert.deepEqual(agy.callInput({ toolSummary: 'Echo word kiwi', word: 'kiwi' }), { word: 'kiwi' })
   assert.equal(agy.callInput(['x']), undefined)
+
+  // Both eager MCP tools and lazy `call_mcp_tool` are recognized as MCP calls.
+  assert.equal(agy.isAntigravityMcpToolCall({ name: 'mcp_browser_browser_click' }), true)
+  assert.equal(agy.isAntigravityMcpToolCall({ name: 'call_mcp_tool' }), true)
+  assert.equal(agy.isAntigravityMcpToolCall({ name: 'run_command' }), false)
+
+  const toolNames = ['brigade_tools', 'brigade_call']
+  // Eager invocation strips the server prefix and Antigravity's toolSummary.
+  assert.deepEqual(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'mcp_ai-sdk-harness-tools_brigade_tools',
+        rawInput: { toolSummary: 'Find PR tool', names: ['github_create_pull_request'] },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    { toolName: 'brigade_tools', input: { names: ['github_create_pull_request'] } },
+  )
+  // Lazy invocation via call_mcp_tool resolves PascalCase fields and object Arguments.
+  assert.deepEqual(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'call_mcp_tool',
+        rawInput: {
+          ServerName: 'ai-sdk-harness-tools',
+          ToolName: 'brigade_tools',
+          Arguments: { names: ['github_create_pull_request'] },
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    { toolName: 'brigade_tools', input: { names: ['github_create_pull_request'] } },
+  )
+  // Lazy invocation with JSON-encoded Arguments string, camelCase fields, or empty/omitted Arguments.
+  assert.deepEqual(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'call_mcp_tool',
+        rawInput: {
+          serverName: 'ai-sdk-harness-tools',
+          toolName: 'brigade_call',
+          arguments: '{"name":"github_create_pull_request","input":{"title":"Fix"}}',
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    {
+      toolName: 'brigade_call',
+      input: { name: 'github_create_pull_request', input: { title: 'Fix' } },
+    },
+  )
+  assert.deepEqual(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'call_mcp_tool',
+        rawInput: {
+          ServerName: 'ai-sdk-harness-tools',
+          ToolName: 'brigade_tools',
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    { toolName: 'brigade_tools', input: {} },
+  )
+  // Calls targeting another MCP server (e.g. browser), unknown host tools, or invalid Arguments do not resolve.
+  assert.equal(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'call_mcp_tool',
+        rawInput: {
+          ServerName: 'browser',
+          ToolName: 'browser_click',
+          Arguments: { selector: '#ok' },
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    undefined,
+  )
+  assert.equal(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'call_mcp_tool',
+        rawInput: {
+          ServerName: 'ai-sdk-harness-tools',
+          ToolName: 'not_registered',
+          Arguments: {},
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    undefined,
+  )
+  assert.equal(
+    agy.resolveAntigravityHostToolCall({
+      toolCall: {
+        name: 'call_mcp_tool',
+        rawInput: {
+          ServerName: 'ai-sdk-harness-tools',
+          ToolName: 'brigade_tools',
+          Arguments: 'not valid json',
+        },
+      },
+      serverName: 'ai-sdk-harness-tools',
+      toolNames,
+    }),
+    undefined,
+  )
+
   // The browser's MCP server, as ACP takes a stdio server: its env as pairs.
   assert.deepEqual(agy.acpMcpServer({ command: 'node', args: ['relay.js'], env: { A: '1' } }), {
     command: 'node',

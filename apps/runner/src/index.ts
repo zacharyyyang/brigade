@@ -34,10 +34,14 @@ import {
   VERSION,
 } from './config.js'
 import { watchAbuse } from './abuse.js'
+import { needsTimes, stampLogs } from './log-times.js'
 import { useWindowsTools } from './windows.js'
 import { Accounts, machineLogins } from './accounts.js'
+import { closeRelay } from './endpoint-relay.js'
+import { reportIdentity } from './account-identity.js'
 import { missingCli, vendorCli } from './vendor-cli.js'
 import { sendOnceConnected } from './send-once-connected.js'
+import { SignInRelay } from './sign-in-relay.js'
 import { cleanRemoved, fenceRemoved } from './harness/antigravity.js'
 import { Attachments } from './attachments.js'
 import { SpecParts } from './spec-parts.js'
@@ -53,6 +57,7 @@ import { Library } from './library.js'
 import {
   BROWSER_START_PAGE,
   browserCandidates,
+  deleteProfileBrowser,
   ensureBrowser,
   focusThreadTab,
   startBrowsersAfter,
@@ -60,7 +65,12 @@ import {
 } from './browsers.js'
 import { desktopClipboard } from './desktop.js'
 import { changedFilesSince, Terminals } from './terminals.js'
-import { stripApiKeys, usePersonPath, type Transcript } from './harness/index.js'
+import {
+  stripApiKeys,
+  stripRunnerMemoryEnv,
+  usePersonPath,
+  type Transcript,
+} from './harness/index.js'
 import { EventFiles } from './event-files.js'
 import { Outbox } from './outbox.js'
 import { SeenCommands } from './seen-commands.js'
@@ -70,6 +80,7 @@ import { MemoryGuard, memoryRoom, turnsAtOnce } from './memory-guard.js'
 import { runnerCgroups } from './preview-cgroup.js'
 import { MachineHolds } from './machine-holds.js'
 import { MachineRuns } from './machine-runs.js'
+import { DeviceManager } from './devices/index.js'
 import { Previews } from './previews.js'
 import { processGroups } from './process-groups.js'
 import { teammateUser } from './teammates.js'
@@ -81,12 +92,14 @@ import { Updater } from './updater.js'
 import { sendUsageRunsTo } from './usage.js'
 import { UsageLogs } from './usage-logs.js'
 import { noteHandOver, takeHandOver } from './hand-over.js'
+import { configureIncludedAi } from './included-ai.js'
 
 /** While an update hands its turns over, how long the calls under way get to finish on the connection. */
 const CALLS_GRACE_MS = 8_000
 
 // Brigade sets no API key anywhere; harnesses use this computer's subscription logins.
 stripApiKeys()
+stripRunnerMemoryEnv()
 if (!CLOUD) usePersonPath()
 // Windows: Git for Windows' git and bash, which the installer put beside the runner.
 useWindowsTools()
@@ -158,6 +171,7 @@ async function link(code: string | undefined) {
 }
 
 async function start() {
+  if (needsTimes()) stampLogs()
   const config = await loadConfig()
   if (!config) {
     console.error(
@@ -165,6 +179,8 @@ async function start() {
     )
     process.exit(1)
   }
+  // AI included's account runs through the API's proxy, on this runner's token (included-ai.ts).
+  configureIncludedAi(config)
   const other = await claimRunner()
   if (other) {
     console.error(`A runner is already running from ${HOME} (pid ${other}). Stop it first.`)
@@ -279,7 +295,10 @@ async function start() {
       },
     },
     inUse: (sessionId): boolean =>
-      threads.inUse(sessionId) || previews.has(sessionId) || !!machineRuns?.active(sessionId),
+      threads.inUse(sessionId) ||
+      previews.has(sessionId) ||
+      devices.has(sessionId) ||
+      !!machineRuns?.active(sessionId),
     quiet: (name) => previews.archive(name.sessionId),
     // While on disk, a cloud computer's thread folders are backed up too, for a computer that
     // replaces this one (computer-backups.ts), with what their turns run in the background.
@@ -370,6 +389,40 @@ async function start() {
         },
       })
     : null
+  // Mobile device simulators (iOS Simulator / Android Emulator) on the member's computer (docs/devices.md).
+  const devices = new DeviceManager({
+    stateRoot: join(paths.state, 'devices'),
+    cloud: CLOUD,
+    emitChanged: (sessionId, info, teammateId) =>
+      connection.sendEvent(
+        outbox.push(sessionId, {
+          at: new Date().toISOString(),
+          type: 'device.changed',
+          ...(teammateId ? { teammateId } : {}),
+          ...info,
+        }),
+      ),
+    onScreen: (streamId, screen) =>
+      connection.sendIfConnected({ type: 'device.screen', streamId, screen }),
+    onInputClosed: (streamId, reason) =>
+      connection.sendIfConnected({
+        type: 'device.input.closed',
+        streamId,
+        ...(reason ? { reason } : {}),
+      }),
+    onPeerExpired: (peerSessionId, reason) =>
+      connection.sendIfConnected({
+        type: 'device.peer.expired',
+        peerSessionId,
+        ...(reason ? { reason } : {}),
+      }),
+    // 410 when the thread is deleted, whatever teammate is named (routes/runner-folders.ts).
+    threadGone: async (sessionId) => {
+      const response = await folderRequest({ sessionId, teammateId: '-' }, '')
+      await response.body?.cancel()
+      return response.status === 410
+    },
+  })
   // Apps teammates run for people to try. On a cloud computer the API has their ports hosted.
   const previews = new Previews({
     emit: (sessionId, event) => connection.sendEvent(outbox.push(sessionId, event)),
@@ -383,7 +436,11 @@ async function start() {
       ...threadFolder(teammateId, sessionId),
     }),
     stateFile: join(paths.state, 'previews.json'),
-    busy: (sessionId) => threads.inUse(sessionId),
+    // Someone watching the thread's device uses its preview too: a mobile app there talks to its
+    // server directly, not through the preview's proxy.
+    busy: (sessionId) => threads.inUse(sessionId) || devices.watched(sessionId),
+    // Where a mobile app's preview opens: simulators on a member's own computer.
+    ...(CLOUD ? {} : { devices: devices.forPreviews() }),
     // Previews on a machine of their own, for threads whose starter chose them (preview_machines).
     ...(holds
       ? {
@@ -419,10 +476,13 @@ async function start() {
   const threads = new Threads({
     concurrency,
     previews,
+    devices,
     ...(machineRuns ? { machineRuns } : {}),
     folders,
     streamEnded: (teammateId, sessionId, workDir) =>
       usageLogs.turnEnded(teammateId, sessionId, workDir),
+    accountUsed: (account) =>
+      void reportIdentity(account, (message) => connection.sendIfConnected(message)),
     ...(memoryGuard ? { memoryRoom } : {}),
     ...(backups
       ? {
@@ -458,6 +518,7 @@ async function start() {
       connection.send({ type: 'thread.handoff', sessionId, fromTeammateId, teammateIds }),
     context: {
       libraryDir: (teammateId) => library.view(teammateId),
+      fetchLibrary: (teammateId, path) => library.fetch(teammateId, path),
       memoryFor: (teammateId) => library.memoryFor(teammateId),
       bundles,
       uploadFile: (input) => attachments.upload(input),
@@ -527,18 +588,22 @@ async function start() {
       ],
     }).start()
   }
+  // Said once connected again when the connection is down (sign-in-relay.ts).
+  const signIns = new SignInRelay((message) => connection.sendIfConnected(message))
   const accounts = new Accounts({
-    prompt: (loginId, prompt) =>
-      connection.send({ type: 'account.login.prompt', loginId, ...prompt }),
-    done: (loginId, done) => connection.send({ type: 'account.login.done', loginId, ...done }),
+    prompt: (loginId, prompt) => signIns.post({ type: 'account.login.prompt', loginId, ...prompt }),
+    done: (loginId, done) => signIns.post({ type: 'account.login.done', loginId, ...done }),
+    progress: (loginId, step) => signIns.post({ type: 'account.login.progress', loginId, step }),
   })
   const loginFailed = (loginId: string, error: unknown) =>
-    connection.send({ type: 'account.login.done', loginId, ok: false, error: String(error) })
+    signIns.post({ type: 'account.login.done', loginId, ok: false, error: String(error) })
 
   const terminals = new Terminals({
     output: (terminalId, data) => connection.send({ type: 'terminal.output', terminalId, data }),
     exit: (terminalId, code) => connection.send({ type: 'terminal.exit', terminalId, code }),
     event: (sessionId, event) => connection.sendEvent(outbox.push(sessionId, event)),
+    note: (sessionId, text) => threads.noteFromOutside(sessionId, text),
+    inControl: (sessionId) => threads.inControl(sessionId),
   })
   // A thread that moved here: its events go on after the API's, and what this runner kept of it from before goes.
   const arrive = (spec: Pick<ThreadSpec, 'sessionId' | 'moved'>) => {
@@ -564,6 +629,8 @@ async function start() {
     if ('thread' in message) arrive(message.thread)
     switch (message.type) {
       case 'welcome': {
+        // What sign-ins could not say while away (its hello kept them).
+        signIns.flush()
         // A computer that replaces another: what it had comes back before any turn starts here.
         if (message.restore) {
           const restore = message.restore
@@ -650,6 +717,8 @@ async function start() {
           changedFilesSince(message.thread, since),
         )
       case 'terminal.open':
+        // Closed while its folder arrives: it never starts (Terminals.opening).
+        terminals.opening(message.terminalId)
         return arriveFolder(message.thread)
           .then(() => folderReady(message.thread.sessionId, [message.thread.teammate.id]))
           .then(() =>
@@ -659,9 +728,11 @@ async function start() {
               message.memberId,
               message.cols,
               message.rows,
+              message.memberName,
             ),
           )
           .catch((error) => {
+            terminals.abandon(message.terminalId)
             connection.send({
               type: 'terminal.output',
               terminalId: message.terminalId,
@@ -671,13 +742,17 @@ async function start() {
           })
       case 'terminal.input':
         return terminals.input(message.terminalId, message.data)
+      case 'terminal.resize':
+        return terminals.resize(message.terminalId, message.cols, message.rows)
       case 'terminal.close':
         return terminals.close(message.terminalId)
       case 'account.login.start':
         return accounts
-          .start(message.loginId, message.account)
+          .start(message.loginId, message.account, message.baseUrl)
           .catch((error) => loginFailed(message.loginId, error))
       case 'account.login.code':
+        // Its link was seen: said again, it would show over the code being checked.
+        signIns.answered(message.loginId)
         try {
           accounts.submit(message.loginId, message.code)
         } catch (error) {
@@ -690,6 +765,7 @@ async function start() {
         // Nothing new starts on it, its sessions stop, then its login goes (and Antigravity's
         // copies of it, listed until each is gone).
         const account = message.account
+        if (account.provider === 'endpoint') closeRelay(account.id)
         return (account.provider === 'antigravity' ? fenceRemoved(account.id) : Promise.resolve())
           .then(() => threads.parkAccount(account.id))
           .then(() => accounts.remove(account))
@@ -734,11 +810,15 @@ async function start() {
         if (message.action === 'stop')
           return void previews.stop(message.sessionId, message.reason ?? 'Stopped by a person')
         return previews
-          .restart(message.sessionId)
+          .restart(message.sessionId, { devices: message.devices === true })
           .catch((error) => console.warn(`preview restart failed: ${String(error)}`))
       case 'preview.start':
         return folderReady(message.sessionId, message.teammateIds)
-          .then(() => previews.startFor(message.sessionId, message.teammateIds, message.repository))
+          .then(() =>
+            previews.startFor(message.sessionId, message.teammateIds, message.repository, {
+              devices: message.devices === true,
+            }),
+          )
           .then(
             (result) =>
               connection.send({
@@ -772,6 +852,155 @@ async function start() {
             error: error instanceof Error ? error.message : String(error),
           })
         }
+      case 'device.list':
+        return devices.list(message.sessionId).then(
+          (result) =>
+            connection.send({
+              type: 'device.list.result',
+              requestId: message.requestId,
+              ok: true,
+              platforms: result.platforms,
+              devices: result.devices,
+              open: result.open,
+              ...(result.detail ? { detail: result.detail } : {}),
+            }),
+          (error: unknown) =>
+            connection.send({
+              type: 'device.list.result',
+              requestId: message.requestId,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        )
+      case 'device.open':
+        return devices
+          .open({
+            sessionId: message.sessionId,
+            deviceId: message.deviceId,
+            platform: message.platform,
+            boot: message.boot,
+            turn: message.turn,
+            forAgent: false,
+          })
+          .then(
+            ({ device }) =>
+              connection.send({
+                type: 'device.open.result',
+                requestId: message.requestId,
+                ok: true,
+                device,
+              }),
+            (error: unknown) =>
+              connection.send({
+                type: 'device.open.result',
+                requestId: message.requestId,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          )
+      case 'device.close':
+        return devices
+          .close({
+            sessionId: message.sessionId,
+            deviceId: message.deviceId,
+            shutdown: message.shutdown,
+          })
+          .then(
+            () =>
+              connection.send({
+                type: 'device.close.result',
+                requestId: message.requestId,
+                ok: true,
+              }),
+            (error: unknown) =>
+              connection.send({
+                type: 'device.close.result',
+                requestId: message.requestId,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          )
+      case 'device.screenshot':
+        return devices
+          .screenshot({
+            sessionId: message.sessionId,
+            deviceId: message.deviceId,
+          })
+          .then(
+            ({ png, width, height }) => {
+              const data = png.toString('base64')
+              if (data.length > 8 * 1024 * 1024) {
+                return connection.send({
+                  type: 'device.screenshot.result',
+                  requestId: message.requestId,
+                  ok: false,
+                  error: 'Screenshot exceeds WebSocket transfer size limit',
+                })
+              }
+              return connection.send({
+                type: 'device.screenshot.result',
+                requestId: message.requestId,
+                ok: true,
+                data,
+                width,
+                height,
+              })
+            },
+            (error: unknown) =>
+              connection.send({
+                type: 'device.screenshot.result',
+                requestId: message.requestId,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          )
+      case 'device.webrtc.offer':
+        return devices
+          .webrtcOffer({
+            sessionId: message.sessionId,
+            deviceId: message.deviceId,
+            platform: message.platform,
+            peerSessionId: message.peerSessionId,
+            sdp: message.sdp,
+            turn: message.turn,
+          })
+          .then(
+            (sdp) =>
+              connection.send({
+                type: 'device.webrtc.answer',
+                requestId: message.requestId,
+                ok: true,
+                sdp,
+              }),
+            (error: unknown) =>
+              connection.send({
+                type: 'device.webrtc.answer',
+                requestId: message.requestId,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          )
+      case 'device.webrtc.close':
+        return devices
+          .webrtcClose({
+            deviceId: message.deviceId,
+            platform: message.platform,
+            peerSessionId: message.peerSessionId,
+          })
+          .catch(() => undefined)
+      case 'device.input.open':
+        return devices.openInputBridge({
+          streamId: message.streamId,
+          sessionId: message.sessionId,
+          deviceId: message.deviceId,
+          platform: message.platform,
+        })
+      case 'device.input.send':
+        return devices.sendInput(message.streamId, message.event)
+      case 'device.input.close':
+        return devices.closeInputBridge(message.streamId)
+      case 'device.peer.heartbeat':
+        return devices.heartbeatPeer(message.peerSessionId)
       case 'project.describe':
         return describeProject(message).then((result) => connection.send(result))
       case 'repos.changed':
@@ -787,6 +1016,7 @@ async function start() {
           .catch((error) => console.warn(`goal measurement failed: ${String(error)}`))
       case 'thread.deleted':
         await previews.stop(message.sessionId, 'The thread was deleted')
+        await devices.close({ sessionId: message.sessionId }).catch(() => undefined)
         await machineRuns?.forgetThread(message.sessionId)
         threads.forget(message.sessionId)
         return folders
@@ -849,7 +1079,17 @@ async function start() {
       case 'browser.open':
         if (!CLOUD) return
         return ensureBrowser(
-          { id: message.teammateId, name: message.teammateName },
+          message.profileId
+            ? {
+                id: message.profileId,
+                name: message.profileName ?? 'Shared',
+                owner: 'profile',
+              }
+            : {
+                id: message.teammateId!,
+                name: message.teammateName ?? 'Teammate',
+                owner: 'teammate',
+              },
           message.url ?? BROWSER_START_PAGE,
         ).then(
           () => undefined,
@@ -862,8 +1102,17 @@ async function start() {
         )
       case 'browser.focus':
         if (!CLOUD) return
-        return focusThreadTab(message.teammateId, message.sessionId).catch((error) =>
+        return focusThreadTab(
+          message.profileId ?? message.teammateId,
+          message.sessionId,
+          message.profileId ? 'profile' : 'teammate',
+        ).catch((error) =>
           console.warn(`could not bring ${message.sessionId}'s tab to the front: ${error}`),
+        )
+      case 'browser.profile.delete':
+        if (!CLOUD) return
+        return deleteProfileBrowser(message.profileId).catch((error) =>
+          console.warn(`could not remove shared browser profile ${message.profileId}: ${error}`),
         )
     }
   }
@@ -888,12 +1137,17 @@ async function start() {
   }
   const hello = async () => {
     void library.sync()
+    // Sign-ins that go on across a dropped connection, or have yet to say how they ended.
+    // At most what hello takes (100): those running first.
+    const going = {
+      signIns: [...new Set([...accounts.running, ...signIns.waiting])].slice(0, 100),
+    }
     if (!CLOUD) {
       readLoginsOnceClaude()
-      return { machineLogins: await machineLogins(), machineId: machineId() }
+      return { ...going, machineLogins: await machineLogins(), machineId: machineId() }
     }
     const setup = await readFile('/var/lib/brigade/setup', 'utf8').catch(() => '')
-    return setup.trim() ? { setup: setup.trim() } : {}
+    return setup.trim() ? { ...going, setup: setup.trim() } : going
   }
   // An update waits only for what a restart would cut short and cannot hand over: a terminal,
   // a sign-in. The turns running then go on in their harnesses, which the new runner takes up
@@ -909,6 +1163,7 @@ async function start() {
       noteHandOver(await threads.handOverTurns())
       clearTimeout(closing)
       terminals.closeAll()
+      await devices.stopAll().catch(() => undefined)
       // Previews go on: the next runner takes them up where they are.
       await previews.handOver()
       // Commands on threads' machines go on there: the next runner follows them.
@@ -931,6 +1186,9 @@ async function start() {
   // anything looks for quiet threads (their containers, their namespaces); what needs the API
   // waits for the connection (startAgain).
   void previews.adopt()
+  // Device helpers left by the runner before this one go, and the devices threads had open
+  // (before an update, a crash) are theirs again.
+  void devices.start()
   connection.start()
 
   // Free disk now and then: checkouts of quiet threads that hold nothing GitHub lacks.
@@ -959,6 +1217,7 @@ async function start() {
   const shutdown = async () => {
     console.log('stopping: saving thread state')
     terminals.closeAll()
+    await devices.stopAll().catch(() => undefined)
     // Reported before the connection closes; the outbox keeps it otherwise.
     await previews.stopAll('The computer stopped')
     machineRuns?.detach()

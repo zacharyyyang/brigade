@@ -149,3 +149,87 @@ test('a working default stays the default', { skip }, async () => {
     ['claude working'],
   )
 })
+
+test(
+  'who a machine login is stays when its CLI names no one, and changes when it does',
+  { skip },
+  async () => {
+    const { hub } = fakeHub()
+    const sync = (login: { provider: 'codex' | 'claude_code'; email?: string; org?: string }) =>
+      inHub(hub, () => syncMachineLogins(computer, memberId, [{ loggedIn: true, ...login }]))
+    const machine = (provider: 'codex' | 'claude_code') =>
+      prisma.account.findFirstOrThrow({
+        where: { computerId: computer.id, provider, source: 'machine' },
+      })
+    // Codex's `login status` names no one: what a turn read since (account.identity) stays.
+    await sync({ provider: 'codex' })
+    await prisma.account.update({
+      where: { id: (await machine('codex')).id },
+      data: { email: 'ada@example.com', vendorOrg: 'chatgpt:acct-1' },
+    })
+    await sync({ provider: 'codex' })
+    assert.equal((await machine('codex')).email, 'ada@example.com')
+    assert.equal((await machine('codex')).vendorOrg, 'chatgpt:acct-1')
+    // Claude's status names its organization; signed in as someone else, both change.
+    await sync({ provider: 'claude_code', email: 'ada@example.com', org: 'org-1' })
+    assert.equal((await machine('claude_code')).vendorOrg, 'org-1')
+    await sync({ provider: 'claude_code', email: 'bob@example.com', org: 'org-2' })
+    const claude = await machine('claude_code')
+    assert.deepEqual([claude.email, claude.vendorOrg], ['bob@example.com', 'org-2'])
+  },
+)
+
+test(
+  'a machine login left signing in from Brigade, then signed in on the machine itself, is ready',
+  { skip },
+  async () => {
+    const { hub } = fakeHub()
+    // Its sign-in from Brigade never ran (the computer went offline), or was lost with a restart;
+    // meanwhile the member ran `claude auth login` in a terminal on it.
+    await prisma.account.updateMany({
+      where: { computerId: computer.id, provider: 'claude_code', source: 'machine' },
+      data: { status: 'signing_in' },
+    })
+    await inHub(hub, () =>
+      syncMachineLogins(computer, memberId, [{ provider: 'claude_code', loggedIn: true }]),
+    )
+    const claude = await prisma.account.findFirstOrThrow({
+      where: { computerId: computer.id, provider: 'claude_code', source: 'machine' },
+    })
+    assert.equal(claude.status, 'ready')
+  },
+)
+
+test(
+  'a machine login signing in again from Brigade stays signing in while its runner reconnects',
+  { skip },
+  async () => {
+    const { hub } = fakeHub()
+    const { beginLogin } = await import('../src/logins.js')
+    const claude = () =>
+      prisma.account.findFirstOrThrow({
+        where: { computerId: computer.id, provider: 'claude_code', source: 'machine' },
+      })
+    // Its sign-in from Brigade runs (the machine signed out); the runner's connection dropped and
+    // came back, its hello saying the machine is still signed out: its link and code box stay.
+    await prisma.account.update({
+      where: { id: (await claude()).id },
+      data: { status: 'signing_in' },
+    })
+    await inHub(hub, async () => {
+      beginLogin({
+        accountId: (await claude()).id,
+        memberId,
+        computerId: computer.id,
+        account: { id: (await claude()).id, provider: 'claude_code', source: 'machine' } as never,
+      })
+      await syncMachineLogins(computer, memberId, [{ provider: 'claude_code', loggedIn: false }])
+    })
+    assert.equal((await claude()).status, 'signing_in')
+    // With no sign-in under way, a machine signed out needs one.
+    await inHub(fakeHub().hub, () =>
+      syncMachineLogins(computer, memberId, [{ provider: 'claude_code', loggedIn: false }]),
+    )
+    assert.equal((await claude()).status, 'needs_sign_in')
+  },
+)

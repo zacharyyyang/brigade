@@ -1,7 +1,8 @@
 'use client'
 // Markdown in the thread: teammates' replies, thinking and questions. Raw HTML
 // is never rendered (react-markdown escapes it), remote images are not loaded
-// (a link instead), an image in a teammate's folder opens over the page,
+// (a link instead), an image in a teammate's folder shows inline for `![](path)`
+// (opening full size on click) and opens over the page from a link,
 // mentions a teammate echoes back show as chips (a video or a sound of the library
 // also plays under its paragraph), and code blocks are highlighted
 // (highlight.js's common languages: JSON, YAML, XML/HTML, CSS, JS/TS, Python,
@@ -29,6 +30,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { MediaPreview } from '@/components/attachments'
+import { ImageActions } from '@/components/image-actions'
 import { useRenewingMedia } from '@/hooks/use-renewing-media'
 import {
   FileLinksProvider,
@@ -205,27 +207,65 @@ function imageSrc(links: NonNullable<ReturnType<typeof useFileLinks>>, path: str
 }
 
 /**
- * An image in a teammate's folder, named by a relative link or `![](path)`: it
- * opens over the page like an attached one. Its path is no address on the web.
+ * An image in a teammate's folder, named by a relative link or `![](path)`:
+ * a link opens over the page like an attached one; `![](path)` (`inline`) shows
+ * the image in place, bounded, and opens full size on click (falling back to
+ * the chip if it cannot load). Its path is no address on the web.
  */
-function FileImage({ path, children }: { path: string; children: ReactNode }) {
+function FileImage({
+  path,
+  inline,
+  alt,
+  children,
+}: {
+  path: string
+  inline?: boolean
+  alt?: string
+  children: ReactNode
+}) {
   const links = useFileLinks()
   const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState<string>()
   if (!links?.threadId) return <>{children}</>
   const name = path.split('/').pop() ?? path
+  const src = imageSrc(links, path)
+  const showInline = inline && failed !== src
   return (
     <>
-      <Hint label={`Preview ${name}`}>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={cn(linkClass, 'inline-flex cursor-zoom-in items-center gap-1')}
-        >
-          {children}
-        </button>
-      </Hint>
+      {showInline ? (
+        <span className="group/image relative my-2 block w-fit max-w-full first:mt-0 last:mb-0">
+          <Hint label={`Preview ${name}`}>
+            <button
+              type="button"
+              aria-label={`Preview ${name}`}
+              onClick={() => setOpen(true)}
+              className="block cursor-zoom-in overflow-hidden rounded-lg border bg-muted/40"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- a file in a teammate's folder through the API */}
+              <img
+                src={src}
+                alt={alt || name}
+                loading="lazy"
+                onError={() => setFailed(src)}
+                className="block max-h-[min(28rem,60vh)] max-w-full object-contain"
+              />
+            </button>
+          </Hint>
+          <ImageActions src={src} name={name} />
+        </span>
+      ) : (
+        <Hint label={`Preview ${name}`}>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className={cn(linkClass, 'inline-flex cursor-zoom-in items-center gap-1')}
+          >
+            {children}
+          </button>
+        </Hint>
+      )}
       <MediaPreview
-        media={open ? { name, src: imageSrc(links, path), kind: 'image' } : undefined}
+        media={open ? { name, src, kind: 'image' } : undefined}
         onClose={() => setOpen(false)}
       />
     </>
@@ -265,8 +305,9 @@ function Anchor({ href, children, ...props }: ComponentProps<'a'>) {
 
 /**
  * `![alt](src)`. Loading a remote image would tell its host who reads the thread:
- * a link to it instead. One in a teammate's folder opens over the page; elsewhere
- * its name stays plain text, as its path leads nowhere in the browser.
+ * a link to it instead. One in a teammate's folder shows inline and opens full
+ * size on click; elsewhere its name stays plain text, as its path leads nowhere
+ * in the browser.
  */
 function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const links = useFileLinks()
@@ -280,7 +321,9 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const file = relativeFile(src, links?.base)
   if (file)
     return links?.threadId && IMAGE_FILE.test(file) ? (
-      <FileImage path={file}>{label}</FileImage>
+      <FileImage path={file} inline alt={alt}>
+        {label}
+      </FileImage>
     ) : (
       <span className="inline-flex items-center gap-1 font-medium">{label}</span>
     )
@@ -360,36 +403,45 @@ function LibraryImages({ files }: { files: PlayedFile[] }) {
   return (
     <span className="my-3 flex flex-wrap gap-2 first:mt-0 last:mb-0">
       {tiles.map((f, i) => (
-        <Hint key={f.id} label={`Preview ${nameOf(f)}`}>
-          <button
-            type="button"
-            aria-label={`Preview ${nameOf(f)}`}
-            onClick={() => setOpen(f)}
-            className={cn(
-              'relative block cursor-zoom-in overflow-hidden rounded-lg border bg-muted/40',
-              !single && 'size-32',
-            )}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- a library file through the API */}
-            <img
-              src={libraryContent(f.id)}
-              alt={nameOf(f)}
-              loading="lazy"
-              onError={() => fail(f.id)}
+        <span key={f.id} className="group/image relative block">
+          <Hint label={`Preview ${nameOf(f)}`}>
+            <button
+              type="button"
+              aria-label={`Preview ${nameOf(f)}`}
+              onClick={() => setOpen(f)}
               className={cn(
-                'block',
-                single
-                  ? 'max-h-[min(20rem,50vh)] max-w-[min(100%,36rem)]'
-                  : 'size-full object-cover',
+                'relative block cursor-zoom-in overflow-hidden rounded-lg border bg-muted/40',
+                !single && 'size-32',
               )}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- a library file through the API */}
+              <img
+                src={libraryContent(f.id)}
+                alt={nameOf(f)}
+                loading="lazy"
+                onError={() => fail(f.id)}
+                className={cn(
+                  'block',
+                  single
+                    ? 'max-h-[min(20rem,50vh)] max-w-[min(100%,36rem)]'
+                    : 'size-full object-cover',
+                )}
+              />
+              {more > 0 && i === tiles.length - 1 && (
+                <span className="absolute inset-0 grid place-items-center bg-black/55 text-lg font-semibold text-white">
+                  +{more}
+                </span>
+              )}
+            </button>
+          </Hint>
+          {(single || !(more > 0 && i === tiles.length - 1)) && (
+            <ImageActions
+              src={libraryContent(f.id)}
+              name={nameOf(f)}
+              className={single ? undefined : 'top-1 right-1'}
             />
-            {more > 0 && i === tiles.length - 1 && (
-              <span className="absolute inset-0 grid place-items-center bg-black/55 text-lg font-semibold text-white">
-                +{more}
-              </span>
-            )}
-          </button>
-        </Hint>
+          )}
+        </span>
       ))}
       <MediaPreview
         media={

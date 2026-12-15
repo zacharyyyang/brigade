@@ -1,9 +1,20 @@
 'use client'
-import { cronProblem, nextRuns, type RunOutcome } from '@brigade/contracts'
+import {
+  cronProblem,
+  EFFORTS,
+  type Effort,
+  effortLevels,
+  type HarnessRun,
+  nextRuns,
+  type RunOutcome,
+  threadRun,
+} from '@brigade/contracts'
 import cronstrue from 'cronstrue'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { TeammateAvatar, useDashboard } from '@/components/dashboard'
+import { HarnessLogo } from '@/components/harness-logo'
 import { ProjectIcon, ProjectSelect } from '@/components/projects'
+import { threadHarnesses } from '@/components/thread-model'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,12 +29,17 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { api, teammateModelLabel, type Schedule } from '@/lib/api'
+import { api, harnessLabel, teammateModelLabel, type Schedule } from '@/lib/api'
+import { pickableModels, useEndpointModels } from '@/lib/endpoint-models'
 
 /** How a routine's run ended, as a dot. */
 export const OUTCOME: Record<RunOutcome, { label: string; dot: string }> = {
@@ -32,6 +48,7 @@ export const OUTCOME: Record<RunOutcome, { label: string; dot: string }> = {
   nothing: { label: 'Nothing to do', dot: 'bg-success' },
   ended: { label: 'Ended', dot: 'bg-success' },
   needs_person: { label: 'Needs a person', dot: 'bg-warning' },
+  needs_parent: { label: 'Needs its parent', dot: 'bg-primary' },
   failed: { label: 'Failed', dot: 'bg-destructive-text' },
   cancelled: { label: 'Cancelled', dot: 'bg-muted-foreground/40' },
 }
@@ -109,6 +126,23 @@ function fromCron(cron: string): When {
   return { ...base, preset: 'weekly', time, day: timed[3]! }
 }
 
+/** A Select's value for a schedule's model: "default" (the teammate's own) or harness:model. */
+const DEFAULT = 'default'
+const runKey = (run: HarnessRun | null) => (run ? `${run.harness}:${run.model}` : DEFAULT)
+function runOfKey(key: string): HarnessRun | null {
+  if (key === DEFAULT) return null
+  const [harness, ...model] = key.split(':')
+  return { harness: harness as HarnessRun['harness'], model: model.join(':') }
+}
+
+/** Its runs' model, while its harness still lists it; null: the teammate's own. */
+function savedRun(schedule: Schedule | undefined): HarnessRun | null {
+  if (!schedule?.harness || !schedule.model) return null
+  const own = { harness: schedule.harness, model: null }
+  const run = threadRun(own, schedule)
+  return run === own ? null : run
+}
+
 function Field({
   label,
   htmlFor,
@@ -148,13 +182,16 @@ export function ScheduleDialog({
   /** A new schedule's time, e.g. from a slot clicked in the calendar. */
   cron?: string
 }) {
-  const { teammates, projects } = useDashboard()
+  const { teammates, projects, me } = useDashboard()
   const [projectId, setProjectId] = useState('none')
   const [teammateId, setTeammateId] = useState<string>()
   const [title, setTitle] = useState('')
   const [instructions, setInstructions] = useState('')
   const [when, setWhen] = useState<When>(fromCron('0 9 * * 1-5'))
   const [timezone, setTimezone] = useState('UTC')
+  const [run, setRun] = useState<string>(DEFAULT)
+  const [effort, setEffort] = useState<string>(DEFAULT)
+  const [quiet, setQuiet] = useState(false)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const zones = useMemo(() => Intl.supportedValuesOf('timeZone'), [])
@@ -167,10 +204,29 @@ export function ScheduleDialog({
     setWhen(fromCron(schedule?.cron ?? initialCron ?? '0 9 * * 1-5'))
     setTimezone(schedule?.timezone ?? localTimezone())
     setProjectId(schedule ? (schedule.projectId ?? 'none') : (initialProject ?? 'none'))
+    setRun(runKey(savedRun(schedule)))
+    setEffort(schedule?.effort ?? DEFAULT)
+    setQuiet(schedule?.quiet ?? false)
     setError(undefined)
   }, [open, schedule, initialProject, initialCron])
 
+  // As the dialog opened: only a change to them is sent.
+  const initialRun = runKey(savedRun(schedule))
+  const initialEffort = schedule?.effort ?? DEFAULT
   const teammate = teammateId ?? teammates[0]?.id
+  const chosen = teammates.find((t) => t.id === teammate)
+  const harnesses = threadHarnesses(me.features, chosen?.harness, runOfKey(run)?.harness)
+  // Each harness's models open to the person: under Pi, with pi_api_keys alone, only OpenRouter's
+  // and their endpoints' (pickableModels), as the other model pickers.
+  const endpoints = useEndpointModels()
+  // Ultra and Persistent only for a model that takes them. Picked on one, then another model
+  // chosen: Max, as its runs would run (modelEffort), shown and saved as such.
+  const runOn = runOfKey(run) ?? (chosen ? { harness: chosen.harness, model: chosen.model } : null)
+  const levels = runOn ? effortLevels(runOn.harness, runOn.model) : []
+  const offered = (id: string) =>
+    !['ultra', 'persistent'].includes(id) || levels.includes(id as Effort)
+  const effortNow = !runOn || offered(effort) ? effort : 'max'
+  const efforts = EFFORTS.filter((e) => offered(e.id) || (!runOn && e.id === effort))
   const reports = schedule?.parentSession
   const cron = toCron(when)
   const problem = cron ? cronProblem(cron, timezone) : 'Enter a cron expression'
@@ -188,6 +244,12 @@ export function ScheduleDialog({
         instructions,
         cron,
         timezone,
+        // Only what was changed here: a model or effort a teammate set meanwhile stays.
+        ...(run !== initialRun ? { run: runOfKey(run) } : {}),
+        ...(effortNow !== initialEffort
+          ? { effort: effortNow === DEFAULT ? null : (effortNow as Effort) }
+          : {}),
+        ...(quiet !== (schedule?.quiet ?? false) ? { quiet } : {}),
         // Reporting to a thread, it stays in that thread's project.
         ...(reports ? {} : { projectId: projectId === 'none' ? null : projectId }),
       }
@@ -266,6 +328,54 @@ export function ScheduleDialog({
                   />
                 </Field>
               )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Model" htmlFor="schedule-model">
+              <Select value={run} onValueChange={(v) => v && setRun(v)}>
+                <SelectTrigger id="schedule-model" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT}>
+                    Default
+                    {chosen && (
+                      <span className="text-xs text-muted-foreground">
+                        {teammateModelLabel(chosen)}
+                      </span>
+                    )}
+                  </SelectItem>
+                  {harnesses.map((harness) => (
+                    <SelectGroup key={harness}>
+                      <SelectSeparator />
+                      <SelectLabel className="flex items-center gap-2">
+                        <HarnessLogo harness={harness} className="size-3.5" />
+                        {harnessLabel(harness)}
+                      </SelectLabel>
+                      {pickableModels(harness, endpoints, me.features).map((m) => (
+                        <SelectItem key={m.id} value={runKey({ harness, model: m.id })}>
+                          {m.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Effort" htmlFor="schedule-effort">
+              <Select value={effortNow} onValueChange={(v) => v && setEffort(v)}>
+                <SelectTrigger id="schedule-effort" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT}>Default</SelectItem>
+                  {efforts.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>
+                      {e.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
           <Field
             label="Instructions"
             htmlFor="schedule-instructions"
@@ -374,6 +484,18 @@ export function ScheduleDialog({
               ))}
             </datalist>
           </Field>
+          {/* Reporting to a thread, its runs are out of the sidebar already, under that thread. */}
+          {!reports && (
+            <div className="flex flex-col gap-1">
+              <label className="flex items-center gap-2.5 text-sm">
+                <Switch checked={quiet} onCheckedChange={setQuiet} />
+                Silent
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Runs stay out of the sidebar and notifications unless they need you.
+              </p>
+            </div>
+          )}
 
           <div className="rounded-lg bg-secondary/60 px-3 py-2.5 text-sm" aria-live="polite">
             {problem ? (

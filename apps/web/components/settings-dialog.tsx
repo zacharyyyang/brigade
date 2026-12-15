@@ -5,10 +5,12 @@
 // the page as it was. On a phone it takes the whole screen, its sections in a row above.
 import {
   BookOpenText,
+  Brain,
   Building2,
   ChartColumn,
   CircleUserRound,
   CreditCard,
+  Globe,
   KeyRound,
   Monitor,
   Plug,
@@ -56,7 +58,9 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   billing: CreditCard,
   connections: Plug,
   skills: BookOpenText,
+  memory: Brain,
   vault: KeyRound,
+  browsers: Globe,
   security: ShieldCheck,
 }
 
@@ -73,7 +77,9 @@ const SECTIONS: Record<SettingsSection, ComponentType> = {
   billing: dynamic(() => import('@/components/settings/billing')),
   connections: dynamic(() => import('@/components/settings/connections')),
   skills: dynamic(() => import('@/components/settings/skills')),
+  memory: dynamic(() => import('@/components/settings/memory')),
   vault: dynamic(() => import('@/components/settings/vault')),
+  browsers: dynamic(() => import('@/components/settings/browsers')),
   security: dynamic(() => import('@/components/settings/security')),
 }
 

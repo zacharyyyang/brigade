@@ -70,6 +70,8 @@ import {
   type AgentEvent,
   type PreviewInfo,
   type PreviewMachineAccess,
+  type PreviewDevice,
+  type PreviewDeviceState,
   type PreviewMachineUp,
   type PreviewOperation,
   type PreviewRecipe,
@@ -78,6 +80,7 @@ import {
 import { CLOUD, HOME } from './config.js'
 import { harnessEnv } from './harness/env.js'
 import type { CheckResult } from './preview-check.js'
+import { openOnDevice, type PreviewDevices } from './preview-device.js'
 import { pauseFor, pauseMember, unpause, unpauseMember } from './containers.js'
 import {
   oomReason,
@@ -104,6 +107,8 @@ import {
 import {
   PORTS_PREFIX,
   PreviewProxy,
+  appAddress,
+  behind,
   type PreviewProxyOptions,
   type ProxyState,
 } from './preview-proxy.js'
@@ -205,6 +210,8 @@ const OUTPUT_POLL_MS = 250
 const OUTPUT_MAX = Number(process.env.BRIGADE_PREVIEW_OUTPUT_MAX) || 16 * 1024 ** 2
 /** A hand-over older than this is from another restart: what it names is not ours to take up. */
 const HANDED_FRESH_MS = 10 * 60_000
+/** How long start_preview waits for a mobile app to open on its device; a first build goes on after. */
+const DEVICE_WAIT_MS = Number(process.env.BRIGADE_PREVIEW_DEVICE_WAIT_MS) || 10 * 60_000
 /**
  * What runs the app on this computer, as the runner's user: it leads the app's process group, and
  * notes how the app ended ($0), since a runner after this one cannot wait for its end. With a
@@ -241,6 +248,13 @@ export type PreviewStart = {
   passed?: boolean
   /** Run in cwd when the thread goes quiet: frees what setup made outside the checkout. */
   archive?: string
+  /** A mobile app: opened on a simulator once it answers (preview-device.ts), when `devices`. */
+  device?: PreviewDevice
+  /**
+   * Whoever starts it has Device simulators (the devices feature): `device` opens on one. Not
+   * saved in its recipe: each start says it.
+   */
+  devices?: boolean
 }
 
 /**
@@ -302,6 +316,8 @@ export type PreviewResult = {
   variables?: string[]
   /** What the start changed, for the teammate: a port something else holds, and the one it got instead. */
   notes?: string[]
+  /** A mobile app's preview: where it stands on its device. */
+  device?: PreviewDeviceState
 }
 
 export type Seat = { sessionId: string; teammateId: string; workDir: string; runAs?: string }
@@ -482,15 +498,20 @@ type Preview = {
   remote?: Remote
   /** Taken up after an update: once its environment is made again (a wake waits for it). */
   ready?: Promise<void>
+  /** A mobile app opening on its device (preview-device.ts), the latest time it answered. */
+  deviceStep?: { abort: AbortController; done: Promise<PreviewDeviceState>; over: boolean }
 }
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r/g
 
-/** Whether something answers on a local port: the computer's, or a thread's own (its address). */
-function answers(port: number, host = '127.0.0.1', timeoutMs = 1000) {
+/**
+ * Whether something answers on a local port: the computer's loopback (127.0.0.1 or ::1, where
+ * a server listening on "localhost" may be), or a thread's own address.
+ */
+function answers(port: number, host?: string, timeoutMs = 1000) {
   return new Promise<boolean>((done) => {
-    const socket = createConnection({ host, port })
+    const socket = createConnection({ ...appAddress(host), port })
     const finish = (ok: boolean) => {
       socket.destroy()
       done(ok)
@@ -505,10 +526,16 @@ function answers(port: number, host = '127.0.0.1', timeoutMs = 1000) {
  * The status an app answers `/` with, or null when it does not answer HTTP in
  * time (a dev server still compiling, an app that is not HTTP).
  */
-function httpStatus(port: number, host = '127.0.0.1', timeoutMs = 10_000) {
+function httpStatus(port: number, host?: string, timeoutMs = 10_000) {
   return new Promise<number | null>((done) => {
     const request = http.get(
-      { host, port, path: '/', headers: { host: `localhost:${port}` }, timeout: timeoutMs },
+      {
+        ...appAddress(host),
+        port,
+        path: '/',
+        headers: { host: `localhost:${port}` },
+        timeout: timeoutMs,
+      },
       (response) => {
         response.resume()
         done(response.statusCode ?? null)
@@ -562,6 +589,11 @@ export class Previews {
        * previews always run on this computer (a member's own machine).
        */
       machines?: MachineOptions
+      /**
+       * Simulators on a member's own computer, where a mobile app's preview opens (its recipe's
+       * device): unset where none run (a cloud computer).
+       */
+      devices?: PreviewDevices
     },
   ) {
     this.timer = setInterval(() => this.expire(), 60_000)
@@ -592,6 +624,8 @@ export class Previews {
   }
 
   private lastStarts = new Map<string, LastStart>()
+  /** Each thread's latest mobile app step on its device (toDevice), until it is over. */
+  private deviceSteps = new Map<string, Promise<unknown>>()
   /** The runner is handing its previews over to the next one (handOver): nothing more starts or stops. */
   private handedOver = false
   /** Handed over by the runner before this one, until adopt() takes them up. */
@@ -657,10 +691,13 @@ export class Previews {
     })
   }
 
-  /** A seat's preview tools: its thread's preview, as its teammate. */
-  forSeat(seat: Seat): PreviewControl {
+  /**
+   * A seat's preview tools: its thread's preview, as its teammate. `devices`: its thread's
+   * starter has Device simulators, where a mobile app's preview opens.
+   */
+  forSeat(seat: Seat, options: { devices?: boolean } = {}): PreviewControl {
     return {
-      start: (input, signal) => this.start(seat, input, signal),
+      start: (input, signal) => this.start(seat, { ...input, devices: !!options.devices }, signal),
       check: (paths, signal) => this.check(seat, paths, signal),
       save: (reason, inRepository) => this.save(seat, reason, inRepository),
       saved: (repository) => this.saved(seat, repository),
@@ -839,6 +876,7 @@ export class Previews {
       ...(input.timeoutMs ? { timeoutSeconds: Math.round(input.timeoutMs / 1000) } : {}),
       ...(preview.checked ? { passed: true } : {}),
       ...(input.archive?.trim() ? { archive: input.archive } : {}),
+      ...(input.device ? { device: input.device } : {}),
     }
     const before = await this.recipe(seat, found.repository).catch(() => null)
     if ((inRepository ?? before?.inRepository) === false) recipe.inRepository = false
@@ -906,10 +944,18 @@ export class Previews {
   }
 
   /** Start the preview again, as it was started. */
-  async restart(sessionId: string) {
+  /**
+   * A person starts the thread's preview again. `devices`: they may drive the computer's
+   * simulators, where a mobile app opens; not carried over from whoever started it before.
+   */
+  async restart(sessionId: string, { devices = false }: { devices?: boolean } = {}) {
     const preview = this.previews.get(sessionId)
     if (!preview) throw new Error('This thread has no preview running')
-    await this.startInBackground(preview.seat, { ...preview.input, envFiles: preview.envFiles })
+    await this.startInBackground(preview.seat, {
+      ...preview.input,
+      envFiles: preview.envFiles,
+      devices,
+    })
   }
 
   /** Stop a thread's preview, reported as stopped or failed. Returns whether one was running. */
@@ -1306,6 +1352,10 @@ export class Previews {
       preview.run = run
       this.followLocal(preview, run)
     }
+    // A mobile app the runner before this one was still opening on its device: opened again.
+    const onDevice = preview.info.device?.status
+    if (preview.info.status === 'running' && (onDevice === 'opening' || onDevice === 'installing'))
+      this.toDevice(preview)
     if (preview.info.status === 'starting')
       void this.untilReady(preview, Math.max(60_000, waitFor(preview.input, !!preview.remote)))
         .then(() =>
@@ -1488,8 +1538,18 @@ export class Previews {
   private async start(seat: Seat, input: PreviewStart, signal?: AbortSignal) {
     const { preview, origins } = await this.begin(seat, input)
     await this.untilReady(preview, waitFor(preview.input, Boolean(preview.remote)), signal)
+    // A mobile app: waited for on its device too, a while (a first build goes on after).
+    const step = preview.deviceStep
+    if (step && preview.info.status === 'running') {
+      const interrupted = new Promise<void>((done) => {
+        if (signal?.aborted) return done()
+        signal?.addEventListener('abort', () => done(), { once: true })
+      })
+      await within(Promise.race([step.done, interrupted]), DEVICE_WAIT_MS)
+    }
 
     const result: PreviewResult = { status: preview.info.status, origins }
+    if (preview.info.device) result.device = preview.info.device
     const open = preview.info.status === 'running' ? await this.openUrl(preview) : undefined
     if (open) result.open = open
     if (preview.info.reason) result.reason = preview.info.reason
@@ -1509,6 +1569,7 @@ export class Previews {
     sessionId: string,
     teammateIds: string[],
     repository?: string,
+    { devices = false }: { devices?: boolean } = {},
   ): Promise<PreviewStartOutcome> {
     if (this.previews.has(sessionId)) return { outcome: 'running' }
     const wanted = repository?.toLowerCase()
@@ -1521,7 +1582,7 @@ export class Previews {
     const last = this.lastStarts.get(sessionId)
     if (last && (!wanted || last.repository === wanted)) {
       if (last.input.credentials?.length) return needsTeammate(last.repository ?? '')
-      await this.startInBackground(last.seat, last.input)
+      await this.startInBackground(last.seat, { ...last.input, devices })
       return { outcome: 'started' }
     }
 
@@ -1535,7 +1596,10 @@ export class Previews {
         if (error) console.warn(`${checkout.repository} in ${seat.workDir}: ${error}`)
         if (!recipe) continue
         if (recipe.credentials.length) return needsTeammate(checkout.repository)
-        await this.startInBackground(seat, fromRecipe(recipe, checkout.name, checkout.repository))
+        await this.startInBackground(seat, {
+          ...fromRecipe(recipe, checkout.name, checkout.repository),
+          devices,
+        })
         return { outcome: 'started' }
       }
     }
@@ -1618,6 +1682,8 @@ export class Previews {
     // are the machine's, which nothing here holds, and the proxy reaches them forwarded here.
     const remote = await this.machineFor(seat, input, dir, net, notes)
     const host = remote ? '127.0.0.1' : net?.address
+    const noDevice = this.noDevice(seat, input, !!remote)
+    if (noDevice) notes.push(noDevice)
     // Taken (another thread's preview of the same app): a command reading $PORT gets a free one.
     if (!remote && PORT_VARIABLE.test(command) && (await answers(input.port, host))) {
       const held = await this.heldBy(input.port, seat, net)
@@ -1726,6 +1792,10 @@ export class Previews {
         ...(commit ? { commit } : {}),
         startedAt: new Date().toISOString(),
         ...(remote ? { machine: remote.link.size } : {}),
+        // A mobile app: on its device once it answers.
+        ...(input.device && !noDevice
+          ? { device: { platform: input.device.platform, status: 'waiting' as const } }
+          : {}),
       },
       seat,
       input,
@@ -1759,6 +1829,64 @@ export class Previews {
     this.report(preview)
     this.launch(preview, true)
     return { preview, origins }
+  }
+
+  /** Why a mobile app's preview is not opened on a device; undefined when it is, or is no mobile app. */
+  private noDevice(seat: Seat, input: PreviewStart, remote: boolean) {
+    if (!input.device) return undefined
+    if (CLOUD || remote || seat.runAs || !this.options.devices)
+      return "Simulators run on a member's own computer: the app is not opened on a device here."
+    if (!input.devices)
+      return 'Device simulators are off for whoever started it (the devices feature): the app is not opened on a device.'
+    return undefined
+  }
+
+  /**
+   * The app answers: a mobile app opens on its device (again, after a restart, which points it
+   * at the server once more). One at a time: an app that starts again meanwhile does not start
+   * another, and a preview that takes the place of one waits for its step to be over (stopped
+   * with it) before its own acts on the device.
+   */
+  private toDevice(preview: Preview) {
+    const { devices } = this.options
+    const { device } = preview.input
+    if (!devices || !device || !preview.info.device) return
+    if (preview.deviceStep && !preview.deviceStep.over) return
+    const { sessionId, teammateId } = preview.seat
+    const before = this.deviceSteps.get(sessionId)
+    const abort = new AbortController()
+    const step: NonNullable<Preview['deviceStep']> = {
+      abort,
+      over: false,
+      done: (before ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() =>
+          openOnDevice({
+            devices,
+            device,
+            sessionId,
+            teammateId,
+            port: preview.info.port,
+            ports: preview.info.ports,
+            dir: preview.dir,
+            env: preview.env ?? process.env,
+            envFiles: preview.envFiles,
+            signal: abort.signal,
+            log: (line) => this.append(preview, `${line}\n`),
+            state: (state) => {
+              if (this.previews.get(sessionId) !== preview) return
+              preview.info = { ...preview.info, device: state }
+              this.report(preview)
+            },
+          }),
+        )
+        .finally(() => {
+          step.over = true
+          if (this.deviceSteps.get(sessionId) === step.done) this.deviceSteps.delete(sessionId)
+        }),
+    }
+    preview.deviceStep = step
+    this.deviceSteps.set(sessionId, step.done)
   }
 
   /** What a preview's proxy does, for the preview `current()` gives once there is one. */
@@ -2492,6 +2620,7 @@ export class Previews {
         const { reason: _reason, step: _step, ...info } = preview.info
         preview.info = { ...info, status: 'running' }
         this.report(preview)
+        this.toDevice(preview)
         return
       }
       if (signal?.aborted) {
@@ -2788,8 +2917,9 @@ export class Previews {
   private ended(preview: Preview, status: 'failed' | 'stopped', reason: string) {
     this.previews.delete(preview.seat.sessionId)
     preview.proxy.close()
-    // A check it was in the middle of says nothing now.
-    const { step: _step, check, ...info } = preview.info
+    preview.deviceStep?.abort.abort()
+    // A check it was in the middle of says nothing now, nor where its app stood on a device.
+    const { step: _step, check, device: _device, ...info } = preview.info
     preview.info = {
       ...info,
       ...(check?.status === 'checking' ? {} : check ? { check } : {}),
@@ -2851,14 +2981,6 @@ export class Previews {
 }
 
 const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`
-
-/** A proxy behind the address people open: cookies for the dashboard's frame over HTTPS, and its host. */
-function behind(options: PreviewProxyOptions, origin: string) {
-  // In the dashboard's frame (another site), only these cookies are kept; they need HTTPS.
-  options.crossSiteCookies = origin.startsWith('https:')
-  // Behind the preview gateway, the app is asked for the gateway's host, not the provider's.
-  if (options.crossSiteCookies) options.publicHost = new URL(origin).host
-}
 
 /**
  * The app's environment: this computer's for the teammate, its addresses, its settings and
@@ -3213,6 +3335,7 @@ function fromRecipe(recipe: PreviewRecipe, checkout: string, repository: string)
     repository,
     ...(recipe.passed ? { passed: true } : {}),
     ...(recipe.archive?.trim() ? { archive: recipe.archive } : {}),
+    ...(recipe.device ? { device: recipe.device } : {}),
   }
 }
 

@@ -39,8 +39,8 @@ export type SignupSource = {
    */
   adClick?: AdClick
   /**
-   * Taken from the site's download button rather than the sign-up itself: a guest of
-   * Brigade.app whose address downloaded it from the site in the days before
+   * Taken from the site's download button rather than the sign-up itself: a sign-up with no
+   * source of its own (Brigade.app's) whose address downloaded the app from the site in the days before
    * (src/download-source.ts). A guess, since one address can be several people.
    */
   fromDownload?: true

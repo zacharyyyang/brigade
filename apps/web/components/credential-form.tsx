@@ -90,6 +90,9 @@ export function CredentialForm({
     grants: credential && 'grants' in credential ? credential.grants : [],
   }
   const [access, setAccess] = useState<AccessValue>(initialAccess)
+  // Its more values (a second key, a fixed header): those it has, else those the teammate asked
+  // for. A website login has none: it is typed into a browser, never written to an env file.
+  const fields = kind === 'website' ? [] : (credential?.details.fields ?? draft?.fields ?? [])
 
   async function save(event: FormEvent<HTMLFormElement>) {
     // Not a form action: React would clear what was typed when saving fails.
@@ -111,10 +114,25 @@ export function CredentialForm({
           }
         : {}),
       ...(text('notes') ? { notes: text('notes') } : {}),
+      ...(fields.length ? { fields } : {}),
     }
     // Not trimmed: a secret is kept exactly as typed.
     const value = String(form.get('secret') ?? '')
-    const secret = value ? { secret: { [SECRET_FIELD[kind]]: value } } : {}
+    const more = Object.fromEntries(
+      fields.flatMap((f) => {
+        const v = String(form.get(`field-${f.name}`) ?? '')
+        return v ? [[f.name, v]] : []
+      }),
+    )
+    const secret =
+      value || Object.keys(more).length
+        ? {
+            secret: {
+              ...(value ? { [SECRET_FIELD[kind]]: value } : {}),
+              ...(Object.keys(more).length ? { fields: more } : {}),
+            },
+          }
+        : {}
     try {
       const saved = credential
         ? await api<Credential>(`/credentials/${credential.id}`, {
@@ -254,12 +272,26 @@ export function CredentialForm({
           defaultValue: d.username,
           autoComplete: 'off',
         })}
-      {field('secret', SECRET_LABEL[kind], {
+      {field('secret', (!credential && draft?.secretLabel) || SECRET_LABEL[kind], {
         type: 'password',
         autoComplete: 'new-password',
         required: !credential,
         placeholder: credential ? 'Leave empty to keep the saved one' : '',
       })}
+      {!credential && draft?.secretHint && (
+        <p className="-mt-2 text-sm text-muted-foreground">{draft.secretHint}</p>
+      )}
+      {fields.map((f) => (
+        <div key={f.name} className="flex flex-col gap-2">
+          {field(`field-${f.name}`, f.label, {
+            type: 'password',
+            autoComplete: 'new-password',
+            required: !credential,
+            placeholder: credential ? 'Leave empty to keep the saved one' : '',
+          })}
+          {f.hint && <p className="text-sm text-muted-foreground">{f.hint}</p>}
+        </div>
+      ))}
       {/* A new one saved from a thread stays short; notes can be added on the Secrets page. */}
       {(credential || !inline) && (
         <div className="flex flex-col gap-2">

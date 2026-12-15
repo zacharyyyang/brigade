@@ -15,7 +15,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "clean": "rm -rf dist .turbo",
-    "boat": "tsx scripts/boat.ts"
+    "boat": "tsx scripts/boat.ts",
+    "windows": "tsx scripts/windows.ts"
   },
   "dependencies": {
     "@boatdev/sdk": "1.10.0",

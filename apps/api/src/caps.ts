@@ -52,16 +52,6 @@ export async function workingSeconds(
   return working(db, { teammates: { some: { teammateId } } }, () => [teammateId], since, now)
 }
 
-/** Seconds every teammate spent working in a project's threads since `since`. */
-export async function projectWorkingSeconds(
-  db: ScopedDb,
-  projectId: string,
-  since: Date,
-  now = new Date(),
-) {
-  return working(db, { projectId }, (teammateIds) => teammateIds, since, now)
-}
-
 async function working(
   db: ScopedDb,
   sessions: Prisma.SessionWhereInput,

@@ -8,10 +8,10 @@
 // and a proposed team: where onboarding ends (app/onboarding/page.tsx).
 import { ArrowUp, Plug, SlidersHorizontal } from 'lucide-react'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { openConnectApps } from '@/components/connect-apps'
 import { isAdmin, TeammateAvatar, useDashboard } from '@/components/dashboard'
-import type { Teammate } from '@/lib/api'
+import { api, type Teammate } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 /** Jobs to start with, by what the teammate's role says it does; the first match wins. */
@@ -105,6 +105,9 @@ function Letter({ children }: { children: string }) {
   )
 }
 
+/** First meetings already counted in this window: one view each, however often it shows. */
+const viewed = new Set<string>()
+
 export function FirstMeeting({
   teammate,
   onSend,
@@ -121,6 +124,14 @@ export function FirstMeeting({
   const { greeting, jobs } = firstWords(teammate)
   const [problem, setProblem] = useState<string>()
   const send = (text: string) => setProblem(onSend(text))
+
+  // Seen (analytics: first_meeting_viewed), to tell who never got here from who wrote nothing.
+  const kind = setup ? 'setup' : teammate.kind === 'chief' ? 'chief' : 'teammate'
+  useEffect(() => {
+    if (viewed.has(teammate.id)) return
+    viewed.add(teammate.id)
+    void api('/me/first-meeting', { body: { kind } }).catch(() => undefined)
+  }, [teammate.id, kind])
 
   return (
     // Two bubbles in a row from the teammate read as one group, as Midnight draws them: round

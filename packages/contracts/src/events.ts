@@ -3,7 +3,9 @@
 import { z } from 'zod'
 import { MessageAttachment } from './attachments.js'
 import { PROPOSE_TEAM_TOOL } from './chief.js'
-import { CredentialKind } from './credentials.js'
+import { CredentialFields, CredentialKind } from './credentials.js'
+import { DeviceInfo } from './devices.js'
+import { LibraryAccess, LibraryPath } from './library.js'
 import { EnvName, PreviewInfo } from './previews.js'
 import { RepositoryName } from './repositories.js'
 
@@ -97,7 +99,7 @@ export const pickedChoice = <O extends { label: string }>(options: O[], message:
 export const SUGGEST_REPLIES_TOOL = 'suggest_replies'
 /** Text a person can see: not only spaces or zero-width characters. */
 export const hasVisibleText = (text: string) => /[^\s\u200b-\u200d\u2060\ufeff]/.test(text)
-export const SUGGESTED_REPLY_MAX = 120
+export const SUGGESTED_REPLY_MAX = 160
 /**
  * What a button may do instead of sending its text: Brigade's own action, shown
  * only while it can be done. merge: the pull request opened last in the thread.
@@ -293,11 +295,11 @@ export const Ask = z.discriminatedUnion('type', [
       .max(10)
       .optional(),
   }),
-  /** A connection or a credential the teammate lacks. */
+  /** A connection, credential, or document library access the teammate lacks. */
   z.object({
     id: z.string(),
     type: z.literal('access'),
-    kind: z.enum(['connection', 'credential']),
+    kind: z.enum(['connection', 'credential', 'library']),
     what: z.string(),
     reason: z.string().optional(),
     /**
@@ -353,6 +355,43 @@ export const Ask = z.discriminatedUnion('type', [
         name: z.string().max(80).optional(),
         url: z.string().max(2000).optional(),
         username: z.string().max(500).optional(),
+        /**
+         * What the main secret field is called, and where to find it, when its kind's own label
+         * ("API key") would leave a person unsure which value goes there.
+         */
+        secretLabel: z.string().max(80).optional(),
+        secretHint: z.string().max(300).optional(),
+        /** More values the service needs besides the main one: each a labelled field of its own. */
+        fields: CredentialFields.optional(),
+        /**
+         * The other teammates that use it too, by id or name (Brigade puts their ids here when the
+         * ticket is stored). Given the credential, each may use it, as the one asking does, in any
+         * thread without asking again.
+         */
+        teammates: z.array(z.string().max(100)).max(10).optional(),
+      })
+      .optional(),
+    /**
+     * Document library access (kind library): whole library or a folder, and the access needed.
+     * Granting gives the teammate that access from the ticket.
+     */
+    library: z
+      .object({
+        /** Folder path such as "Projects/Website"; omit for the whole library. */
+        path: z.preprocess((v) => {
+          if (typeof v !== 'string') return v
+          const cleaned = v
+            .trim()
+            .replace(/\\/g, '/')
+            .replace(/^\/+|\/+$/g, '')
+          return cleaned === '' ? undefined : cleaned
+        }, LibraryPath.optional()),
+        scope: LibraryAccess.default('read_write'),
+        /**
+         * The teammate the access is for, by id or name, when not the one asking.
+         * Unset: the one asking.
+         */
+        teammate: z.string().max(100).optional(),
       })
       .optional(),
   }),
@@ -418,6 +457,14 @@ export const AskReply = z.discriminatedUnion('type', [
     connectionId: z.string().max(100).optional(),
     /** A credential granted from the vault, as its mention: the teammate may use it in this thread. */
     credential: z.string().max(1000).optional(),
+    /**
+     * With a credential: the person chose to let the teammate that asked, and those the ask names,
+     * use it from then on in any thread without asking (a card that says so sends it). Unsent, as
+     * from a card before it: this thread only.
+     */
+    lasting: z.boolean().optional(),
+    /** For kind library: whether access was granted on the asked folder or the whole library. */
+    libraryScope: z.enum(['folder', 'library']).optional(),
   }),
   z.object({
     type: z.literal('action'),
@@ -691,6 +738,13 @@ export const AgentEvent = z.discriminatedUnion('type', [
      */
     harness: z.string().optional(),
     model: z.string().nullish(),
+    /**
+     * The effort it runs at (modelEffort: the thread's, or the nearest its model takes), null for the
+     * model's own where that is not known; unset from older runners. The thread marks a change of
+     * model or effort between turns (thread-view.tsx). Runner's Effort, not imported: runner.ts
+     * imports this file.
+     */
+    effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']).nullish(),
   }),
   z.object({
     ...base,
@@ -729,9 +783,13 @@ export const AgentEvent = z.discriminatedUnion('type', [
     toAccountId: z.string().nullable(),
     reason: z.enum(['usage_limit', 'unavailable']),
     resetsAt: z.iso.datetime().nullable(),
+    /** What the provider said when it refused the turn, when it said something. */
+    message: z.string().optional(),
   }),
   /** A thread's live preview started, answers, failed or stopped. The latest one is its state. */
   z.object({ ...base, type: z.literal('preview.changed'), ...PreviewInfo.shape }),
+  /** A thread's live device simulator started, answers, failed or stopped. The latest one is its state. */
+  z.object({ ...base, type: z.literal('device.changed'), ...DeviceInfo.shape }),
   /**
    * The repositories checked out in a teammate's folder of the thread ("owner/name"),
    * after a turn that changed them. The latest one per teammate is what the thread

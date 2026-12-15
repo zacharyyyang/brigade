@@ -30,8 +30,16 @@ import {
 import { Plugin, PluginKey, Selection, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Suggestion, type SuggestionProps } from '@tiptap/suggestion'
-import { BookOpenText, GraduationCap, ImageIcon, Palette, Shapes, Target } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, type ComponentType } from 'react'
+import {
+  AppWindow,
+  BookOpenText,
+  GraduationCap,
+  ImageIcon,
+  Palette,
+  Shapes,
+  Target,
+} from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { useDashboard } from '@/components/dashboard'
 import { libraryDocument, useOptionalDocumentPanel } from '@/components/document-panel'
 import {
@@ -381,13 +389,15 @@ function renderMenu<T, P extends object>(
   }
 }
 
-// -- Commands: `/design`, `/visual`, or a skill, at the start of a message ----
+// -- Commands: `/design`, `/sketch`, `/ui`, or a skill, at the start of a message ----
 
 const COMMAND_ICON: Record<MessageCommand, ComponentType<{ className?: string }>> = {
-  visual: Shapes,
+  sketch: Shapes,
+  ui: AppWindow,
   design: Palette,
   image: ImageIcon,
   goal: Target,
+  visual: Shapes,
   teach: GraduationCap,
 }
 /** A command to pick: what to make, or a workspace skill to follow. */
@@ -399,7 +409,8 @@ type CommandOption = {
   skill?: boolean
 }
 const COMMAND_OPTIONS: CommandOption[] = Object.entries(MESSAGE_COMMANDS)
-  // `/teach` comes with a recording, from Teach a task: not a command to type.
+  // `/teach` comes with a recording, from Teach a task: not a command to type; `/visual` is
+  // `/sketch`'s old name.
   .filter(([, c]) => !('hidden' in c))
   .map(([name, c]) => ({
     name,
@@ -737,120 +748,123 @@ export function Composer({
     return true
   }
 
-  const editor = useEditor({
-    immediatelyRender: false,
-    // The editor is built after mount, so a focus from outside can miss it; it focuses itself.
-    autofocus: autoFocus || (typeToFocus && !touchScreen()) ? 'end' : false,
-    extensions: [
-      Document,
-      Paragraph,
-      Text,
-      HardBreak,
-      UndoRedo,
-      // A suggestion takes the placeholder's place.
-      Placeholder.configure({
-        placeholder: () => (latest.current.suggestion ? '' : (latest.current.placeholder ?? '')),
-      }),
-      Extension.create({
-        name: 'suggestion',
-        addKeyboardShortcuts() {
-          const take = () => takeSuggestion(this.editor)
-          return { Tab: take, ArrowRight: take }
-        },
-        addProseMirrorPlugins() {
-          const editor = this.editor
-          return [
-            new Plugin({
-              key: new PluginKey('suggestion'),
-              props: {
-                // A click on the grey words would put the caret in them, where nothing can be
-                // written; it goes before them, so typing writes over the suggestion.
-                handleDOMEvents: {
-                  mousedown: (view, event) => {
-                    if (!latest.current.suggestion || !editor.isEditable) return false
-                    if (!blank(view.state) || event.button !== 0) return false
-                    if ((event.target as Element | null)?.closest('button')) return false
-                    event.preventDefault()
-                    editor.commands.focus('start')
-                    return true
-                  },
-                },
-                decorations: (state) => {
-                  const suggested = latest.current.suggestion
-                  if (!suggested || !editor.isEditable || !blank(state)) return null
-                  const take = touchScreen() ? undefined : () => takeSuggestion(editor)
-                  const view = () => suggestionView(suggested, take)
-                  return DecorationSet.create(state.doc, [
-                    Decoration.widget(1, view, {
-                      side: 1,
-                      ignoreSelection: true,
-                      stopEvent: () => true,
-                      key: `suggestion:${suggested}`,
-                    }),
-                  ])
+  // The editor's options are made once (their callbacks read `latest`), its look again only when
+  // what it shows changes. useEditor puts options that differ into the editor after each render,
+  // through a view update: options made afresh on each render would update the editor each time
+  // the page renders, which is each time the box reports a change (onChange sets the page's
+  // state), so an editor update would always come back into the editor.
+  const [extensions] = useState(() => [
+    Document,
+    Paragraph,
+    Text,
+    HardBreak,
+    UndoRedo,
+    // A suggestion takes the placeholder's place.
+    Placeholder.configure({
+      placeholder: () => (latest.current.suggestion ? '' : (latest.current.placeholder ?? '')),
+    }),
+    Extension.create({
+      name: 'suggestion',
+      addKeyboardShortcuts() {
+        const take = () => takeSuggestion(this.editor)
+        return { Tab: take, ArrowRight: take }
+      },
+      addProseMirrorPlugins() {
+        const editor = this.editor
+        return [
+          new Plugin({
+            key: new PluginKey('suggestion'),
+            props: {
+              // A click on the grey words would put the caret in them, where nothing can be
+              // written; it goes before them, so typing writes over the suggestion.
+              handleDOMEvents: {
+                mousedown: (view, event) => {
+                  if (!latest.current.suggestion || !editor.isEditable) return false
+                  if (!blank(view.state) || event.button !== 0) return false
+                  if ((event.target as Element | null)?.closest('button')) return false
+                  event.preventDefault()
+                  editor.commands.focus('start')
+                  return true
                 },
               },
-            }),
-          ]
-        },
-      }),
-      MentionNode.extend({
-        addAttributes() {
-          return {
-            ...this.parent?.(),
-            kind: {
-              default: 'teammate',
-              parseHTML: (el) => el.getAttribute('data-kind'),
-              renderHTML: (attrs) => ({ 'data-kind': attrs.kind }),
+              decorations: (state) => {
+                const suggested = latest.current.suggestion
+                if (!suggested || !editor.isEditable || !blank(state)) return null
+                const take = touchScreen() ? undefined : () => takeSuggestion(editor)
+                const view = () => suggestionView(suggested, take)
+                return DecorationSet.create(state.doc, [
+                  Decoration.widget(1, view, {
+                    side: 1,
+                    ignoreSelection: true,
+                    stopEvent: () => true,
+                    key: `suggestion:${suggested}`,
+                  }),
+                ])
+              },
             },
-          }
-        },
-        addNodeView() {
-          return ReactNodeViewRenderer(MentionView, { as: 'span' })
-        },
-      }).configure({
-        renderText: ({ node }) => formatMention(node.attrs as Mention),
-        suggestion: {
-          char: '@',
-          items: ({ query }) => searchMentions(latest.current.options, query),
-          render: () =>
-            renderMenu<Option, Mention>(
-              MentionMenu,
-              (p, { kind, id, label }) => p.command({ kind, id, label }),
-              // The menu's own threads are the latest only: the search finds the others.
-              {
-                wants: searchesThreads,
-                find: async (query) => {
-                  const { threads } = await findThreads(query, latest.current.threadId)
-                  return (shown) => withFoundThreads(shown, threads, query)
-                },
+          }),
+        ]
+      },
+    }),
+    MentionNode.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          kind: {
+            default: 'teammate',
+            parseHTML: (el) => el.getAttribute('data-kind'),
+            renderHTML: (attrs) => ({ 'data-kind': attrs.kind }),
+          },
+        }
+      },
+      addNodeView() {
+        return ReactNodeViewRenderer(MentionView, { as: 'span' })
+      },
+    }).configure({
+      renderText: ({ node }) => formatMention(node.attrs as Mention),
+      suggestion: {
+        char: '@',
+        items: ({ query }) => searchMentions(latest.current.options, query),
+        render: () =>
+          renderMenu<Option, Mention>(
+            MentionMenu,
+            (p, { kind, id, label }) => p.command({ kind, id, label }),
+            // The menu's own threads are the latest only: the search finds the others.
+            {
+              wants: searchesThreads,
+              find: async (query) => {
+                const { threads } = await findThreads(query, latest.current.threadId)
+                return (shown) => withFoundThreads(shown, threads, query)
               },
-            ),
-        },
-      }),
-      CommandNode,
-      Commands.configure({ options: () => [...latest.current.commands, ...latest.current.skills] }),
-      Extension.create({
-        name: 'submit',
-        // Like Claude: Enter sends, Shift+Enter adds a line. Runs before HardBreak's own keys.
-        priority: 1000,
-        addKeyboardShortcuts() {
-          const submit = () => {
-            // An open `@` or `/` menu takes Enter to pick; an IME takes it to compose.
-            if (picking.has(this.editor) || this.editor.view.composing) return false
-            latest.current.onSubmit?.()
-            return true
-          }
-          return {
-            Enter: () => (touchScreen() ? false : submit()),
-            'Mod-Enter': submit,
-            'Shift-Enter': () => this.editor.commands.setHardBreak(),
-          }
-        },
-      }),
-    ],
-    content: toDoc(value, skillNames()),
-    editorProps: {
+            },
+          ),
+      },
+    }),
+    CommandNode,
+    Commands.configure({ options: () => [...latest.current.commands, ...latest.current.skills] }),
+    Extension.create({
+      name: 'submit',
+      // Like Claude: Enter sends, Shift+Enter adds a line. Runs before HardBreak's own keys.
+      priority: 1000,
+      addKeyboardShortcuts() {
+        const submit = () => {
+          // An open `@` or `/` menu takes Enter to pick; an IME takes it to compose.
+          if (picking.has(this.editor) || this.editor.view.composing) return false
+          latest.current.onSubmit?.()
+          return true
+        }
+        return {
+          Enter: () => (touchScreen() ? false : submit()),
+          'Mod-Enter': submit,
+          'Shift-Enter': () => this.editor.commands.setHardBreak(),
+        }
+      },
+    }),
+  ])
+  // Only for the editor as it is built: later values go in by the effect below.
+  const [content] = useState(() => toDoc(value, skillNames()))
+  const editorProps = useMemo(
+    () => ({
       attributes: {
         // `composer-input` hooks the placeholder rule in globals.css (ProseMirror markup).
         class: cn(
@@ -866,10 +880,23 @@ export function Composer({
         ...(placeholder ? { 'aria-label': placeholder } : {}),
         style: `min-height: ${rows * 1.5 + 1.25}em`,
       },
-    },
+    }),
+    [fill, bare, id, placeholder, rows],
+  )
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    // The editor is built after mount, so a focus from outside can miss it; it focuses itself.
+    autofocus: autoFocus || (typeToFocus && !touchScreen()) ? 'end' : false,
+    extensions,
+    content,
+    editorProps,
     onUpdate: ({ editor }) => {
-      text.current = editor.getText({ blockSeparator: '\n' })
-      latest.current.onChange(text.current)
+      const next = editor.getText({ blockSeparator: '\n' })
+      // A change of the text only: the page already has this one.
+      if (next === text.current) return
+      text.current = next
+      latest.current.onChange(next)
     },
   })
 
@@ -881,7 +908,8 @@ export function Composer({
   }, [editor, value])
 
   useEffect(() => {
-    editor?.setEditable(!disabled)
+    // Not an update of the text: nothing to report.
+    editor?.setEditable(!disabled, false)
   }, [editor, disabled])
 
   useEffect(() => {

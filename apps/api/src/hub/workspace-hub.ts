@@ -8,14 +8,23 @@ import {
   HEARTBEAT_PROTOCOL,
   OUTBOX_PROTOCOL,
   SETTLE_PROTOCOL,
+  SIDE_CHAT_PROTOCOL,
   type ApiToBrowser,
   type ApiToRunner,
   type RunnerToApi,
+  THREAD_RUN_PROTOCOL,
+  OPENROUTER_PROTOCOL,
+  INCLUDED_AI_PROTOCOL,
+  ENDPOINT_CLOUD_PROTOCOL,
+  ENDPOINT_PROTOCOL,
 } from '@brigade/contracts'
+import { trackSignInFailed, trackSignInStarted } from '../analytics.js'
 import { inlineCatalogs, takesCatalogs } from '../catalogs.js'
 import { wake } from '../cloud.js'
 import { prisma } from '../db.js'
+import { forRunnerProtocol } from '../runner-effort.js'
 import { beingDeleted } from '../deletion-fence.js'
+import { endLogin, LOGIN_AWAY_MS, loginById, loginsOnComputer } from '../logins.js'
 import { lapsedMembers } from '../member-fence.js'
 import { movesOn } from '../move.js'
 import { noteFailure } from '../ops/failures.js'
@@ -34,6 +43,7 @@ import {
 } from '../runner-commands.js'
 import { runnerBundle } from '../routes/runner-install.js'
 import { packCommand, takesParts, unpackCommand } from '../spec-parts.js'
+import { inHub } from './context.js'
 import type { BrowserConn, HubHost, RunnerConn } from './host.js'
 import type { RunnerAway } from '../runner-away.js'
 
@@ -74,6 +84,11 @@ const ANSWERS = new Set<RunnerToApi['type']>([
   'preview.start.result',
   'project.describe.result',
   'computer.backup.result',
+  'device.list.result',
+  'device.open.result',
+  'device.close.result',
+  'device.screenshot.result',
+  'device.webrtc.answer',
 ])
 
 export type RunnerAnswer = Extract<RunnerToApi, { requestId: string }>
@@ -300,18 +315,33 @@ export class WorkspaceHub {
     return this.runners.get(computerId)?.id === connectionId && !this.isRestarting(computerId)
   }
 
-  send(conn: { socket: { send(text: string): void } }, message: ApiToRunner | ApiToBrowser) {
-    conn.socket.send(JSON.stringify(message))
+  send(
+    conn: { socket: { send(text: string): void }; protocolVersion?: number },
+    message: ApiToRunner | ApiToBrowser,
+  ) {
+    // To a runner: its specs at an effort it knows, however long ago they were built.
+    const out =
+      'protocolVersion' in conn
+        ? forRunnerProtocol(message as ApiToRunner, conn.protocolVersion)
+        : message
+    conn.socket.send(JSON.stringify(out))
   }
 
   /**
-   * Send a command to a computer's runner. False when it is offline. Background work (touch:
-   * false) does not keep a cloud computer from its idle stop.
+   * Send a command to a computer's runner. False when it is offline, or older than `minProtocol`
+   * (checked on the very connection it would go to). Background work (touch: false) does not keep
+   * a cloud computer from its idle stop.
    */
-  sendToRunner(computerId: string, message: ApiToRunner, options: { touch?: boolean } = {}) {
+  sendToRunner(
+    computerId: string,
+    message: ApiToRunner,
+    options: { touch?: boolean; minProtocol?: number } = {},
+  ) {
     const conn = this.runners.get(computerId)
     // A runner restarting into an update takes nothing more: the next one gets it (dispatch).
     if (!conn || this.isRestarting(computerId)) return false
+    if (options.minProtocol !== undefined && (conn.protocolVersion ?? 0) < options.minProtocol)
+      return false
     if (options.touch !== false) this.touch(computerId)
     this.send(conn, message)
     return true
@@ -352,16 +382,44 @@ export class WorkspaceHub {
     for (const [computerId, conn] of this.runners) if (conn.heldBack) this.dropRunner(computerId)
   }
 
+  /**
+   * A runner's connection made again from its socket after the hub hibernated (hub-object.ts):
+   * the computer's again, unless a newer one is, or the hub had forgotten it. That one's socket
+   * is closing: its messages are turned away (onRunnerMessage), and it connects anew.
+   */
+  adoptRunner(conn: RunnerConn) {
+    if (conn.forgotten) return
+    if (conn.protocolVersion === undefined) {
+      this.arriving.add(conn)
+      return
+    }
+    const other = this.runners.get(conn.computerId)
+    if (!other || other.connectedAt < conn.connectedAt) this.runners.set(conn.computerId, conn)
+  }
+
   dropRunner(computerId: string) {
     const conn = this.runners.get(computerId)
     if (!conn) return
     this.runners.delete(computerId)
+    // Kept with its socket: a hub that hibernates and wakes does not take it back.
+    conn.forgotten = true
+    this.host.persist(conn)
     conn.socket.close(1001, 'computer stopped')
     // Its close comes after it is forgotten, so onRunnerClose does not do this: kept, its
     // threads would alert as waiting for as long as the computer stays off.
     const waited = this.forgetEventsWaiting(computerId)
     if (waited.length) void this.broadcastEventsWaiting(waited).catch(console.error)
     this.broadcastComputer(computerId)
+    this.watchLoginsAway(computerId)
+  }
+
+  /**
+   * The computer's runner went away: its sign-ins under way, if any, are given up unless it comes
+   * back within LOGIN_AWAY_MS (giveUpLoginsAway; its hello cancels this).
+   */
+  watchLoginsAway(computerId: string) {
+    if (!loginsOnComputer(computerId).some(() => true)) return
+    this.host.schedule(`logins:${computerId}`, LOGIN_AWAY_MS)
   }
 
   /** A runner restarts into an update: until the next connects, it stays online and its commands wait. */
@@ -397,6 +455,7 @@ export class WorkspaceHub {
         workspaceId: this.workspaceId,
       })
     this.broadcastComputer(computerId)
+    this.watchLoginsAway(computerId)
     // A thread waiting to leave it leaves without its folders.
     await movesOn(computerId).catch(console.error)
   }
@@ -469,11 +528,14 @@ export class WorkspaceHub {
    * runner connects; the same, without starting it, while its runner restarts into an update. A
    * member's machine that is offline returns 'offline'. A command with a commandId is kept until
    * its runner acknowledges it, and sent again when it reconnects (src/runner-commands.ts):
-   * queued, it survives a restart of the API or of this hub.
+   * queued, it survives a restart of the API or of this hub. One that is not kept goes only while
+   * `wanted` still holds once it is packed (a terminal whose dashboard left meanwhile): otherwise
+   * it is neither sent nor queued, and 'queued' is returned.
    */
   async dispatch(
     computer: { id: string; kind: string; organizationId?: string; workspaceId?: string },
     message: ApiToRunner,
+    wanted?: () => boolean,
   ): Promise<'sent' | 'queued' | 'offline'> {
     const updating = this.isRestarting(computer.id)
     const conn = this.runners.get(computer.id)
@@ -501,6 +563,8 @@ export class WorkspaceHub {
       }
       const done = thread ? await this.inThreadOrder(thread, go) : await go()
       if (done) return done
+    } else if (wanted && !wanted()) {
+      return 'queued'
     } else if (
       this.sendToRunner(computer.id, this.runners.get(computer.id) === conn ? message : whole)
     ) {
@@ -587,6 +651,10 @@ export class WorkspaceHub {
     if (kept.type === 'thread.prompt' && (await beingDeleted(this.workspaceId))) return
     // A runner too old to take it: it stays pending for one that is updated (MOOT_AFTER_MS).
     if (kept.type === 'thread.settle' && protocol < SETTLE_PROTOCOL) return
+    // A side chat's (ThreadSpec.side), queued while its computer was away, for a runner too old
+    // to run it in its parent's folder from its conversation: it would start afresh elsewhere.
+    // It stays pending for one that is updated, as a settle does.
+    if (sidesFor(kept) && protocol < SIDE_CHAT_PROTOCOL) return
     // Not where its thread is now: not sent.
     if (!(await asOfNow(computerId, kept))) return
     // Claimed, as it is now (runner-commands.ts).
@@ -595,6 +663,52 @@ export class WorkspaceHub {
     // Built before its thread last arrived here: brought up to date.
     const message = await asOfNow(computerId, claimed)
     if (!message) return
+    // A turn on the thread's own model, for a runner too old to make its agent anew for it
+    // (THREAD_RUN_PROTOCOL): it stays pending for the updated one, as an older one would keep a
+    // warm session on the teammate's own model.
+    if (
+      message.type === 'thread.prompt' &&
+      protocol < THREAD_RUN_PROTOCOL &&
+      [message.thread, ...message.then].some((spec) => spec.model)
+    ) {
+      await unclaim(message.commandId)
+      return
+    }
+    // A turn on an OpenRouter account or an endpoint, queued while the computer was away, for a
+    // runner too old to read it (OPENROUTER_PROTOCOL, ENDPOINT_PROTOCOL): it stays pending for the
+    // updated one.
+    if (
+      message.type === 'thread.prompt' &&
+      [message.thread, ...message.then].some((spec) =>
+        [spec.account, ...spec.fallbacks].some(
+          (a) =>
+            (a.provider === 'openrouter' && protocol < OPENROUTER_PROTOCOL) ||
+            // AI included's account, which an older runner would look for a key of.
+            (a.included === true && protocol < INCLUDED_AI_PROTOCOL) ||
+            (a.provider === 'endpoint' && protocol < ENDPOINT_PROTOCOL),
+        ),
+      )
+    ) {
+      await unclaim(message.commandId)
+      return
+    }
+    // Likewise a turn on an endpoint for a cloud computer whose runner predates endpoints there
+    // (ENDPOINT_CLOUD_PROTOCOL): it would refuse it, so it waits for the update.
+    if (
+      message.type === 'thread.prompt' &&
+      protocol < ENDPOINT_CLOUD_PROTOCOL &&
+      [message.thread, ...message.then].some((spec) =>
+        [spec.account, ...spec.fallbacks].some((a) => a.provider === 'endpoint'),
+      ) &&
+      (
+        await prisma.computer
+          .findUnique({ where: { id: computerId }, select: { kind: true } })
+          .catch(() => null)
+      )?.kind === 'cloud'
+    ) {
+      await unclaim(message.commandId)
+      return
+    }
     // Kept with its specs' large parts by hash: whole for a runner that cannot fetch them. One that
     // cannot be made whole (a part gone) stays pending, not sent: a ticket says so after a day.
     let whole: ApiToRunner = message
@@ -620,6 +734,14 @@ export class WorkspaceHub {
     }
   }
 
+  /** Sign-ins queued for this computer whose start command is still waiting to go (flushQueue). */
+  queuedLoginIds(computerId: string, now = Date.now()) {
+    const list = this.queued.get(computerId) ?? []
+    return list
+      .filter((q) => now - q.at < QUEUE_TTL_MS && q.message.type === 'account.login.start')
+      .map((q) => (q.message as Extract<ApiToRunner, { type: 'account.login.start' }>).loginId)
+  }
+
   /** A runner said hello: what waited for it goes, the kept commands first, in order. */
   async flushQueue(computerId: string, conn: RunnerConn) {
     for (const command of await pendingCommands(computerId)) {
@@ -633,8 +755,37 @@ export class WorkspaceHub {
     this.queued.delete(computerId)
     this.saveQueued()
     // Queued whole (dispatch packs only for the runner connected then).
-    for (const { message, at } of list)
-      if (Date.now() - at < QUEUE_TTL_MS) this.sendToRunner(computerId, message)
+    for (const { message, at } of list) {
+      const login =
+        message.type === 'account.login.start'
+          ? inHub(this, () => loginById(message.loginId))
+          : undefined
+      if (Date.now() - at >= QUEUE_TTL_MS) {
+        // Kept across hello's loginsLost check just before expiry: settle it explicitly so the
+        // account does not stay stuck in signing_in while the runner is online.
+        if (login) {
+          inHub(this, () => endLogin(login.loginId))
+          await prisma.account
+            .updateMany({
+              where: { id: login.accountId, status: 'signing_in' },
+              data: { status: 'needs_sign_in' },
+            })
+            .catch((error: unknown) =>
+              console.error(`expiring queued sign-in ${login.accountId} failed`, error),
+            )
+          trackSignInFailed(login, 'offline')
+          this.sendToMember(login.memberId, {
+            type: 'account.login',
+            accountId: login.accountId,
+            state: 'failed',
+            error: 'The computer did not come online in time. Sign in again.',
+          })
+        }
+        continue
+      }
+      if (message.type === 'account.login.start' && !login) continue
+      if (this.sendToRunner(computerId, message) && login) trackSignInStarted(login)
+    }
   }
 
   /**
@@ -845,6 +996,15 @@ export class WorkspaceHub {
     return undefined
   }
 
+  /** How many terminals a member has open in a thread, on all their dashboards. */
+  terminalsOf(memberId: string, sessionId: string) {
+    let open = 0
+    for (const b of this.browsers)
+      if (b.scope.memberId === memberId)
+        open += b.terminals.filter((t) => t.sessionId === sessionId).length
+    return open
+  }
+
   addTerminal(
     conn: BrowserConn,
     terminal: { terminalId: string; computerId: string; sessionId: string },
@@ -857,7 +1017,92 @@ export class WorkspaceHub {
   }
 
   removeTerminal(conn: BrowserConn, terminalId: string) {
+    const terminal = conn.terminals.find((t) => t.terminalId === terminalId)
     conn.terminals = conn.terminals.filter((t) => t.terminalId !== terminalId)
+    this.host.persist(conn)
+    if (terminal) this.dropQueuedTerminal(terminal.computerId, terminalId)
+  }
+
+  /**
+   * A terminal gone before its computer took it (asleep, waking): its open, queued meanwhile,
+   * never goes, so no shell starts with no tab left to close it.
+   */
+  private dropQueuedTerminal(computerId: string, terminalId: string) {
+    const list = this.queued.get(computerId)
+    if (!list) return
+    const kept = list.filter(
+      ({ message }) => !(message.type === 'terminal.open' && message.terminalId === terminalId),
+    )
+    if (kept.length === list.length) return
+    if (kept.length) this.queued.set(computerId, kept)
+    else this.queued.delete(computerId)
+    this.saveQueued()
+  }
+
+  // -------------------------------------------------------------------------
+  // Device input streams (docs/devices.md)
+  // -------------------------------------------------------------------------
+
+  /** The dashboard a device simulator input stream is relayed to. */
+  deviceStreamOf(streamId: string) {
+    for (const b of this.browsers) {
+      const stream = (b.deviceStreams ?? []).find((s) => s.streamId === streamId)
+      if (stream) return { conn: b, stream }
+    }
+    return undefined
+  }
+
+  addDeviceStream(
+    conn: BrowserConn,
+    stream: { streamId: string; computerId: string; sessionId: string },
+  ) {
+    conn.deviceStreams = [
+      ...(conn.deviceStreams ?? []).filter((s) => s.streamId !== stream.streamId),
+      stream,
+    ]
+    this.host.persist(conn)
+  }
+
+  removeDeviceStream(conn: BrowserConn, streamId: string) {
+    conn.deviceStreams = (conn.deviceStreams ?? []).filter((s) => s.streamId !== streamId)
+    this.host.persist(conn)
+  }
+
+  private static readonly MAX_DEVICE_PEERS_PER_SOCKET = 16
+
+  /** The dashboard whose socket last heartbeated a device simulator WebRTC peer. */
+  devicePeerOf(peerSessionId: string) {
+    for (const b of this.browsers) {
+      const peer = (b.devicePeers ?? []).find((p) => p.peerSessionId === peerSessionId)
+      if (peer) return { conn: b, peer }
+    }
+    return undefined
+  }
+
+  noteDevicePeer(conn: BrowserConn, peer: { peerSessionId: string; computerId: string }) {
+    const existing = conn.devicePeers ?? []
+    if (
+      existing.some(
+        (p) => p.peerSessionId === peer.peerSessionId && p.computerId === peer.computerId,
+      )
+    ) {
+      return
+    }
+    for (const b of this.browsers) {
+      if (b === conn || !(b.devicePeers ?? []).some((p) => p.peerSessionId === peer.peerSessionId))
+        continue
+      b.devicePeers = (b.devicePeers ?? []).filter((p) => p.peerSessionId !== peer.peerSessionId)
+      this.host.persist(b)
+    }
+    const next = [...existing.filter((p) => p.peerSessionId !== peer.peerSessionId), peer]
+    conn.devicePeers = next.slice(-WorkspaceHub.MAX_DEVICE_PEERS_PER_SOCKET)
+    this.host.persist(conn)
+  }
+
+  removeDevicePeer(conn: BrowserConn, peerSessionId: string) {
+    const existing = conn.devicePeers ?? []
+    if (!existing.some((p) => p.peerSessionId === peerSessionId)) return
+    conn.devicePeers = existing.filter((p) => p.peerSessionId !== peerSessionId)
     this.host.persist(conn)
   }
 
@@ -890,6 +1135,18 @@ export class WorkspaceHub {
     // Restarting into an update: the next runner takes over in a moment (restarting).
     if (this.isRestarting(conn.computerId)) return false
     this.failAsking(conn.computerId, 'The computer went offline')
+    for (const b of this.browsers) {
+      const affected = (b.deviceStreams ?? []).filter((s) => s.computerId === conn.computerId)
+      if (affected.length === 0) continue
+      b.deviceStreams = (b.deviceStreams ?? []).filter((s) => s.computerId !== conn.computerId)
+      this.host.persist(b)
+      for (const s of affected)
+        this.send(b, {
+          type: 'device.input.closed',
+          streamId: s.streamId,
+          reason: 'The computer went offline',
+        })
+    }
     return true
   }
 
@@ -925,9 +1182,15 @@ export class WorkspaceHub {
   browserClosed(conn: BrowserConn) {
     this.browsers.delete(conn)
     this.leftView(conn)
-    for (const t of conn.terminals)
+    for (const t of conn.terminals) {
+      this.dropQueuedTerminal(t.computerId, t.terminalId)
       this.sendToRunner(t.computerId, { type: 'terminal.close', terminalId: t.terminalId })
+    }
     conn.terminals = []
+    for (const s of conn.deviceStreams ?? [])
+      this.sendToRunner(s.computerId, { type: 'device.input.close', streamId: s.streamId })
+    conn.deviceStreams = []
+    conn.devicePeers = []
   }
 
   // -------------------------------------------------------------------------
@@ -942,6 +1205,13 @@ export class WorkspaceHub {
       await this.tick()
       this.scheduleTick()
       return
+    }
+    // Sign-ins whose computer stayed away (watchLoginsAway).
+    if (key.startsWith('logins:')) {
+      const { giveUpLoginsAway } = await import('./runner-messages.js')
+      // logins:<computer>, or logins:<computer>:<login> for one tried again (giveUpLoginsAway).
+      const [computerId, loginId] = key.slice('logins:'.length).split(':')
+      return giveUpLoginsAway(this, computerId!, loginId)
     }
     // A thread's release that its runner never answered (src/move.ts).
     if (key.startsWith('move:')) {
@@ -1093,3 +1363,10 @@ export class DurableMap<V> {
 
 /** A connection's id. */
 export const connectionId = () => randomUUID()
+
+/** A command for a side chat (ThreadSpec.side): its thread's spec, or a later responder's, says so. */
+export const sidesFor = (message: DurableCommand) =>
+  'thread' in message &&
+  [message.thread, ...(message.type === 'thread.prompt' ? message.then : [])].some(
+    (spec) => !!spec.side,
+  )

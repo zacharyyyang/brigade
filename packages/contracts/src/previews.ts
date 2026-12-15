@@ -2,6 +2,7 @@
 // person opens from the dashboard to try what the teammate built. The runner
 // keeps the process; the API hands out the address people open it at.
 import { z } from 'zod'
+import { DevicePlatform } from './devices.js'
 import { RepositoryName } from './repositories.js'
 
 /** Runners from this protocol version on run previews. */
@@ -86,6 +87,66 @@ export type PreviewMachineUp = z.infer<typeof PreviewMachineUp>
 export const SetPreviewMachines = z.object({ previewMachines: z.boolean() })
 export type SetPreviewMachines = z.infer<typeof SetPreviewMachines>
 
+/**
+ * A mobile app's preview on a member's computer (docs/devices.md): once its server (Metro, an
+ * Expo dev server) answers, the runner opens a simulator in the thread's Device view, installs
+ * the app there when it is missing, and opens `url`, which points the app's development build
+ * at the server: the app runs in dev mode, its changes shown as they are saved.
+ */
+export const PreviewDevice = z.object({
+  platform: DevicePlatform,
+  /** The app's id on the device: its iOS bundle identifier or its Android package name. */
+  app: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .regex(/^[A-Za-z0-9._-]+$/, 'A bundle identifier or package name, e.g. com.example.app'),
+  /**
+   * What opens the app on the server, e.g. an Expo development build's link
+   * "exp+<slug>://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A${PORT}": ${PORT}
+   * becomes the app's port. Android reaches the computer's localhost (adb reverse).
+   */
+  url: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .regex(/^[A-Za-z][A-Za-z0-9+.-]*:\S+$/, 'A link with a scheme, e.g. myapp://…'),
+  /**
+   * Run in the preview's cwd when the app is not on the device: builds and installs it, e.g.
+   * "npx expo run:ios --no-bundler --device $BRIGADE_DEVICE_ID". It gets the preview's
+   * environment, with BRIGADE_DEVICE_ID, BRIGADE_DEVICE_NAME and BRIGADE_DEVICE_PLATFORM.
+   * Once the app is installed it is done: what the command does after that (open the app, wait
+   * on the device) is stopped.
+   */
+  install: z.string().max(4000).optional(),
+  /** Which device, by its name as device_list gives it ("iPhone 17 Pro", "Pixel_9_Pro"). */
+  name: z.string().trim().min(1).max(200).optional(),
+  /** Only devices on this OS version, by its start: "26" for iOS 26.x. */
+  os: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d+)*$/, 'A version, e.g. 26 or 26.3')
+    .max(20)
+    .optional(),
+})
+export type PreviewDevice = z.infer<typeof PreviewDevice>
+
+/**
+ * Where a mobile app's preview stands on its device. waiting: its server starts first;
+ * opening: a device boots or the app opens; installing: the app is built and installed there;
+ * open: it runs there, on the server; failed: why, for a person.
+ */
+export const PreviewDeviceState = z.object({
+  platform: DevicePlatform,
+  status: z.enum(['waiting', 'opening', 'installing', 'open', 'failed']),
+  /** The device's name, once one is picked. */
+  name: z.string().max(200).optional(),
+  reason: z.string().max(1000).optional(),
+})
+export type PreviewDeviceState = z.infer<typeof PreviewDeviceState>
+
 /** What a preview is, as its events say. */
 export const PreviewInfo = z.object({
   previewId: z.string(),
@@ -116,6 +177,8 @@ export const PreviewInfo = z.object({
   startedAt: z.string().optional(),
   /** It runs on a machine of its own (preview_machines), not on the computer: what that has. */
   machine: z.string().max(100).optional(),
+  /** A mobile app's preview: where it stands on its device (PreviewDevice). */
+  device: PreviewDeviceState.optional(),
 })
 export type PreviewInfo = z.infer<typeof PreviewInfo>
 
@@ -208,6 +271,8 @@ export const PreviewRecipe = z.object({
    * saved here only, never written to .brigade/settings.toml in the checkout.
    */
   inRepository: z.boolean().optional(),
+  /** A mobile app: opened on a simulator once the server answers (PreviewDevice). */
+  device: PreviewDevice.optional(),
 })
 export type PreviewRecipe = z.infer<typeof PreviewRecipe>
 

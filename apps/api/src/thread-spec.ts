@@ -1,19 +1,34 @@
 import {
+  accountRuns,
   APP_FEATURES,
+  BROWSER_PROFILE_PROTOCOL,
   Effort,
   type Feature,
   loginOf,
   PI_PROTOCOL,
   ANTIGRAVITY_PROTOCOL,
+  OPENROUTER_PROTOCOL,
+  ENDPOINT_CLOUD_PROTOCOL,
+  ENDPOINT_PROTOCOL,
+  teammateHarness,
   loginName,
   folderExceptions,
   libraryAccessFor,
   MCP_PROTOCOL,
+  type HarnessId,
   type TeammateHarness,
   type ThreadSpec,
+  runModel,
+  threadRun,
+  THREAD_RUN_PROTOCOL,
+  type HarnessRun,
+  piOpen,
+  piRunsOn,
+  PI_KEYS_ONLY,
 } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { mayWrite } from './account-sharing.js'
+import { resolveThreadBrowserProfile } from './browser-profiles.js'
 import { chiefActs, personRules } from './chief-rules.js'
 import { usableIn } from './apps.js'
 import { hubs } from './hub.js'
@@ -22,6 +37,7 @@ import { isMcp } from './mcp-tools.js'
 import { catalogVersion, grantOperations, takesCatalogs } from './catalogs.js'
 import { threadAttachments } from './attachments.js'
 import { chiefRoster } from './chief.js'
+import { runnerEffort } from './runner-effort.js'
 import { prisma, type ScopedDb } from './db.js'
 import type { WorkspaceScope } from './scope.js'
 import type { ConnectorKind } from './connectors/types.js'
@@ -38,6 +54,7 @@ import { folderRules } from './library-folders.js'
 import { threadInitiative } from './initiatives.js'
 import { projectCatalog, threadProject } from './projects.js'
 import { accountRef, usableAccounts } from './routes/accounts.js'
+import { sideOf } from './side-chats.js'
 
 /** A teammate of the workspace by id or name, so "Ada" works as well as its id. */
 export async function findTeammate(db: ScopedDb, ref: string) {
@@ -75,7 +92,7 @@ export async function loadThread(db: ScopedDb, id: string) {
       teammate: true,
       computer: true,
       teammates: { include: { teammate: true }, orderBy: { joinedAt: 'asc' } },
-      parent: { select: { id: true, title: true } },
+      parent: { select: { id: true, title: true, parentId: true } },
       startedBy: { select: { suggestions: true } },
     },
   })
@@ -119,7 +136,7 @@ export async function actingTeammate(
 
 export const noAccount = (harness: string) =>
   new HTTPException(409, {
-    message: `No ${loginName(harness === 'codex' || harness === 'antigravity' ? harness : 'claude_code')} account you can use on this computer is ready. Add or sign in to one under Accounts.`,
+    message: `No ${loginName(harness === 'codex' || harness === 'antigravity' || harness === 'openrouter' || harness === 'endpoint' ? harness : 'claude_code')} account you can use on this computer is ready. Add or sign in to one under Accounts.`,
   })
 
 /** The thread's latest arrival on its computer, as a spec says it (ThreadSpec.moved). */
@@ -203,13 +220,142 @@ export async function usableGrants(
 }
 
 /**
- * A teammate on Pi runs only where the pi_harness feature is open to the person the thread works
- * for, and on a runner that knows Pi (PI_PROTOCOL): an older one could not read its spec.
+ * Pi and Antigravity run only where they are open to the thread's person and its runner knows them;
+ * Pi on an OpenRouter model, only where the runner knows OpenRouter accounts.
  */
-async function piAllowed(thread: LoadedThread) {
-  if (!(await featuresOfMember(thread.startedByMemberId, thread.workspaceId)).has('pi_harness'))
+export async function harnessAllowed(
+  thread: LoadedThread,
+  harness: TeammateHarness,
+  model: string | null,
+) {
+  if (harness === 'pi') await piAllowed(thread, loginOf(harness, model))
+  if (harness === 'antigravity') await antigravityAllowed(thread)
+}
+
+/**
+ * The harness and model the teammate's turn under way in the thread started on: its latest
+ * turn.started since the pick was saved (Session.runSeq: a turn started before had ended then, the
+ * pick being saved only between turns, whether it completed or failed), with no turn.completed
+ * after it; as the teammate's own when it is that, or a model its harness still lists. None before
+ * such a turn, or from a runner before PI_PROTOCOL, whose turn.started names neither.
+ */
+async function runningOn(
+  thread: { id: string; runSeq: number | null },
+  teammate: HarnessRun & { id: string },
+) {
+  const row = await prisma.sessionEvent.findFirst({
+    where: {
+      sessionId: thread.id,
+      type: 'turn.started',
+      seq: { gt: thread.runSeq ?? -1 },
+      data: { path: ['teammateId'], equals: teammate.id },
+    },
+    orderBy: { seq: 'desc' },
+    select: { seq: true, data: true },
+  })
+  // That turn ended (turn.completed after it): none is under way, and the next one takes the pick,
+  // though the thread already shows running for a message waiting for its turn.
+  if (
+    row &&
+    (await prisma.sessionEvent.count({
+      where: { sessionId: thread.id, type: 'turn.completed', seq: { gt: row.seq } },
+    }))
+  )
+    return undefined
+  const started = row?.data as { harness?: string; model?: string | null } | undefined
+  if (!started?.harness) return undefined
+  const ran = { harness: started.harness, model: started.model ?? null }
+  // The teammate's own: as it is saved (Claude Code's Default is null, not the model it ran).
+  if (ran.harness === teammate.harness && ran.model === runModel(teammate.harness, teammate.model))
+    return { harness: teammate.harness, model: teammate.model }
+  // A model its harness no longer lists: the teammate's own.
+  return threadRun(teammate, ran)
+}
+
+/**
+ * A computer's runner makes its agent anew on a change of the thread's model (THREAD_RUN_PROTOCOL);
+ * unknown (offline): yes, as most have updated by the time it connects.
+ */
+export async function takesThreadRun(workspaceId: string, computerId: string) {
+  const protocol = await hubs
+    .get(workspaceId)
+    .runnerProtocol(computerId)
+    .catch(() => undefined)
+  return protocol === undefined || protocol >= THREAD_RUN_PROTOCOL
+}
+
+/** The runner this far is too old for a thread's own model. */
+export const tooOldForThreadRun = () =>
+  new HTTPException(409, {
+    message:
+      "This computer's Brigade is too old to change the model in a thread. It updates by itself after a quiet while; try again then.",
+  })
+
+/** Why a thread's model can't change now: a turn runs, waits or is queued, or it moves. */
+const notBetweenTurns = (thread: { teammate: { name: string } }) =>
+  new HTTPException(409, {
+    message: `${thread.teammate.name}'s model changes between turns: try again once this one ends.`,
+  })
+
+/**
+ * Keep a thread's pick, only while nothing runs, waits, is queued for its computer or moves in it,
+ * checked in the same statement as the write: a prompt or a move that came in since the checks
+ * above is not given another model than the one it was made with.
+ */
+export async function saveThreadRun(thread: LoadedThread, run: HarnessRun | null) {
+  const saved = await prisma.$executeRaw`
+    UPDATE "Session"
+    SET harness = ${run?.harness ?? null}, model = ${run?.model ?? null}, "runSeq" = "lastSeq"
+    WHERE id = ${thread.id} AND "workspaceId" = ${thread.workspaceId}
+      AND status NOT IN ('running', 'starting', 'waiting', 'paused') AND move IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "RunnerCommand" c
+        WHERE c."sessionId" = ${thread.id} AND c.status = 'pending' AND c.type = 'thread.prompt'
+      )`
+  if (!saved) throw notBetweenTurns(thread)
+}
+
+/**
+ * A turn runs, is queued, waits on a person, or is paused to go on later (an account out of
+ * usage) in it: its model stays as it is until that ends.
+ */
+const threadBusy = (status: string) =>
+  status === 'running' || status === 'starting' || status === 'waiting' || status === 'paused'
+
+/**
+ * A harness and model picked for a thread (ThreadRun): open to its person, with an account of its
+ * login they may use on the thread's computer, so that its next turn can run. Only between turns:
+ * a queued message, an answer to a waiting call or a turn resumed after a restart would otherwise
+ * run on another model, or in another harness's session, than the one it started in.
+ */
+export async function threadRunAllowed(db: ScopedDb, thread: LoadedThread, run: HarnessRun | null) {
+  if (threadBusy(thread.status) || thread.move) throw notBetweenTurns(thread)
+  if (!run) return
+  if (!(await takesThreadRun(thread.workspaceId, thread.computer.id))) throw tooOldForThreadRun()
+  await harnessAllowed(thread, run.harness, run.model)
+  const login = loginOf(run.harness, run.model)
+  const [account] = await usableAccounts(db, {
+    memberId: thread.startedByMemberId,
+    computerId: thread.computerId,
+    harness: run.harness,
+    model: run.model,
+  })
+  if (!account) throw noAccount(login)
+}
+
+/**
+ * A teammate on Pi runs only where Pi is open to the person the thread works for (piRunsOn): on
+ * its model's API key (OpenRouter, an endpoint) with pi_api_keys, on a Claude or ChatGPT login
+ * only with pi_harness. And on a runner that knows Pi (PI_PROTOCOL): an older one could not read
+ * its spec. On an OpenRouter model, on one that knows OpenRouter accounts (OPENROUTER_PROTOCOL).
+ */
+async function piAllowed(thread: LoadedThread, login: HarnessId) {
+  const features = await featuresOfMember(thread.startedByMemberId, thread.workspaceId)
+  if (!piRunsOn(features, login))
     throw new HTTPException(409, {
-      message: 'Teammates on Pi are not open to this workspace. Switch it to Claude Code or Codex.',
+      message: piOpen(features)
+        ? PI_KEYS_ONLY
+        : 'Teammates on Pi are not open to this workspace. Switch it to Claude Code or Codex.',
     })
   const protocol = await hubs
     .get(thread.workspaceId)
@@ -219,6 +365,20 @@ async function piAllowed(thread: LoadedThread) {
     throw new HTTPException(409, {
       message:
         "This computer's Brigade is too old to run a teammate on Pi. It updates by itself after a quiet while; try again then.",
+    })
+  if (login === 'openrouter' && protocol !== undefined && protocol < OPENROUTER_PROTOCOL)
+    throw new HTTPException(409, {
+      message:
+        "This computer's Brigade is too old to run OpenRouter models. It updates by itself after a quiet while; try again then.",
+    })
+  if (
+    login === 'endpoint' &&
+    protocol !== undefined &&
+    protocol < (thread.computer.kind === 'cloud' ? ENDPOINT_CLOUD_PROTOCOL : ENDPOINT_PROTOCOL)
+  )
+    throw new HTTPException(409, {
+      message:
+        "This computer's Brigade is too old to run an OpenAI-compatible endpoint's models. It updates by itself after a quiet while; try again then.",
     })
 }
 
@@ -256,10 +416,40 @@ export async function specFor(
   thread: LoadedThread,
   options: { requireUsage?: boolean; teammate?: ThreadTeammate } = {},
 ): Promise<ThreadSpec> {
-  // The teammate whose turn it is; by default the one asked last.
-  const teammate = options.teammate ?? currentTeammate(thread)
-  if (teammate.harness === 'pi') await piAllowed(thread)
-  if (teammate.harness === 'antigravity') await antigravityAllowed(thread)
+  // The teammate whose turn it is; by default the one asked last. The one that started the thread
+  // runs on the harness and model picked for it in its composer, if any (threadRun).
+  const whose = options.teammate ?? currentTeammate(thread)
+  // As a teammate runs it: no teammate row holds an account's login (StoredHarness).
+  const asked = { ...whose, harness: teammateHarness(whose.harness) }
+  // Not on a runner that would keep a warm session on the teammate's own model (THREAD_RUN_PROTOCOL).
+  // While a turn is under way (an answer, a resume, a message queued behind it), the run it
+  // started on: a pick saved in a race with it never moves it to another model or session.
+  // Its first turn (a new thread starts `starting`, with no turn.started yet) takes the pick.
+  // Before its first turn, the pick stays whatever the runner: the hub holds a prompt on a thread's
+  // own model for an updated one (sendKept). A runner too old that connected between the start's
+  // check and this would otherwise run a schedule's run, or a thread started on a model, on the
+  // teammate's own, though the thread says otherwise.
+  const pick =
+    asked.id === thread.teammateId &&
+    thread.harness &&
+    ((await takesThreadRun(thread.workspaceId, thread.computer.id)) ||
+      !(await prisma.sessionEvent.findFirst({
+        where: { sessionId: thread.id, type: 'turn.started' },
+        select: { seq: true },
+      })))
+      ? threadRun(asked, thread)
+      : asked
+  const picked =
+    asked.id !== thread.teammateId
+      ? asked
+      : threadBusy(thread.status)
+        ? ((await runningOn(thread, asked)) ?? pick)
+        : pick
+  const teammate = { ...asked, harness: picked.harness, model: picked.model }
+  // What the spec names as the thread's own pick: none when it is the teammate's own.
+  const model =
+    picked.harness !== asked.harness || picked.model !== asked.model ? picked.model : null
+  await harnessAllowed(thread, teammate.harness, teammate.model)
   // The login its turns run on: Pi's is its model's vendor's (loginOf).
   const login = loginOf(teammate.harness, teammate.model)
   // Each a trip to the database, none waiting on another: asked together.
@@ -279,8 +469,9 @@ export async function specFor(
     usableAccounts(db, {
       memberId: thread.startedByMemberId,
       computerId: thread.computerId,
-      provider: login,
+      harness: teammate.harness,
       preferredId: thread.accountId,
+      model: teammate.model,
     }),
     // The connections this teammate is granted, as tool specs. Never a credential.
     teammateGrants(db, teammate.id),
@@ -295,7 +486,7 @@ export async function specFor(
       : usableAccounts(db, {
           memberId: thread.startedByMemberId,
           computerId: thread.computerId,
-          provider: 'codex',
+          harness: 'codex',
         }),
     threadPlaybook(db, thread.playbookRunId, thread.playbookTeammate),
     specItems(db, thread.id),
@@ -304,7 +495,9 @@ export async function specFor(
   const current =
     account ??
     (options.requireUsage === false && thread.accountId
-      ? await db.account.findFirst({ where: { id: thread.accountId, provider: login } })
+      ? await db.account
+          .findFirst({ where: { id: thread.accountId } })
+          .then((a) => (a && accountRuns(a, teammate.harness, teammate.model) ? a : null))
       : null)
   if (!current) throw noAccount(login)
   // Chief's daily pass for a person (src/chief-pass.ts): it reads and answers by their rules, with
@@ -336,14 +529,16 @@ export async function specFor(
   // runs there, and its teammates get the tools to run heavy commands there. Not in Chief's pass.
   const machine = !passing && thread.computer.kind === 'cloud' && (await wantsMachine(thread))
   const features = await featuresOfMember(thread.startedByMemberId, thread.workspaceId)
-  // Tools (docs/tools.md): for teammates of a thread whose starter has the feature.
-  const tools = !passing && features.has('tools')
+  // Apps (docs/apps.md; `tools` on the wire): for teammates of a thread whose starter has the feature.
+  const tools = !passing && features.has('apps')
+  // Mobile device simulators (docs/devices.md): behind the `devices` feature flag.
+  const devices = !passing && features.has('devices')
   const closedApps = await closedAppKinds(db, thread, features)
   // The harnesses its teammates may run on, named in the instructions (Questions about Brigade).
   const harnesses: TeammateHarness[] = [
     'claude_code',
     'codex',
-    ...(features.has('pi_harness') ? (['pi'] as const) : []),
+    ...(piOpen(features) ? (['pi'] as const) : []),
     ...(features.has('antigravity_harness') ? (['antigravity'] as const) : []),
   ]
   // Missions (docs/missions.md): the mission the thread works for, when its starter has the feature.
@@ -395,6 +590,20 @@ export async function specFor(
   )
   // Brigade's own skills an admin turned off here (src/routes/skills.ts, /builtin).
   const off = await db.workspace.findFirst({ select: { builtinSkillsOff: true } })
+  // Shared browser profile active for this turn (BROWSER_PROFILE_PROTOCOL, cloud computers only).
+  // Checked per (teammate, profile) so ungranted teammates in a thread stay on their private browser.
+  const browserProfile =
+    !passing &&
+    thread.computer.kind === 'cloud' &&
+    features.has('shared_browsers') &&
+    (protocol ?? BROWSER_PROFILE_PROTOCOL) >= BROWSER_PROFILE_PROTOCOL
+      ? await resolveThreadBrowserProfile(db, {
+          threadBrowserProfileId: thread.browserProfileId,
+          threadBrowserPrivate: thread.browserPrivate,
+          teammateId: teammate.id,
+          teammateDefaultBrowserProfileId: teammate.defaultBrowserProfileId,
+        })
+      : null
   return {
     connectors: specs,
     account: accountRef(current),
@@ -410,7 +619,8 @@ export async function specFor(
       kind: teammate.kind,
     },
     permissionMode: permissionMode(thread.computer.kind),
-    effort: Effort.nullable().catch(null).parse(thread.effort),
+    effort: runnerEffort(Effort.nullable().catch(null).parse(thread.effort), protocol),
+    model,
     // A guess at the person's next message after each turn, on the starter's account: in a
     // thread a member started, while they keep it on. Older runners ignore it.
     suggestions:
@@ -426,7 +636,18 @@ export async function specFor(
     libraryFolders: folderExceptions({ id: teammate.id, library: teammate.libraryAccess }, rules),
     private: thread.private,
     // A child reports to it; older runners ignore it, and its last message stands for its report.
-    parent: thread.parent,
+    // A side chat reports to nobody: its parent is in `side`.
+    parent:
+      thread.parent && !thread.side ? { id: thread.parent.id, title: thread.parent.title } : null,
+    // A side chat (docs/side-panel.md): its parent's folder and conversation. Older runners ignore
+    // it, and the API opens none on them (SIDE_CHAT_PROTOCOL).
+    side: await sideOf(thread, thread, teammate.id),
+    // Where it sits in its tree (docs/sub-threads.md): what the runner offers it of start_child.
+    // Older runners ignore it.
+    tree: {
+      level: !thread.parent ? 0 : thread.parent.parentId ? 2 : 1,
+      rootId: thread.rootId ?? thread.parent?.parentId ?? thread.parent?.id ?? thread.id,
+    },
     // Chief's answers in the person's name, by their pass: false when it is off, and the
     // instructions are as before.
     chiefAnswers,
@@ -441,6 +662,7 @@ export async function specFor(
     // Older runners ignore it, and offer no command on the machine.
     machine,
     tools,
+    devices,
     // Older runners ignore them, and offer no mission tools.
     missions,
     themes,
@@ -493,6 +715,7 @@ export async function specFor(
           ),
         }
       : {}),
+    ...(browserProfile ? { browserProfile } : {}),
   }
 }
 

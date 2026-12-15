@@ -100,9 +100,14 @@ export const DesignBoard = z.object({
    * is sized by the frame (`vh`), then scrolling inside.
    */
   height: z.number().int().min(200).max(BOARD_HEIGHT_MAX).optional(),
-  /** Where it sits on the canvas, in px. Absent: after the board before it. */
+  /**
+   * Where it sits on the canvas, in px. Absent on every board: the canvas lays them out in rows
+   * (see designBoards). Given on one: the others go after the board before them, in its row.
+   */
   x: z.number().min(-200_000).max(200_000).optional(),
   y: z.number().min(-200_000).max(200_000).optional(),
+  /** The section it is in ("Sign up", "Settings"): a section's boards sit together, under its name. */
+  section: z.string().trim().min(1).max(80).optional().catch(undefined),
 })
 export type DesignBoard = z.infer<typeof DesignBoard>
 
@@ -128,14 +133,40 @@ export type DesignManifest = z.infer<typeof DesignManifest>
 
 /** Space between boards in a row. */
 export const BOARD_GAP = 80
+/** Space between rows of boards: each board's title sits in it. */
+export const ROW_GAP = 160
+/** Boards stay in one row while it is no wider than this: a desktop and a phone, three desktops. */
+const ONE_ROW_MAX = 4200
+/** The shape rows of boards make: wider than tall, as most screens are. */
+const GRID_ASPECT = 1.6
 
-/** A board as the canvas draws it: every value filled in. `height` absent: measured. */
-export type PlacedBoard = DesignBoard & { width: number; x: number; y: number }
+/**
+ * A board as the canvas draws it: every value filled in. `height` absent: measured. `row`: laid
+ * out in rows (no board of the design has a place), its row, counted across sections; the
+ * canvas sets each row's top from its boards' heights once their pages are measured.
+ */
+export type PlacedBoard = DesignBoard & {
+  width: number
+  x: number
+  y: number
+  row?: number
+  /** Its place in the design's list (sections may draw it elsewhere): who it is, to change it. */
+  index: number
+}
+
+/** The height a board is laid out with before its page is measured. */
+const guessHeight = (board: { width: number; height?: number | undefined }) =>
+  board.height ?? screenHeight(board.width)
 
 /**
  * The boards a design shows: its own, else its `index.html` once per viewport
- * (desktop alone when it names none), a deck as one board. Each without a place
- * goes after the one before it, in a row.
+ * (desktop alone when it names none), a deck as one board.
+ *
+ * When no board has a place of its own, they are laid out in rows: a section's boards together
+ * (sections in the order they first appear), each section starting a row, and rows wrapped at
+ * a width that makes the whole wider than tall, so the canvas opens on boards big enough to see.
+ * A few boards (a desktop and a phone, up to three desktops) stay in one row. When a board has a
+ * place, each board without one goes after the one before it, in its row.
  */
 export function designBoards(manifest: DesignManifest | null): PlacedBoard[] {
   const listed: DesignBoard[] = manifest?.boards?.length
@@ -147,15 +178,55 @@ export function designBoards(manifest: DesignManifest | null): PlacedBoard[] {
           title: `${v[0]!.toUpperCase()}${v.slice(1)}`,
           width: VIEWPORT_SIZES[v].width,
         }))
+  const sized = listed.map((board, index) => ({
+    ...board,
+    width: board.width ?? VIEWPORT_SIZES.desktop.width,
+    index,
+  }))
+
+  if (sized.some((b) => b.x !== undefined || b.y !== undefined)) {
+    let x = 0
+    let y = 0
+    return sized.map((board) => {
+      const placed = { ...board, x: board.x ?? x, y: board.y ?? y }
+      x = placed.x + board.width + BOARD_GAP
+      y = placed.y
+      return placed
+    })
+  }
+
+  // A section's boards together, in the order the sections first appear.
+  const sections = [...new Set(sized.map((b) => b.section ?? ''))]
+  const ordered = sections.flatMap((s) => sized.filter((b) => (b.section ?? '') === s))
+  const oneRow = sized.reduce((w, b) => w + b.width, 0) + BOARD_GAP * (sized.length - 1)
+  const area = sized.reduce((sum, b) => sum + (b.width + BOARD_GAP) * (guessHeight(b) + ROW_GAP), 0)
+  const widest = Math.max(...sized.map((b) => b.width))
+  const across =
+    sections.length === 1 && oneRow <= ONE_ROW_MAX
+      ? Infinity
+      : Math.max(widest, Math.sqrt(area * GRID_ASPECT))
+
+  const placed: PlacedBoard[] = []
+  let row = -1
   let x = 0
   let y = 0
-  return listed.map((board) => {
-    const width = board.width ?? VIEWPORT_SIZES.desktop.width
-    const placed = { ...board, width, x: board.x ?? x, y: board.y ?? y }
-    x = placed.x + width + BOARD_GAP
-    y = placed.y
-    return placed
-  })
+  let rowHeight = 0
+  let section: string | undefined
+  for (const board of ordered) {
+    const own = board.section ?? ''
+    const wrap = row < 0 || own !== section || (x > 0 && x + board.width > across)
+    if (wrap) {
+      if (row >= 0) y += rowHeight + ROW_GAP
+      row += 1
+      x = 0
+      rowHeight = 0
+      section = own
+    }
+    placed.push({ ...board, x, y, row })
+    x += board.width + BOARD_GAP
+    rowHeight = Math.max(rowHeight, guessHeight(board))
+  }
+  return placed
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +354,8 @@ export const DesignKnob = z.object({
     .optional(),
   /** The value in use, with the unit for a range. */
   value: KnobValue,
+  /** The boards it is about, by their file: the viewer shows it with them. Absent: every board. */
+  boards: z.array(DesignFile).min(1).max(60).optional().catch(undefined),
 })
 export type DesignKnob = z.infer<typeof DesignKnob>
 
@@ -318,6 +391,35 @@ export function addToHead(html: string, tags: string, options: { first?: boolean
   const doctype = html.match(/^\s*<!doctype[^>]*>/i)
   return doctype ? doctype[0] + tags + html.slice(doctype[0].length) : tags + html
 }
+
+/**
+ * The boards a person arranged on the canvas (moved, renamed, resized, duplicated, deleted),
+ * saved into `design.json` as its whole `boards` list. Fields the canvas does not know stay with
+ * their board. `trash`: pages no board shows any more that go to the library's trash (a
+ * duplicate undone); never the design's entry.
+ */
+export const SaveBoards = z.object({
+  path: LibraryPath,
+  /** Each board as written, its fields the canvas does not know included. */
+  boards: z.array(DesignBoard.loose()).min(1).max(60),
+  /**
+   * The `design.json` the list was made from (its sha256; null: there was none): refused, with
+   * nothing written, when it changed since.
+   */
+  base: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+  trash: z.array(DesignFile).max(60).optional(),
+  /**
+   * Boards that are copies (a duplicate): each at its place in `boards`, showing a new copy of
+   * the page `from` (`signin-copy.html`), made as the list is written. Not written, no copy stays.
+   */
+  copies: z
+    .array(z.object({ index: z.number().int().min(0).max(59), from: DesignFile }))
+    .max(60)
+    .optional(),
+})
 
 /** Save the values chosen in the viewer into the design's `knobs.json`. */
 export const SaveKnobs = z.object({
@@ -403,6 +505,15 @@ export const DesignView = z.object({
     .nullable(),
   /** The teammate that saved it last, if one did. */
   teammate: z.object({ id: z.string(), name: z.string() }).nullable(),
+  /** Its `design.json`'s sha256, null without one: the base a change to its boards is made on. */
+  manifestSha: z.string().nullable().optional(),
+  /**
+   * Its boards as written in `design.json` (those that read as boards, in the manifest's order),
+   * with the fields the canvas does not know: what a change to the boards starts from.
+   */
+  boards: z.array(z.record(z.string(), z.unknown())).optional(),
+  /** The project whose library folder holds it, if one does: a thread about it starts there. */
+  projectId: z.string().nullable().optional(),
   expiresAt: z.string(),
 })
 export type DesignView = z.infer<typeof DesignView>

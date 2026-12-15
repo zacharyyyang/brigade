@@ -1,6 +1,20 @@
 // Packaging Brigade.app with electron-builder (scripts/build.sh runs it): a universal app for
 // macOS (.dmg to install, .zip for updates), an installer for Windows, an AppImage and a .deb for
 // Linux, and the latest*.yml files installed apps read to update (src/updates.ts).
+// Windows is signed with Azure Artifact Signing (formerly Trusted Signing) when the release sets
+// its account: AZURE_SIGNING_ENDPOINT, _ACCOUNT, _PROFILE and _PUBLISHER, signed in to Azure
+// beforehand (desktop-release.yml). Without them, the installer is built unsigned.
+const azure = process.env.AZURE_SIGNING_ENDPOINT
+  ? {
+      endpoint: process.env.AZURE_SIGNING_ENDPOINT,
+      codeSigningAccountName: process.env.AZURE_SIGNING_ACCOUNT,
+      certificateProfileName: process.env.AZURE_SIGNING_PROFILE,
+      // The certificate's subject, the validated company name: installed apps check that an
+      // update's installer was signed by it.
+      publisherName: process.env.AZURE_SIGNING_PUBLISHER,
+    }
+  : null
+
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
   appId: 'ai.brigade.desktop',
@@ -55,6 +69,7 @@ module.exports = {
   win: {
     icon: 'assets/icon.ico',
     target: [{ target: 'nsis', arch: ['x64'] }],
+    azureSignOptions: azure,
   },
   nsis: {
     artifactName: 'Brigade-Setup.${ext}',

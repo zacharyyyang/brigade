@@ -1,14 +1,23 @@
 'use client'
-import type { TeammateHarness } from '@brigade/contracts'
-import { TriangleAlert } from 'lucide-react'
+import type { BrowserProfileSummary, TeammateHarness } from '@brigade/contracts'
+import { Globe, TriangleAlert } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { useDashboard } from '@/components/dashboard'
 import { ModelSelect, type ModelChoice } from '@/components/model-select'
 import { Button } from '@/components/ui/button'
 import { ActivityIndicator } from '@/components/ui/activity-indicator'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import type { Teammate } from '@/lib/api'
+import { useApi, type Teammate } from '@/lib/api'
 
 export type TeammateInput = {
   name: string
@@ -18,6 +27,7 @@ export type TeammateInput = {
   instructions: string
   harness: TeammateHarness
   model: string | null
+  defaultBrowserProfileId?: string | null
 }
 
 export function TeammateForm({
@@ -32,6 +42,7 @@ export function TeammateForm({
   /** On the left of the submit button, e.g. Archive. */
   footer?: ReactNode
 }) {
+  const { me } = useDashboard()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const saved: ModelChoice | undefined = initial && {
@@ -40,6 +51,14 @@ export function TeammateForm({
   }
   const [{ harness, model }, setChoice] = useState<ModelChoice>(
     saved ?? { harness: 'claude_code', model: null },
+  )
+  const sharedBrowsersOn = Boolean(initial && me.features?.includes('shared_browsers'))
+  const profiles = useApi<BrowserProfileSummary[]>(sharedBrowsersOn ? '/browser-profiles' : null)
+  const grantedProfiles = (profiles.data ?? []).filter(
+    (p) => initial && (p.access === 'all' || p.teammateIds.includes(initial.id)),
+  )
+  const [defaultBrowserProfileId, setDefaultBrowserProfileId] = useState<string | null>(
+    initial?.defaultBrowserProfileId ?? null,
   )
 
   async function submit(form: FormData) {
@@ -54,6 +73,7 @@ export function TeammateForm({
         instructions: String(form.get('instructions') ?? ''),
         harness,
         model,
+        ...(sharedBrowsersOn ? { defaultBrowserProfileId } : {}),
       })
     } catch (e) {
       setError((e as Error).message)
@@ -144,12 +164,40 @@ export function TeammateForm({
         {harness === 'pi' && (
           <p className="flex items-start gap-1.5 text-xs text-warning">
             <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-            Pi runs on the same Claude and ChatGPT accounts as your other teammates. The providers
-            don’t allow other apps to use these logins and may suspend the account. Pi has no
+            Pi runs on the same Claude and ChatGPT accounts as your other teammates. Those providers
+            don’t allow other apps to use these logins and may suspend the account. Its OpenRouter
+            models run on an OpenRouter key instead, which you add under Accounts. Pi has no
             sub-agents and can’t answer a message on the side while it works.
           </p>
         )}
       </div>
+      {sharedBrowsersOn && (grantedProfiles.length > 0 || defaultBrowserProfileId) && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="default-browser">Default browser</Label>
+          <Select
+            value={defaultBrowserProfileId ?? 'private'}
+            onValueChange={(v) => setDefaultBrowserProfileId(v === 'private' ? null : v)}
+          >
+            <SelectTrigger id="default-browser">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="private">Private browser (default)</SelectItem>
+              {grantedProfiles.length > 0 && <SelectSeparator />}
+              {grantedProfiles.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  <Globe className="size-3.5 text-muted-foreground" aria-hidden />
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Used for new threads on your cloud computer unless another browser is picked in the
+            composer.
+          </p>
+        </div>
+      )}
       {error && <p className="text-sm text-destructive-text">{error}</p>}
       <div className="flex items-center justify-end gap-3 border-t pt-5">
         {footer}

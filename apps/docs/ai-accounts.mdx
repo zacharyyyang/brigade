@@ -1,10 +1,11 @@
 ---
 title: 'AI accounts'
-description: 'Sign in your Claude and ChatGPT plans, stack several, and see what happens when one runs out.'
+description: 'Sign in your Claude, ChatGPT and Google plans or add an OpenRouter key, stack several, and see what happens when one runs out.'
 ---
 
-Teammates run on your own Claude plan (for Claude Code) or ChatGPT plan (for Codex). Brigade never bills you for AI
-usage and never uses a pay-per-use API key. You manage your plans in **Settings → AI Accounts**.
+Teammates run on your own Claude plan (for Claude Code), ChatGPT plan (for Codex) or Google AI plan (for
+Antigravity), or on an API key you add yourself (for Pi). Brigade never bills you for AI usage. You manage your
+accounts in **Settings → AI Accounts**.
 
 ## Add an account
 
@@ -88,11 +89,35 @@ percentage used and when it resets. A meter turns amber from 80%.
 The **Usage** row in your avatar menu shows the same at a glance, with **See what used it** and **Manage accounts**.
 Usage appears after a teammate's next turn. See [Usage and limits](/usage-and-limits).
 
+A plan signed in on several computers (your Mac and the cloud computer) has one account per computer but one usage:
+the **Usage** menu shows it once, with the computers it is on below its email. Accounts other members shared on the cloud computer show under **Shared by** and their
+name. A limit that has reset since its last reading shows 0%.
+
 ## Models and accounts
 
 Each teammate has a model, picked on its **Profile** tab: a Claude model runs on a Claude account, a Codex model on a
 ChatGPT account. **Default** uses the account's own default model for Claude. If you have no ready account of the
 teammate's kind on the computer, the composer says so with a link to add one. See [Teammates](/teammates#models).
+
+## Gemini, OpenRouter and other models
+
+Besides Claude Code and Codex, a teammate can run on two more agents, picked with its model on its **Profile** tab.
+
+**Antigravity**, Google's own agent, runs Gemini models on a Google account with a Google AI Pro or Ultra plan.
+Choose **Add Antigravity account**, sign in with Google, and paste the code back. It runs on macOS and Linux
+computers, including the cloud computer, but not on Windows. Google's guidance allows other apps to drive it only
+while a person drives the session, which routines and background work go past: Google may suspend an account used
+this way.
+
+**Pi** runs models you pay for by API key:
+
+- **OpenRouter**: choose **Add OpenRouter account** and paste a key from OpenRouter's keys page. Pi then runs
+  OpenRouter's models (Claude, Kimi, GLM, Qwen, Grok, Gemini, DeepSeek) on it, billed to your OpenRouter credits.
+- **Any OpenAI-compatible API** (Together, Groq, DeepInfra, your own vLLM or Ollama): choose **Add OpenAI-compatible
+  endpoint**, enter its address, then paste its key, or choose **No key needed** for a local server. Its models show
+  under Pi. From the cloud computer, only public `https` addresses work; a local Ollama works from your own computer.
+
+Your key stays on the computer and never reaches the teammate's files or commands.
 
 ## Manage accounts
 

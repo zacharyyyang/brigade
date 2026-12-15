@@ -41,6 +41,8 @@ import {
   KEPT_HEADERS,
   listHeadersOf,
   messageIds,
+  relayedFor,
+  senderHeaders,
 } from './text.js'
 
 /** Mail left in its box is deleted after this. */
@@ -242,7 +244,8 @@ export const processMail = (id: string) =>
         !read.aliasId &&
         read.sender !== 'member' &&
         read.sender !== 'brigade' &&
-        !read.contactId
+        !read.contactId &&
+        !rewrittenByOwnList(read)
       ) {
         const contactId = await contactFor(db, read.fromAddress, read.fromName)
         if (contactId)
@@ -268,6 +271,23 @@ export const processMail = (id: string) =>
     }
   })
 
+/**
+ * Relayed From the mailbox's own address by a list at it, in someone else's name (relayedFor):
+ * the From is the list's, shared by everyone it relays.
+ */
+function rewrittenByOwnList(row: {
+  fromAddress: string
+  headers: unknown
+  address: { publicAddress: string | null }
+}) {
+  const own = row.address.publicAddress?.toLowerCase()
+  return (
+    !!own &&
+    row.fromAddress === own &&
+    !!relayedFor((row.headers ?? {}) as Record<string, string>, own)
+  )
+}
+
 /** Its words, headers, authentication, sender and conversation, from Resend's full email. */
 async function readMail(db: ScopedDb, scope: Scope, row: Row): Promise<Row> {
   const email = await receivedEmail(row.resendId!)
@@ -286,7 +306,20 @@ async function readMail(db: ScopedDb, scope: Scope, row: Row): Promise<Row> {
   const text = (email.text?.trim() ? email.text : htmlToText(email.html)).slice(0, TEXT_MAX)
   const inReplyTo = messageIds(headerOf(email.headers, 'in-reply-to'))[0] ?? null
   const references = messageIds(headerOf(email.headers, 'references')).slice(-50)
-  const sender = await senderOf(db, scope, email.from, fromName, email.authentication)
+  // Relayed From the address by a list at it, in someone else's name: the mail server proved the
+  // list, not who wrote it, so never a member; and the address is everyone's the list relays, so
+  // never one contact's either.
+  const relayed = rewrittenByOwnList({
+    fromAddress: bareAddress(email.from),
+    headers,
+    address: row.address,
+  })
+  const sender: Sender = relayed
+    ? {
+        kind: 'unknown',
+        line: `${fromName ? `${fromName} ` : ''}<${bareAddress(email.from)}>, relayed by the list at this address in someone else's name`,
+      }
+    : await senderOf(db, scope, email.from, fromName, email.authentication)
   const project = await replyProject(db, row, [inReplyTo, ...references])
   const conversationId = await conversationOf(db, project ? { ...row, ...project } : row, [
     inReplyTo,
@@ -316,7 +349,7 @@ async function readMail(db: ScopedDb, scope: Scope, row: Row): Promise<Row> {
       text,
       headers,
       authentication: email.authentication ?? undefined,
-      automatic: automaticHeaders(headers),
+      automatic: automaticHeaders(senderHeaders(headers, row.address.publicAddress)),
       messageId: email.message_id ?? row.messageId,
       inReplyTo,
       references,
@@ -429,8 +462,11 @@ async function deliverMail(db: ScopedDb, scope: Scope, row: Row): Promise<Outcom
   // Brigade's test mail (Settings › Apps › Email): it arrived, which is all it is for.
   if ((row.headers as Record<string, string>)['x-brigade-test']) return { route: 'test' }
 
-  // A reply a person sent from Gmail, copied here by their own rule: theirs, not a new mail.
-  if (address.publicAddress && row.fromAddress === address.publicAddress.toLowerCase())
+  // A reply a person sent from Gmail, copied here by their own rule, or mail sent from the address
+  // that a list at it relayed back: theirs, not a new mail. Not mail a list at the address (a
+  // Google Group) relayed From the address in someone else's name (relayedFor).
+  const own = address.publicAddress?.toLowerCase()
+  if (own && row.fromAddress === own && !relayedFor(row.headers as Record<string, string>, own))
     return { route: 'own_copy', note: 'a reply sent from the address itself' }
 
   // The same mail came to another box of this workspace first (a copy to two addresses).
@@ -585,7 +621,7 @@ async function deliverMail(db: ScopedDb, scope: Scope, row: Row): Promise<Outcom
     noise: await noiseOf(db, {
       fromAddress: row.fromAddress,
       aliasId: row.aliasId,
-      bulk: bulkHeaders(headers),
+      bulk: bulkHeaders(senderHeaders(headers, address.publicAddress)),
       bounce,
     }),
   }

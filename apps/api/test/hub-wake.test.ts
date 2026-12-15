@@ -38,9 +38,10 @@ class SleepyHost implements HubHost {
   }
 }
 
+const sent: string[] = []
 const socket = (id: string) => ({
   id,
-  send() {},
+  send: (text: string) => void sent.push(`${id} ${text}`),
   close: () => void closed.push(id),
 })
 
@@ -68,11 +69,13 @@ function connect(hub: InstanceType<typeof WorkspaceHub>, id: string) {
 /** The hub after it hibernated: a new one, with its runners made again from their sockets. */
 function wake() {
   const hub = new WorkspaceHub('ws', new SleepyHost())
+  const conns = new Map<string, RunnerConn>()
   for (const state of kept.values()) {
     const conn = wokenRunner(state, socket(state.id))
-    hub.runners.set(conn.computerId, conn)
+    hub.adoptRunner(conn)
+    conns.set(conn.id, conn)
   }
-  return hub
+  return Object.assign(hub, { conns })
 }
 
 test('a runner silent across a hibernation is forgotten at the tick that wakes the hub', async () => {
@@ -127,6 +130,45 @@ test("a hub object's threads waiting reach the checks without waking it, and are
     hub.setEventsWaiting('laptop', new Map([['thread-1', since]]), new Set(['thread-1']))
     mock.timers.tick(REPORT_FRESH_MS)
     assert.deepEqual(threadsWaitingEverywhere(), [])
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+// Dec 1, 2026, 17:11 and 21:20 UTC: a member's Mac slept, its hub forgot the silent runner and
+// closed its socket. Awake minutes later, the runner talked on that socket before it heard the
+// close: its events were taken, their acks dropped on the closed socket, and its stale report of
+// events waiting for ten minutes alerted, though every event was stored.
+test('a runner forgotten while its computer slept is not heard on its old socket, even after a wake', async () => {
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  try {
+    kept.clear()
+    answered.clear()
+    closed.length = 0
+    sent.length = 0
+    const before = new WorkspaceHub('ws', new SleepyHost())
+    connect(before, 'mac')
+    mock.timers.tick(SILENT_MS + 30_000)
+    const asleep = wake()
+    await inHub(asleep, () => asleep.tick(Date.now()))
+    assert.deepEqual(closed, ['mac'])
+    // Its hub hibernates and wakes again as the Mac does: not the computer's runner again.
+    mock.timers.tick(8 * 60_000)
+    const hub = wake()
+    assert.ok(!hub.runners.has('computer-mac'), 'not taken back')
+    const mac = hub.conns.get('mac')!
+    const since = new Date(Date.now() - 10 * 60_000).toISOString()
+    await inHub(hub, () =>
+      onRunnerMessage(
+        hub,
+        mac,
+        JSON.stringify({ type: 'events.waiting', threads: [{ sessionId: 's1', since }] }),
+      ),
+    )
+    assert.deepEqual([...hub.waitingOn('computer-mac')], [], 'its report is not noted')
+    assert.deepEqual(closed, ['mac', 'mac'], 'closed again: it connects anew')
+    assert.ok(mac.heardAt < Date.now() - SILENT_MS, 'not heard')
+    assert.deepEqual(sent, [])
   } finally {
     mock.timers.reset()
   }

@@ -22,6 +22,8 @@ import {
   machineAgyLogin,
   signInDir,
 } from './harness/antigravity.js'
+import { EndpointLogin } from './endpoint.js'
+import { commitsEnded, KeyLogin } from './openrouter.js'
 import { shareAccount } from './teammates.js'
 import { harnessEnv } from './harness/env.js'
 import { vendorCli, type Vendor } from './vendor-cli.js'
@@ -51,7 +53,13 @@ function configEnv(account: AccountRef): Record<string, string> {
   const dir = accountDir(account)
   if (!dir) return {}
   // Antigravity's folder is given per turn, with its login copied there (harness/antigravity.ts).
-  if (account.provider === 'antigravity') return {}
+  // An OpenRouter or endpoint key is read by Pi in the runner itself (harness/pi.ts), never a CLI.
+  if (
+    account.provider === 'antigravity' ||
+    account.provider === 'openrouter' ||
+    account.provider === 'endpoint'
+  )
+    return {}
   return account.provider === 'codex' ? { CODEX_HOME: dir } : { CLAUDE_CONFIG_DIR: dir }
 }
 
@@ -61,7 +69,7 @@ function configEnv(account: AccountRef): Record<string, string> {
  */
 export function accountToken(account: AccountRef): Record<string, string> {
   const dir = accountDir(account)
-  if (!dir || account.provider === 'codex' || account.provider === 'antigravity') return {}
+  if (!dir || account.provider !== 'claude_code') return {}
   try {
     const token = readFileSync(join(dir, TOKEN_FILE), 'utf8').trim()
     return token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {}
@@ -122,7 +130,20 @@ const find = (lines: string[], pattern: RegExp) =>
   lines.map((line) => line.match(pattern)).find(Boolean)
 
 type Prompt = { url: string; userCode?: string; flow: 'paste' | 'device' }
-type Done = { ok: boolean; error?: string; email?: string; plan?: string }
+/** Who a login is signed in as (account.identity): never the credential. */
+export type Identity = { email?: string; plan?: string; org?: string }
+type Done = { ok: boolean; error?: string; models?: string[] } & Identity
+
+/**
+ * Antigravity's sign-in: bypasses the OS Keychain/keyring so that it saves its login in its
+ * folder's file for keepLogin, never over the machine's own login (harness/antigravity.ts).
+ */
+function antigravitySignInEnv(): Record<string, string> {
+  return {
+    AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+  }
+}
 
 /** One running vendor login. */
 class Login {
@@ -140,7 +161,8 @@ class Login {
 
   constructor(
     readonly account: AccountRef,
-    private readonly dir: string,
+    /** The account's folder; null for the machine's own Claude login, which is never removed. */
+    private readonly dir: string | null,
     private readonly onPrompt: (prompt: Prompt) => void,
     private readonly onDone: (done: Done) => void,
     /** The vendor CLI: its program and first arguments (vendor-cli.ts). */
@@ -159,7 +181,7 @@ class Login {
               '--login',
               '--disable-telemetry',
               '--gemini-dir',
-              join(dir, signInDir(this.attempt)),
+              join(dir!, signInDir(this.attempt)),
             ],
           ]
         : account.provider === 'codex'
@@ -175,7 +197,7 @@ class Login {
       env: harnessEnv({
         ...configEnv(account),
         BROWSER: 'false',
-        ...(account.provider === 'antigravity' ? { AGY_CLI_DISABLE_AUTO_UPDATE: '1' } : {}),
+        ...(account.provider === 'antigravity' ? antigravitySignInEnv() : {}),
       }),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
@@ -293,18 +315,19 @@ class Login {
         // Only while it is still the account's sign-in: a newer one replaced it, it saves nothing.
         return this.finish({
           ok: true,
-          ...(await keepLogin(this.dir, this.attempt, () => !this.finished)),
+          ...(await keepLogin(this.dir!, this.attempt, () => !this.finished)),
         })
       } catch (error) {
         return this.finish({ ok: false, error: `Could not save the sign-in: ${String(error)}` })
       }
     }
-    if (CLOUD) await shareAccount(this.account.id)
+    if (CLOUD && this.dir) await shareAccount(this.account.id)
     this.finish({ ok: true, ...(await identity(this.account)) })
   }
 
   /** Only the runner can read it; a login from before tokens is removed. */
   private async saveToken(token: string) {
+    if (!this.dir) throw new Error("The machine's own login has no folder of Brigade's")
     const file = join(this.dir, TOKEN_FILE)
     await writeFile(file, token + '\n', { mode: 0o600 })
     await chmod(file, 0o600)
@@ -329,7 +352,8 @@ class Login {
     clearTimeout(this.quiet)
     clearTimeout(this.due)
     this.onDone(done)
-    if (done.ok || keepDir) return
+    // The machine's own login: a failed sign-in leaves it as it was, never deleted.
+    if (done.ok || keepDir || !this.dir) return
     // Antigravity's sign-in has a folder of its own: the account's login and conversations stay.
     if (this.account.provider === 'antigravity')
       void rm(join(this.dir, signInDir(this.attempt)), { recursive: true, force: true })
@@ -337,21 +361,30 @@ class Login {
   }
 }
 
-/** Who the account is signed in as, from the CLI's own status command. Never the credential. */
-async function identity(account: AccountRef): Promise<{ email?: string; plan?: string }> {
-  if (account.provider === 'codex' || account.provider === 'antigravity') return {}
+/** What `claude auth status --json` says of whom it is signed in as. */
+type ClaudeStatus = {
+  loggedIn?: boolean
+  email?: string
+  subscriptionType?: string
+  orgId?: string
+}
+
+const claudeIdentity = (status: ClaudeStatus): Identity => ({
+  ...(status.email ? { email: status.email } : {}),
+  ...(status.subscriptionType ? { plan: status.subscriptionType } : {}),
+  ...(status.orgId ? { org: status.orgId } : {}),
+})
+
+/**
+ * Who a Claude account is signed in as, from the CLI's own status command. Never the credential.
+ * Nothing for a long-lived token (a workspace computer's), which cannot tell.
+ */
+export async function identity(account: AccountRef): Promise<Identity> {
+  if (account.provider !== 'claude_code') return {}
   const out = await run('claude', ['auth', 'status', '--json'], configEnv(account))
   if (out === undefined) return {}
   try {
-    const status = JSON.parse(out) as {
-      loggedIn?: boolean
-      email?: string
-      subscriptionType?: string
-    }
-    return {
-      ...(status.email ? { email: status.email } : {}),
-      ...(status.subscriptionType ? { plan: status.subscriptionType } : {}),
-    }
+    return claudeIdentity(JSON.parse(out) as ClaudeStatus)
   } catch {
     return {}
   }
@@ -373,16 +406,13 @@ const loginFile = (vendor: Vendor, home = homedir()) =>
  * login file does, and the turn's own copy of the CLI signs in with it.
  */
 export async function machineLogins(home = homedir()): Promise<
-  {
+  ({
     provider: 'claude_code' | 'codex' | 'antigravity'
     loggedIn: boolean
-    email?: string
-    plan?: string
-  }[]
+  } & Identity)[]
 > {
   const fileOnly = async (vendor: Vendor) =>
     WINDOWS && !(await vendorCli(vendor)) ? existsSync(loginFile(vendor, home)) : undefined
-  type ClaudeStatus = { loggedIn?: boolean; email?: string; subscriptionType?: string }
   const claudeFile = await fileOnly('claude')
   const claude: ClaudeStatus =
     claudeFile !== undefined
@@ -402,8 +432,7 @@ export async function machineLogins(home = homedir()): Promise<
     {
       provider: 'claude_code',
       loggedIn: claude.loggedIn === true,
-      ...(claude.email ? { email: claude.email } : {}),
-      ...(claude.subscriptionType ? { plan: claude.subscriptionType } : {}),
+      ...claudeIdentity(claude),
     },
     { provider: 'codex', loggedIn: codex },
     // Antigravity's once it was ever there, signed in or out since: an API from before Antigravity
@@ -453,7 +482,7 @@ async function run(
 }
 
 export class Accounts {
-  private logins = new Map<string, Login>()
+  private logins = new Map<string, Login | KeyLogin | EndpointLogin>()
   /**
    * Sign-ins waiting for their CLI to install (Windows' first one): cancelled meanwhile, or given
    * way to a newer one for the same account, they never start.
@@ -464,14 +493,28 @@ export class Accounts {
     private readonly send: {
       prompt: (loginId: string, prompt: Prompt) => void
       done: (loginId: string, done: Done) => void
+      /** It waits for its CLI to install first, before any prompt (account.login.progress). */
+      progress?: (loginId: string, step: 'installing') => void
     },
     /** The vendor CLI for a sign-in, installed if need be (vendor-cli.ts); tests give their own. */
     private readonly cliFor: typeof vendorCli = vendorCli,
+    /**
+     * OpenRouter's API, for the key check (openrouter.ts), and an endpoint's models; tests give
+     * their own. Without one, an endpoint is called through the runner's guarded way out
+     * (endpoint-net.ts), never plain fetch.
+     */
+    private readonly fetcher?: typeof fetch,
   ) {}
 
-  async start(loginId: string, account: AccountRef) {
+  /** `baseUrl`: an OpenAI-compatible endpoint's address, for its sign-in (endpoint.ts). */
+  async start(loginId: string, account: AccountRef, baseUrl?: string) {
     const dir = accountDir(account)
-    if (!dir) throw new Error("The machine's own login is managed on the machine")
+    // The machine's own login: only Claude's, on a member's computer, signs in again from here,
+    // with the machine's CLI into its usual place (its keychain on a Mac), as `claude auth login`
+    // in a terminal would. A cloud computer's logins are all Brigade's own.
+    const machine = !dir
+    if (machine && (account.provider !== 'claude_code' || CLOUD))
+      throw new Error("The machine's own login is managed on the machine")
     // A sign-in the API lost (it restarted) would otherwise time out later and delete this one's login.
     const replace = () => {
       for (const login of this.logins.values())
@@ -480,23 +523,46 @@ export class Accounts {
         if (waiting.account.id === account.id) waiting.cancelled = true
     }
     replace()
+    // An OpenRouter account or an OpenAI-compatible endpoint: no CLI, the key is pasted and
+    // checked (openrouter.ts, endpoint.ts).
+    if (account.provider === 'openrouter' || account.provider === 'endpoint') {
+      if (account.provider === 'endpoint' && !baseUrl)
+        throw new Error('This endpoint has no address: add it again under Accounts.')
+      await mkdir(dir!, { recursive: true, mode: 0o700 })
+      const prompt = (p: Prompt) => this.send.prompt(loginId, p)
+      const done = (d: Done) => {
+        this.logins.delete(loginId)
+        this.send.done(loginId, d)
+      }
+      this.logins.set(
+        loginId,
+        account.provider === 'endpoint'
+          ? new EndpointLogin(account, dir!, baseUrl!, prompt, done, LOGIN_TIMEOUT_MS, this.fetcher)
+          : new KeyLogin(account, dir!, prompt, done, LOGIN_TIMEOUT_MS, this.fetcher ?? fetch),
+      )
+      return
+    }
     const waiting = { account, cancelled: false }
     this.installing.set(loginId, waiting)
     let cli: [string, string[]] | undefined
     try {
-      await mkdir(dir, { recursive: true, mode: 0o700 })
+      if (dir) await mkdir(dir, { recursive: true, mode: 0o700 })
       // Codex on a member's machine: the harnesses' own copy, whatever version the machine has
       // (vendor-cli.ts), which may have to be installed first, a minute or two, once. Claude's
       // sign-in, status and sign-out (its keychain on a Mac) stay with the machine's CLI, off
       // Windows, when it has one; without (only the Claude app), the harnesses' copy, installed
       // too; a cloud computer's are Brigade's own already. Antigravity's is the runner's own
       // pinned copy, downloaded on first use.
+      // Its page says so while it installs, which looked stuck otherwise (people removed the
+      // sign-in within a minute, before its link came).
+      const onInstall = () => this.send.progress?.(loginId, 'installing')
       cli =
         account.provider === 'antigravity'
-          ? [await installAgy(), []]
+          ? [await installAgy({ onInstall }), []]
           : await this.cliFor(account.provider === 'codex' ? 'codex' : 'claude', {
               install: true,
               own: account.provider === 'codex' && !CLOUD,
+              onInstall,
             })
     } finally {
       this.installing.delete(loginId)
@@ -516,6 +582,11 @@ export class Accounts {
       cli,
     )
     this.logins.set(loginId, login)
+  }
+
+  /** The sign-ins it runs now, their CLI's install included (hello's signIns). */
+  get running() {
+    return [...this.logins.keys(), ...this.installing.keys()]
   }
 
   /** A sign-in is in progress. */
@@ -546,6 +617,16 @@ export class Accounts {
     if (account.provider === 'antigravity') {
       await fenceRemoved(account.id)
       return cleanRemoved({ accountsDir: ACCOUNTS_DIR, copies: CLOUD })
+    }
+    // An OpenRouter or endpoint key has nothing to sign out of: it goes with its folder (the person
+    // may also delete it on OpenRouter, or the endpoint's own site). Its sign-in under way first
+    // stops, and a key whose rename was already under way lands before the folder goes: no key
+    // is written into it once removed.
+    if (account.provider === 'openrouter' || account.provider === 'endpoint') {
+      for (const login of this.logins.values())
+        if (login.account.id === account.id) login.cancel('Removed')
+      await commitsEnded(dir)
+      return void (await rm(dir, { recursive: true, force: true }))
     }
     await run(
       account.provider === 'codex' ? 'codex' : 'claude',

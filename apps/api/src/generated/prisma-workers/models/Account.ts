@@ -35,10 +35,14 @@ export type AccountMinAggregateOutputType = {
   label: string | null
   email: string | null
   plan: string | null
+  vendorOrg: string | null
   status: $Enums.AccountStatus | null
   exhaustedUntil: Date | null
+  removingAt: Date | null
   isDefault: boolean | null
   lastUsageAt: Date | null
+  defaultModel: string | null
+  included: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -54,10 +58,14 @@ export type AccountMaxAggregateOutputType = {
   label: string | null
   email: string | null
   plan: string | null
+  vendorOrg: string | null
   status: $Enums.AccountStatus | null
   exhaustedUntil: Date | null
+  removingAt: Date | null
   isDefault: boolean | null
   lastUsageAt: Date | null
+  defaultModel: string | null
+  included: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -72,12 +80,17 @@ export type AccountCountAggregateOutputType = {
   source: number
   label: number
   email: number
+  endpoint: number
   plan: number
+  vendorOrg: number
   status: number
   exhaustedUntil: number
+  removingAt: number
   isDefault: number
   lastUsage: number
   lastUsageAt: number
+  defaultModel: number
+  included: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -95,10 +108,14 @@ export type AccountMinAggregateInputType = {
   label?: true
   email?: true
   plan?: true
+  vendorOrg?: true
   status?: true
   exhaustedUntil?: true
+  removingAt?: true
   isDefault?: true
   lastUsageAt?: true
+  defaultModel?: true
+  included?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -114,10 +131,14 @@ export type AccountMaxAggregateInputType = {
   label?: true
   email?: true
   plan?: true
+  vendorOrg?: true
   status?: true
   exhaustedUntil?: true
+  removingAt?: true
   isDefault?: true
   lastUsageAt?: true
+  defaultModel?: true
+  included?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -132,12 +153,17 @@ export type AccountCountAggregateInputType = {
   source?: true
   label?: true
   email?: true
+  endpoint?: true
   plan?: true
+  vendorOrg?: true
   status?: true
   exhaustedUntil?: true
+  removingAt?: true
   isDefault?: true
   lastUsage?: true
   lastUsageAt?: true
+  defaultModel?: true
+  included?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -225,12 +251,17 @@ export type AccountGroupByOutputType = {
   source: $Enums.AccountSource
   label: string
   email: string | null
+  endpoint: runtime.JsonValue | null
   plan: string | null
+  vendorOrg: string | null
   status: $Enums.AccountStatus
   exhaustedUntil: Date | null
+  removingAt: Date | null
   isDefault: boolean
   lastUsage: runtime.JsonValue | null
   lastUsageAt: Date | null
+  defaultModel: string | null
+  included: boolean
   createdAt: Date
   updatedAt: Date
   _count: AccountCountAggregateOutputType | null
@@ -266,12 +297,17 @@ export type AccountWhereInput = {
   source?: Prisma.EnumAccountSourceFilter<"Account"> | $Enums.AccountSource
   label?: Prisma.StringFilter<"Account"> | string
   email?: Prisma.StringNullableFilter<"Account"> | string | null
+  endpoint?: Prisma.JsonNullableFilter<"Account">
   plan?: Prisma.StringNullableFilter<"Account"> | string | null
+  vendorOrg?: Prisma.StringNullableFilter<"Account"> | string | null
   status?: Prisma.EnumAccountStatusFilter<"Account"> | $Enums.AccountStatus
   exhaustedUntil?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
+  removingAt?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
   isDefault?: Prisma.BoolFilter<"Account"> | boolean
   lastUsage?: Prisma.JsonNullableFilter<"Account">
   lastUsageAt?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
+  defaultModel?: Prisma.StringNullableFilter<"Account"> | string | null
+  included?: Prisma.BoolFilter<"Account"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Account"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Account"> | Date | string
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
@@ -291,12 +327,17 @@ export type AccountOrderByWithRelationInput = {
   source?: Prisma.SortOrder
   label?: Prisma.SortOrder
   email?: Prisma.SortOrderInput | Prisma.SortOrder
+  endpoint?: Prisma.SortOrderInput | Prisma.SortOrder
   plan?: Prisma.SortOrderInput | Prisma.SortOrder
+  vendorOrg?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   exhaustedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  removingAt?: Prisma.SortOrderInput | Prisma.SortOrder
   isDefault?: Prisma.SortOrder
   lastUsage?: Prisma.SortOrderInput | Prisma.SortOrder
   lastUsageAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  defaultModel?: Prisma.SortOrderInput | Prisma.SortOrder
+  included?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
@@ -319,12 +360,17 @@ export type AccountWhereUniqueInput = Prisma.AtLeast<{
   source?: Prisma.EnumAccountSourceFilter<"Account"> | $Enums.AccountSource
   label?: Prisma.StringFilter<"Account"> | string
   email?: Prisma.StringNullableFilter<"Account"> | string | null
+  endpoint?: Prisma.JsonNullableFilter<"Account">
   plan?: Prisma.StringNullableFilter<"Account"> | string | null
+  vendorOrg?: Prisma.StringNullableFilter<"Account"> | string | null
   status?: Prisma.EnumAccountStatusFilter<"Account"> | $Enums.AccountStatus
   exhaustedUntil?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
+  removingAt?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
   isDefault?: Prisma.BoolFilter<"Account"> | boolean
   lastUsage?: Prisma.JsonNullableFilter<"Account">
   lastUsageAt?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
+  defaultModel?: Prisma.StringNullableFilter<"Account"> | string | null
+  included?: Prisma.BoolFilter<"Account"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Account"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Account"> | Date | string
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
@@ -344,12 +390,17 @@ export type AccountOrderByWithAggregationInput = {
   source?: Prisma.SortOrder
   label?: Prisma.SortOrder
   email?: Prisma.SortOrderInput | Prisma.SortOrder
+  endpoint?: Prisma.SortOrderInput | Prisma.SortOrder
   plan?: Prisma.SortOrderInput | Prisma.SortOrder
+  vendorOrg?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   exhaustedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  removingAt?: Prisma.SortOrderInput | Prisma.SortOrder
   isDefault?: Prisma.SortOrder
   lastUsage?: Prisma.SortOrderInput | Prisma.SortOrder
   lastUsageAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  defaultModel?: Prisma.SortOrderInput | Prisma.SortOrder
+  included?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.AccountCountOrderByAggregateInput
@@ -370,12 +421,17 @@ export type AccountScalarWhereWithAggregatesInput = {
   source?: Prisma.EnumAccountSourceWithAggregatesFilter<"Account"> | $Enums.AccountSource
   label?: Prisma.StringWithAggregatesFilter<"Account"> | string
   email?: Prisma.StringNullableWithAggregatesFilter<"Account"> | string | null
+  endpoint?: Prisma.JsonNullableWithAggregatesFilter<"Account">
   plan?: Prisma.StringNullableWithAggregatesFilter<"Account"> | string | null
+  vendorOrg?: Prisma.StringNullableWithAggregatesFilter<"Account"> | string | null
   status?: Prisma.EnumAccountStatusWithAggregatesFilter<"Account"> | $Enums.AccountStatus
   exhaustedUntil?: Prisma.DateTimeNullableWithAggregatesFilter<"Account"> | Date | string | null
+  removingAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Account"> | Date | string | null
   isDefault?: Prisma.BoolWithAggregatesFilter<"Account"> | boolean
   lastUsage?: Prisma.JsonNullableWithAggregatesFilter<"Account">
   lastUsageAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Account"> | Date | string | null
+  defaultModel?: Prisma.StringNullableWithAggregatesFilter<"Account"> | string | null
+  included?: Prisma.BoolWithAggregatesFilter<"Account"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Account"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Account"> | Date | string
 }
@@ -387,12 +443,17 @@ export type AccountCreateInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutAccountsInput
@@ -412,12 +473,17 @@ export type AccountUncheckedCreateInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutAccountInput
@@ -431,12 +497,17 @@ export type AccountUpdateInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutAccountsNestedInput
@@ -456,12 +527,17 @@ export type AccountUncheckedUpdateInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutAccountNestedInput
@@ -478,12 +554,17 @@ export type AccountCreateManyInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -495,12 +576,17 @@ export type AccountUpdateManyMutationInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -515,12 +601,17 @@ export type AccountUncheckedUpdateManyInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -550,12 +641,17 @@ export type AccountCountOrderByAggregateInput = {
   source?: Prisma.SortOrder
   label?: Prisma.SortOrder
   email?: Prisma.SortOrder
+  endpoint?: Prisma.SortOrder
   plan?: Prisma.SortOrder
+  vendorOrg?: Prisma.SortOrder
   status?: Prisma.SortOrder
   exhaustedUntil?: Prisma.SortOrder
+  removingAt?: Prisma.SortOrder
   isDefault?: Prisma.SortOrder
   lastUsage?: Prisma.SortOrder
   lastUsageAt?: Prisma.SortOrder
+  defaultModel?: Prisma.SortOrder
+  included?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -571,10 +667,14 @@ export type AccountMaxOrderByAggregateInput = {
   label?: Prisma.SortOrder
   email?: Prisma.SortOrder
   plan?: Prisma.SortOrder
+  vendorOrg?: Prisma.SortOrder
   status?: Prisma.SortOrder
   exhaustedUntil?: Prisma.SortOrder
+  removingAt?: Prisma.SortOrder
   isDefault?: Prisma.SortOrder
   lastUsageAt?: Prisma.SortOrder
+  defaultModel?: Prisma.SortOrder
+  included?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -590,10 +690,14 @@ export type AccountMinOrderByAggregateInput = {
   label?: Prisma.SortOrder
   email?: Prisma.SortOrder
   plan?: Prisma.SortOrder
+  vendorOrg?: Prisma.SortOrder
   status?: Prisma.SortOrder
   exhaustedUntil?: Prisma.SortOrder
+  removingAt?: Prisma.SortOrder
   isDefault?: Prisma.SortOrder
   lastUsageAt?: Prisma.SortOrder
+  defaultModel?: Prisma.SortOrder
+  included?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -774,12 +878,17 @@ export type AccountCreateWithoutMemberInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutAccountsInput
@@ -797,12 +906,17 @@ export type AccountUncheckedCreateWithoutMemberInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutAccountInput
@@ -848,12 +962,17 @@ export type AccountScalarWhereInput = {
   source?: Prisma.EnumAccountSourceFilter<"Account"> | $Enums.AccountSource
   label?: Prisma.StringFilter<"Account"> | string
   email?: Prisma.StringNullableFilter<"Account"> | string | null
+  endpoint?: Prisma.JsonNullableFilter<"Account">
   plan?: Prisma.StringNullableFilter<"Account"> | string | null
+  vendorOrg?: Prisma.StringNullableFilter<"Account"> | string | null
   status?: Prisma.EnumAccountStatusFilter<"Account"> | $Enums.AccountStatus
   exhaustedUntil?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
+  removingAt?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
   isDefault?: Prisma.BoolFilter<"Account"> | boolean
   lastUsage?: Prisma.JsonNullableFilter<"Account">
   lastUsageAt?: Prisma.DateTimeNullableFilter<"Account"> | Date | string | null
+  defaultModel?: Prisma.StringNullableFilter<"Account"> | string | null
+  included?: Prisma.BoolFilter<"Account"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Account"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Account"> | Date | string
 }
@@ -865,12 +984,17 @@ export type AccountCreateWithoutWorkspaceInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   member: Prisma.MemberCreateNestedOneWithoutAccountsInput
@@ -888,12 +1012,17 @@ export type AccountUncheckedCreateWithoutWorkspaceInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutAccountInput
@@ -933,12 +1062,17 @@ export type AccountCreateWithoutComputerInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutAccountsInput
@@ -956,12 +1090,17 @@ export type AccountUncheckedCreateWithoutComputerInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutAccountInput
@@ -1001,12 +1140,17 @@ export type AccountCreateWithoutSessionsInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutAccountsInput
@@ -1025,12 +1169,17 @@ export type AccountUncheckedCreateWithoutSessionsInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   loginBackup?: Prisma.AccountLoginBackupUncheckedCreateNestedOneWithoutAccountInput
@@ -1059,12 +1208,17 @@ export type AccountUpdateWithoutSessionsInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutAccountsNestedInput
@@ -1083,12 +1237,17 @@ export type AccountUncheckedUpdateWithoutSessionsInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   loginBackup?: Prisma.AccountLoginBackupUncheckedUpdateOneWithoutAccountNestedInput
@@ -1101,12 +1260,17 @@ export type AccountCreateWithoutLoginBackupInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutAccountsInput
@@ -1125,12 +1289,17 @@ export type AccountUncheckedCreateWithoutLoginBackupInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutAccountInput
@@ -1159,12 +1328,17 @@ export type AccountUpdateWithoutLoginBackupInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutAccountsNestedInput
@@ -1183,12 +1357,17 @@ export type AccountUncheckedUpdateWithoutLoginBackupInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutAccountNestedInput
@@ -1203,12 +1382,17 @@ export type AccountCreateManyMemberInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1220,12 +1404,17 @@ export type AccountUpdateWithoutMemberInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutAccountsNestedInput
@@ -1243,12 +1432,17 @@ export type AccountUncheckedUpdateWithoutMemberInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutAccountNestedInput
@@ -1264,12 +1458,17 @@ export type AccountUncheckedUpdateManyWithoutMemberInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1283,12 +1482,17 @@ export type AccountCreateManyWorkspaceInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1300,12 +1504,17 @@ export type AccountUpdateWithoutWorkspaceInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   member?: Prisma.MemberUpdateOneRequiredWithoutAccountsNestedInput
@@ -1323,12 +1532,17 @@ export type AccountUncheckedUpdateWithoutWorkspaceInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutAccountNestedInput
@@ -1344,12 +1558,17 @@ export type AccountUncheckedUpdateManyWithoutWorkspaceInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1363,12 +1582,17 @@ export type AccountCreateManyComputerInput = {
   source?: $Enums.AccountSource
   label: string
   email?: string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: string | null
+  vendorOrg?: string | null
   status?: $Enums.AccountStatus
   exhaustedUntil?: Date | string | null
+  removingAt?: Date | string | null
   isDefault?: boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Date | string | null
+  defaultModel?: string | null
+  included?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1380,12 +1604,17 @@ export type AccountUpdateWithoutComputerInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutAccountsNestedInput
@@ -1403,12 +1632,17 @@ export type AccountUncheckedUpdateWithoutComputerInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutAccountNestedInput
@@ -1424,12 +1658,17 @@ export type AccountUncheckedUpdateManyWithoutComputerInput = {
   source?: Prisma.EnumAccountSourceFieldUpdateOperationsInput | $Enums.AccountSource
   label?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  endpoint?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   plan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vendorOrg?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumAccountStatusFieldUpdateOperationsInput | $Enums.AccountStatus
   exhaustedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  removingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   isDefault?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastUsage?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   lastUsageAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  defaultModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  included?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1475,12 +1714,17 @@ export type AccountSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   source?: boolean
   label?: boolean
   email?: boolean
+  endpoint?: boolean
   plan?: boolean
+  vendorOrg?: boolean
   status?: boolean
   exhaustedUntil?: boolean
+  removingAt?: boolean
   isDefault?: boolean
   lastUsage?: boolean
   lastUsageAt?: boolean
+  defaultModel?: boolean
+  included?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -1501,12 +1745,17 @@ export type AccountSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   source?: boolean
   label?: boolean
   email?: boolean
+  endpoint?: boolean
   plan?: boolean
+  vendorOrg?: boolean
   status?: boolean
   exhaustedUntil?: boolean
+  removingAt?: boolean
   isDefault?: boolean
   lastUsage?: boolean
   lastUsageAt?: boolean
+  defaultModel?: boolean
+  included?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -1524,12 +1773,17 @@ export type AccountSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   source?: boolean
   label?: boolean
   email?: boolean
+  endpoint?: boolean
   plan?: boolean
+  vendorOrg?: boolean
   status?: boolean
   exhaustedUntil?: boolean
+  removingAt?: boolean
   isDefault?: boolean
   lastUsage?: boolean
   lastUsageAt?: boolean
+  defaultModel?: boolean
+  included?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -1547,17 +1801,22 @@ export type AccountSelectScalar = {
   source?: boolean
   label?: boolean
   email?: boolean
+  endpoint?: boolean
   plan?: boolean
+  vendorOrg?: boolean
   status?: boolean
   exhaustedUntil?: boolean
+  removingAt?: boolean
   isDefault?: boolean
   lastUsage?: boolean
   lastUsageAt?: boolean
+  defaultModel?: boolean
+  included?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type AccountOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "memberId" | "computerId" | "provider" | "source" | "label" | "email" | "plan" | "status" | "exhaustedUntil" | "isDefault" | "lastUsage" | "lastUsageAt" | "createdAt" | "updatedAt", ExtArgs["result"]["account"]>
+export type AccountOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "memberId" | "computerId" | "provider" | "source" | "label" | "email" | "endpoint" | "plan" | "vendorOrg" | "status" | "exhaustedUntil" | "removingAt" | "isDefault" | "lastUsage" | "lastUsageAt" | "defaultModel" | "included" | "createdAt" | "updatedAt", ExtArgs["result"]["account"]>
 export type AccountInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   member?: boolean | Prisma.MemberDefaultArgs<ExtArgs>
@@ -1599,15 +1858,40 @@ export type $AccountPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
      * Reported by the harness after sign-in. Never the credential.
      */
     email: string | null
+    /**
+     * An OpenAI-compatible endpoint's (provider endpoint): { baseUrl, models }, its address and the
+     * models its `/models` listed at its last sign-in. Never its key, which only its computer keeps.
+     */
+    endpoint: runtime.JsonValue | null
     plan: string | null
+    /**
+     * Which subscription under that email (src/subscriptions.ts): Claude's organization id, the
+     * ChatGPT account Codex's limits are counted on. Null until its CLI said (a Claude token can't tell).
+     */
+    vendorOrg: string | null
     status: $Enums.AccountStatus
     /**
      * Out of usage until this time; another account of the member is used meanwhile.
      */
     exhaustedUntil: Date | null
+    /**
+     * Its removal began (Change address): from then on a sign-in's outcome is not written to it,
+     * nor does a new one start, and only its removal goes on (routes/accounts.ts).
+     */
+    removingAt: Date | null
     isDefault: boolean
     lastUsage: runtime.JsonValue | null
     lastUsageAt: Date | null
+    /**
+     * The model Claude Code ran on this account when Brigade asked for none (its own default), as
+     * its latest such turn named it (src/usage.ts). Null until one ran.
+     */
+    defaultModel: string | null
+    /**
+     * AI included (src/included-ai.ts): an OpenRouter account that comes with the workspace's plan,
+     * on its cloud computer, with no key of its own anywhere. Pi runs it through the API's proxy.
+     */
+    included: boolean
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["account"]>
@@ -2047,12 +2331,17 @@ export interface AccountFieldRefs {
   readonly source: Prisma.FieldRef<"Account", 'AccountSource'>
   readonly label: Prisma.FieldRef<"Account", 'String'>
   readonly email: Prisma.FieldRef<"Account", 'String'>
+  readonly endpoint: Prisma.FieldRef<"Account", 'Json'>
   readonly plan: Prisma.FieldRef<"Account", 'String'>
+  readonly vendorOrg: Prisma.FieldRef<"Account", 'String'>
   readonly status: Prisma.FieldRef<"Account", 'AccountStatus'>
   readonly exhaustedUntil: Prisma.FieldRef<"Account", 'DateTime'>
+  readonly removingAt: Prisma.FieldRef<"Account", 'DateTime'>
   readonly isDefault: Prisma.FieldRef<"Account", 'Boolean'>
   readonly lastUsage: Prisma.FieldRef<"Account", 'Json'>
   readonly lastUsageAt: Prisma.FieldRef<"Account", 'DateTime'>
+  readonly defaultModel: Prisma.FieldRef<"Account", 'String'>
+  readonly included: Prisma.FieldRef<"Account", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"Account", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Account", 'DateTime'>
 }

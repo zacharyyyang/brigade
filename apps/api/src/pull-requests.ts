@@ -211,6 +211,15 @@ export const pullOf = (gh: GitHub, repo: string, number: number) =>
 
 export const stateOf = (p: GhPull) => (p.merged_at ? 'merged' : p.state)
 
+/**
+ * A new row's repository id, when GitHub answered the pull request under the name it is kept
+ * under: a row made without it has its whole repository looked over when it is next synced.
+ */
+const idUnder = (repo: string, p: GhPull) =>
+  p.base.repo && p.base.repo.full_name.toLowerCase() === repo.toLowerCase()
+    ? { repositoryId: String(p.base.repo.id) }
+    : {}
+
 /** Brigade's row for a pull request, made when it has none yet (one opened outside Brigade). */
 export async function trackedRow(db: ScopedDb, repo: string, p: GhPull) {
   const where = { repository: repo, number: p.number }
@@ -218,7 +227,13 @@ export async function trackedRow(db: ScopedDb, repo: string, p: GhPull) {
   if (found) return found
   try {
     return await db.pullRequest.create({
-      data: { ...where, title: p.title, headRef: p.head.ref, baseRef: p.base.ref } as never,
+      data: {
+        ...where,
+        ...idUnder(repo, p),
+        title: p.title,
+        headRef: p.head.ref,
+        baseRef: p.base.ref,
+      } as never,
     })
   } catch (error) {
     // Made by another request meanwhile: that one.
@@ -409,6 +424,9 @@ async function sync(db: ScopedDb, scope: Scope, row: Row | undefined, p: GhPull)
  * A repository renamed or transferred on GitHub: the workspace's pull requests kept under its
  * old name take its name now, and its id. One already kept under the new name as well (made
  * there meanwhile) keeps its row, and the old one stays as it is: each is still read from GitHub.
+ * Only rows not yet under that name and id are written, in two statements at most: a row that had
+ * only missed its id once rewrote each of its repository's thousand pull requests one by one,
+ * past the inbound job's limit, on every try for 15 hours.
  * The row's repository and id after it.
  */
 export async function renameRepository(
@@ -419,31 +437,59 @@ export async function renameRepository(
   const repository = to.full_name.toLowerCase()
   const repositoryId = String(to.id)
   // Kept under the old name (but none with another repository's id, made there since), or by
-  // the id under another name: the row among them, unless it is another repository's.
+  // the id under another name: the row among them, unless it is another repository's. Those
+  // already under the new name with its id stay as they are.
   const kept = await db.pullRequest.findMany({
     where: {
-      OR: [
-        { repository: row.repository, OR: [{ repositoryId: null }, { repositoryId }] },
-        { repositoryId },
+      AND: [
+        {
+          OR: [
+            { repository: row.repository, OR: [{ repositoryId: null }, { repositoryId }] },
+            { repositoryId },
+          ],
+        },
+        { OR: [{ repository: { not: repository } }, { repositoryId: null }] },
       ],
     },
-    select: { id: true, repository: true },
+    select: { id: true, number: true, repository: true },
   })
-  let now = row.repository
-  for (const other of kept)
-    try {
-      await db.pullRequest.updateMany({
-        where: { id: other.id },
-        data: { repository, repositoryId },
+  if (!kept.length) return { repository: row.repository, repositoryId }
+  // Those whose number is kept under the new name already (made there meanwhile, or among them
+  // with no id yet), or by another of them, stay where they are and only learn the id; the row
+  // takes its number first.
+  const there = kept.filter((other) => other.repository === repository)
+  const taken = new Set([
+    ...there.map((other) => other.number),
+    ...(
+      await db.pullRequest.findMany({
+        where: {
+          repository,
+          number: { in: kept.map((other) => other.number) },
+          id: { notIn: kept.map((other) => other.id) },
+        },
+        select: { number: true },
       })
-      if (other.id === row.id) now = repository
-    } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'))
-        throw error
-      // Kept under the new name too: this one only learns the id.
-      await db.pullRequest.updateMany({ where: { id: other.id }, data: { repositoryId } })
+    ).map((other) => other.number),
+  ])
+  const move: string[] = []
+  const stay = there.map((other) => other.id)
+  const elsewhere = kept.filter((other) => other.repository !== repository)
+  elsewhere.sort((x, y) => Number(y.id === row.id) - Number(x.id === row.id))
+  for (const other of elsewhere)
+    if (taken.has(other.number)) stay.push(other.id)
+    else {
+      taken.add(other.number)
+      move.push(other.id)
     }
-  return { repository: now, repositoryId }
+  // Two statements whatever their number: one per row once rewrote a repository's thousand.
+  if (move.length)
+    await db.pullRequest.updateMany({
+      where: { id: { in: move } },
+      data: { repository, repositoryId },
+    })
+  if (stay.length)
+    await db.pullRequest.updateMany({ where: { id: { in: stay } }, data: { repositoryId } })
+  return { repository: move.includes(row.id) ? repository : row.repository, repositoryId }
 }
 
 /**
@@ -539,6 +585,7 @@ async function adopt(db: ScopedDb, repo: string, p: GhPull): Promise<Row | undef
     .create({
       data: {
         repository: repo,
+        ...idUnder(repo, p),
         number: p.number,
         title: p.title,
         headRef: p.head.ref,
@@ -2089,6 +2136,7 @@ export async function mergeNow(
     (await db.pullRequest.create({
       data: {
         repository: repo,
+        ...idUnder(repo, p),
         number,
         title: p.title,
         headRef: p.head.ref,

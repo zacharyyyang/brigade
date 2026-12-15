@@ -145,7 +145,20 @@ describe('public links to library files', { skip: !database && 'no database answ
       'Sales/pitch.design/index.html',
       '<!doctype html><html><head><title>Pitch</title></head><body><img src="logo.svg"></body></html>',
     )
-    await save('Sales/pitch.design/design.json', JSON.stringify({ title: 'Pitch deck' }))
+    await save(
+      'Sales/pitch.design/design.json',
+      JSON.stringify({
+        title: 'Pitch deck',
+        boards: [
+          { file: 'index.html', title: '1 · Cover' },
+          { file: 'pricing.html', title: '2 · Pricing', section: 'Offer' },
+        ],
+      }),
+    )
+    await save(
+      'Sales/pitch.design/pricing.html',
+      '<!doctype html><html><body>Pricing</body></html>',
+    )
     files.logo = await save(
       'Sales/pitch.design/logo.svg',
       '<svg xmlns="http://www.w3.org/2000/svg"/>',
@@ -276,25 +289,40 @@ describe('public links to library files', { skip: !database && 'no database answ
     assert.equal((await call(`/api/shared/${token}`)).status, 200)
   })
 
-  test('a design shared: its page and files on the sandbox host, without the canvas', async () => {
+  test('a design shared: its screens and files on the sandbox host, for a canvas', async () => {
     const { share } = (await (
       await call(`/api/library/${files.entry}/share`, { method: 'POST' })
     ).json()) as {
       share: { url: string }
     }
     const token = tokenOf(share.url)
-    const view = (await (await call(`/api/shared/${token}`)).json()) as Record<string, string>
+    const view = (await (await call(`/api/shared/${token}`)).json()) as {
+      kind: string
+      name: string
+      url: string
+      manifest: { boards: { file: string; title?: string; section?: string }[] }
+    }
     assert.equal(view.kind, 'design')
     assert.equal(view.name, 'Pitch deck')
     assert.equal(view.url, `${env.DESIGN_URL}/s/${token}/index.html`)
+    // Every screen, for the page's canvas.
+    assert.deepEqual(
+      view.manifest.boards.map((b) => b.file),
+      ['index.html', 'pricing.html'],
+    )
     // Its bytes are the sandbox host's to serve, never the API's.
     assert.equal((await call(`/api/shared/${token}/content`)).status, 404)
 
     const page = await call(`/s/${token}/index.html`, { host: designHost })
     assert.equal(page.status, 200)
     const html = await page.text()
-    assert.match(html, /<img src="logo.svg">/)
-    assert.doesNotMatch(html, /data-brigade-bridge/)
+    assert.match(html, /<img [^>]*src="logo.svg"/)
+    // With the bridge the read-only canvas talks to.
+    assert.match(html, /data-brigade-bridge/)
+    const second = await call(`/s/${token}/pricing.html`, { host: designHost })
+    assert.equal(second.status, 200)
+    assert.match(await second.text(), /Pricing/)
+    assert.equal(second.headers.get('x-robots-tag'), 'noindex, nofollow')
     assert.match(page.headers.get('content-security-policy') ?? '', /^sandbox /)
     assert.equal((await call(`/s/${token}/`, { host: designHost })).status, 200)
     const logo = await call(`/s/${token}/logo.svg`, { host: designHost })

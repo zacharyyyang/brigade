@@ -2,9 +2,17 @@
 // (apps/web/lib/brigade-app.ts uses it). Only on the dashboard's site, in Brigade's windows: the
 // main side (ipc.ts) answers `info` with nothing anywhere else, and the bridge stays out.
 import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  BrowserBridge,
+  BrowserOpenTab,
+  BrowserPicked,
+  BrowserRect,
+  BrowserState,
+} from './browser-types.js'
 
 type Info = {
-  window: 'main' | 'capture'
+  /** `app`: an installed app's window (app-windows.ts), which gets `info` and its badge only. */
+  window: 'main' | 'capture' | 'app'
   platform: string
   version: string
   bridge: number
@@ -80,7 +88,54 @@ if (info?.window === 'main') {
   })
 }
 
-if (info)
+/** Browser tabs the app lays over the dashboard's page (browser.ts), in the dashboard window. */
+const browser: BrowserBridge = {
+  show: (id: string, rect: BrowserRect, url?: string) =>
+    ipcRenderer.send('brigade:browser:show', id, rect, url),
+  hide: (id: string) => ipcRenderer.send('brigade:browser:hide', id),
+  freeze: (id: string) =>
+    ipcRenderer.invoke('brigade:browser:freeze', id) as Promise<string | undefined>,
+  navigate: (id: string, url: string) => ipcRenderer.send('brigade:browser:navigate', id, url),
+  back: (id: string) => ipcRenderer.send('brigade:browser:back', id),
+  forward: (id: string) => ipcRenderer.send('brigade:browser:forward', id),
+  reload: (id: string) => ipcRenderer.send('brigade:browser:reload', id),
+  stop: (id: string) => ipcRenderer.send('brigade:browser:stop', id),
+  close: (id: string) => ipcRenderer.send('brigade:browser:close', id),
+  capture: (id: string) =>
+    ipcRenderer.invoke('brigade:browser:capture', id) as Promise<string | undefined>,
+  pick: (id: string) =>
+    ipcRenderer.invoke('brigade:browser:pick', id) as Promise<BrowserPicked | undefined>,
+  cancelPick: (id: string) => ipcRenderer.send('brigade:browser:cancel-pick', id),
+  openExternal: (id: string) => ipcRenderer.send('brigade:browser:open-external', id),
+  clearData: () => ipcRenderer.invoke('brigade:browser:clear-data') as Promise<void>,
+  onState: (handle: (state: BrowserState) => void) =>
+    listen('brigade:browser:state', (state) => handle(state as BrowserState)),
+  onOpenTab: (handle: (request: BrowserOpenTab) => void) =>
+    listen('brigade:browser:open-tab', (request) => handle(request as BrowserOpenTab)),
+  onFocusAddress: (handle: (id: string) => void) =>
+    listen('brigade:browser:focus-address', (id) => handle(String(id))),
+}
+
+/** An installed app as the dashboard sees it (installed-apps.ts). */
+type InstalledApp = {
+  appId: string
+  path: string
+  name: string
+  workspaceId: string
+  workspaceName: string
+}
+
+if (info?.window === 'app')
+  contextBridge.exposeInMainWorld('brigadeDesktop', {
+    info,
+    apps: {
+      /** The app's own count on its Dock icon (macOS); 0 clears it. */
+      setBadge: (count: number) => ipcRenderer.send('brigade:apps:badge', count),
+      /** Uninstalls this window's app, after Brigade.app asks (its app was deleted, say). */
+      uninstall: () => ipcRenderer.invoke('brigade:apps:uninstall-self'),
+    },
+  })
+else if (info)
   contextBridge.exposeInMainWorld('brigadeDesktop', {
     info,
     captures: {
@@ -94,6 +149,23 @@ if (info)
       onShown: (handle: () => void) => listen('brigade:capture-shown', () => handle()),
     },
     signInWithBrowser: () => ipcRenderer.invoke('brigade:sign-in'),
+    /** Browser tabs over the page: the dashboard window only. */
+    ...(info.window === 'main' && { browser }),
+    /** A downloaded update (updates.ts): its version, null before; Restart installs it. */
+    ...(info.window === 'main' && {
+      update: {
+        ready: () => ipcRenderer.invoke('brigade:update:ready'),
+        restart: () => ipcRenderer.invoke('brigade:update:restart'),
+        onChange: (handle: (version: string | null) => void) =>
+          listen('brigade:update', (version) =>
+            handle(typeof version === 'string' ? version : null),
+          ),
+      },
+    }),
+    /** ⌘W, from the app's menu (menu.ts): the tab in front beside the thread closes. */
+    ...(info.window === 'main' && {
+      tabs: { onClose: (handle: () => void) => listen('brigade:close-tab', () => handle()) },
+    }),
     /** The workspace this computer runs now, or `linking` while a link is asked about or installs. */
     computer: () => ipcRenderer.invoke('brigade:computer'),
     setBadge: (count: number) => ipcRenderer.send('brigade:badge', count),
@@ -119,6 +191,26 @@ if (info)
       enable: (device: { api: string; deviceId: string; token: string }) =>
         ipcRenderer.invoke('brigade:notifications:enable', device),
       disable: () => ipcRenderer.invoke('brigade:notifications:disable'),
+    },
+    /** Library apps installed on this computer, each in a window of its own (app-windows.ts). */
+    apps: {
+      installed: () => ipcRenderer.invoke('brigade:apps:installed'),
+      /** Asks the person first; null when they said no. */
+      install: (input: {
+        appId: string
+        path: string
+        title: string
+        iconPng: Uint8Array
+        workspaceId: string
+        workspaceName: string
+        /** The app's pane in the page, where the install animation starts. */
+        from?: { x: number; y: number; width: number; height: number }
+      }) => ipcRenderer.invoke('brigade:apps:install', input),
+      open: (appId: string) => ipcRenderer.invoke('brigade:apps:open', appId),
+      /** Asks the person first; whether it was uninstalled. */
+      uninstall: (appId: string) => ipcRenderer.invoke('brigade:apps:uninstall', appId),
+      onChanged: (handle: (apps: InstalledApp[]) => void) =>
+        listen('brigade:apps:changed', (apps) => handle(apps as InstalledApp[])),
     },
     providerSignIn: {
       start: () => ipcRenderer.invoke('brigade:provider-sign-in:start'),

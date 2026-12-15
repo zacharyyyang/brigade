@@ -4,21 +4,32 @@
 // set them up from a member's thread with their schedule tools.
 import {
   cronProblem,
+  Effort,
+  type HarnessRun,
+  modelLabel,
   nextRun,
   nextRuns,
+  previousRun,
   scheduledRunMessage,
   type ApiToRunner,
   type RunnerToApi,
   type ScheduleOperation,
   isChiefOperation,
   isTriggerOperation,
+  scheduleModelIds,
+  scheduleRunOf,
+  threadRun,
+  harnessClosed,
+  harnessOpen,
 } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { handleAppCall } from './app-calls.js'
 import { audit, type Actor } from './audit.js'
 import { outcomeOf } from './board.js'
 import { prisma, scoped, type Scope, type ScopedDb } from './db.js'
+import { handleBoardCall, isBoardOperation } from './board-calls.js'
 import { handleChildCall, isChildOperation } from './children.js'
+import { runsWaitingOnPerson } from './runs-waiting.js'
 import { fileIdea } from './playbook-ideas.js'
 import { handleStartedThreadCall, isStartedThreadOperation } from './started-threads.js'
 import { onChiefsWord } from './chief-answers.js'
@@ -32,7 +43,14 @@ import { handleTriggerCall } from './trigger-calls.js'
 import { onDecided, type Live, type Resume } from './held-calls.js'
 import { hubs, scheduleUpdated } from './hub.js'
 import type { WorkspaceScope } from './scope.js'
-import { actingTeammate, loadThread, shownAccounts } from './thread-spec.js'
+import { featuresOfMember } from './features.js'
+import {
+  actingTeammate,
+  loadThread,
+  shownAccounts,
+  takesThreadRun,
+  tooOldForThreadRun,
+} from './thread-spec.js'
 import { projectWhere, usableProject } from './projects.js'
 import { handleListCall, isListOperation } from './lists.js'
 import { handleWakeup, isWakeupOperation } from './wakeups.js'
@@ -40,9 +58,31 @@ import { handleThemeCall, isThemeOperation } from './themes.js'
 import { handleInitiativeCall, isInitiativeOperation, missionIdOfThread } from './initiatives.js'
 import { completeThread, isDoneOperation } from './thread-done.js'
 import { startThread } from './work.js'
+import { noteMissedRun, OFFLINE, type LateRun } from './offline-runs.js'
 
 /** A thread still `starting` after this is taken as lost (e.g. its queued prompt went with a restart). */
 const STARTING_STALE_MS = 15 * 60_000
+
+/**
+ * A run waiting on a person (its ticket, question or approval still open, or a sub-thread's it
+ * waits for: runsWaitingOnPerson) holds its routine's next firings back this long after it
+ * started, at most; and only a firing that comes less than this long after the routine's
+ * previous one, so a routine that runs daily or less often always starts its run, even right
+ * after a Run now that waits. One that runs every half hour, asking a person for something only
+ * they can give, opened the same ticket on each of its runs (22 in two days) and spent its
+ * subscription on runs that could only ask again.
+ */
+export const WAITING_HOLDS_MS = 20 * 60 * 60_000
+
+/** Whether this firing comes less than WAITING_HOLDS_MS after the routine's previous one. */
+function firesOften(schedule: { cron: string; timezone: string }, dueAt: Date) {
+  try {
+    const before = previousRun(schedule.cron, schedule.timezone, dueAt)
+    return !!before && dueAt.getTime() - before.getTime() < WAITING_HOLDS_MS
+  } catch {
+    return false
+  }
+}
 
 type Runner = { organizationId: string; workspaceId: string; computerId: string }
 type Schedule = NonNullable<Awaited<ReturnType<typeof findSchedule>>>
@@ -54,6 +94,12 @@ type Changes = {
   timezone?: string
   paused?: boolean
   projectId?: string | null
+  /** null: back to the teammate's own model. */
+  run?: HarnessRun | null
+  /** null: back to the harness's default. */
+  effort?: Effort | null
+  /** Silent: its next runs start quiet (Schedule.quiet). */
+  quiet?: boolean
 }
 
 const findSchedule = (db: ScopedDb, id: string) =>
@@ -151,6 +197,28 @@ function checked(cron: string, timezone: string) {
   if (problem) throw new HTTPException(400, { message: problem })
 }
 
+/**
+ * Pi and Antigravity only where they are open to the member whose accounts the runs use, as for a
+ * thread they start (POST /threads). Their account is looked for as each run starts.
+ */
+async function runOpen(memberId: string, workspaceId: string, run: HarnessRun | null | undefined) {
+  if (run?.harness !== 'pi' && run?.harness !== 'antigravity') return
+  const features = await featuresOfMember(memberId, workspaceId)
+  if (!harnessOpen(features, run))
+    throw new HTTPException(409, { message: harnessClosed(run, features) })
+}
+
+/** The model a schedule's runs start on, while its harness still lists it; null: the teammate's own. */
+const scheduleRun = (schedule: { harness: string | null; model: string | null }) => {
+  const own = { harness: 'claude_code', model: null } as const
+  const run = threadRun(own, schedule)
+  return run === own ? null : run
+}
+
+/** Its effort, while it is one Brigade knows; null: the harness's default. */
+const scheduleEffort = (schedule: { effort: string | null }) =>
+  Effort.nullable().catch(null).parse(schedule.effort)
+
 async function changed(scope: Scope, actor: Actor, action: string, id: string, data?: object) {
   await audit({
     ...scope,
@@ -177,11 +245,18 @@ export async function createSchedule(
     parentSessionId?: string | null
     /** The mission it is a routine of (docs/missions.md). */
     initiativeId?: string | null
+    /** The model its runs start on; none: the teammate's own. */
+    run?: HarnessRun | null | undefined
+    /** How hard its runs think; none: the harness's default. */
+    effort?: Effort | null | undefined
+    /** Silent: its runs stay out of the sidebar until a person takes part or one needs a person. */
+    quiet?: boolean | undefined
   },
   by: { memberId: string; teammateId?: string },
 ) {
   await requireTeammate(db, input.teammateId)
   checked(input.cron, input.timezone)
+  await runOpen(by.memberId, scope.workspaceId, input.run)
   const projectId = await usableProject(db, input.projectId)
   const schedule = await db.schedule.create({
     data: {
@@ -195,6 +270,10 @@ export async function createSchedule(
       projectId: projectId ?? null,
       parentSessionId: input.parentSessionId ?? null,
       initiativeId: input.initiativeId ?? null,
+      harness: input.run?.harness ?? null,
+      model: input.run?.model ?? null,
+      effort: input.effort ?? null,
+      quiet: input.quiet ?? false,
       nextRunAt: upcoming(input.cron, input.timezone),
     } as never,
   })
@@ -221,6 +300,7 @@ async function applyChanges(
   const timezone = changes.timezone ?? schedule.timezone
   const timing = cron !== schedule.cron || timezone !== schedule.timezone
   if (timing) checked(cron, timezone)
+  if (changes.run) await runOpen(schedule.ownerMemberId, scope.workspaceId, changes.run)
   // Reporting to a thread, it is in that thread's project: moving the thread moves it.
   if (
     schedule.parentSessionId &&
@@ -243,6 +323,11 @@ async function applyChanges(
       ...(changes.title ? { title: changes.title } : {}),
       ...(changes.instructions ? { instructions: changes.instructions } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
+      ...(changes.run !== undefined
+        ? { harness: changes.run?.harness ?? null, model: changes.run?.model ?? null }
+        : {}),
+      ...(changes.effort !== undefined ? { effort: changes.effort } : {}),
+      ...(changes.quiet !== undefined ? { quiet: changes.quiet } : {}),
       cron,
       timezone,
       ...(paused
@@ -295,7 +380,8 @@ export async function runNow(db: ScopedDb, scope: WorkspaceScope, id: string) {
     action: 'schedule.run_now',
     target: { type: 'schedule', id },
   })
-  const result = await fire(schedule, new Date())
+  // A person asks for it: it runs even while the previous run waits on them.
+  const result = await fire(schedule, new Date(), { byPerson: true })
   if ('skipped' in result) throw new HTTPException(409, { message: result.skipped })
   if ('error' in result) throw new HTTPException(409, { message: result.error })
   return result
@@ -316,10 +402,23 @@ export type Firing = { threadId: string } | { skipped: string } | { error: strin
 
 /**
  * Start one run: a fresh thread with the instructions, on the owner's accounts,
- * unless the previous run is still going. When it cannot start, the owner gets
- * a ticket (one open per schedule) and the error stays on the schedule.
+ * unless the previous run is still going, or waits on a person since less than
+ * WAITING_HOLDS_MS (unless a person asks for this one: Run now). When it cannot
+ * start, the owner gets a ticket (one open per schedule; for a computer that was off, one per
+ * computer, offline-runs.ts) and the error stays on the schedule.
  */
-export async function fire(schedule: Schedule, dueAt: Date): Promise<Firing> {
+export async function fire(
+  schedule: Schedule,
+  dueAt: Date,
+  options: {
+    byPerson?: boolean
+    /**
+     * A firing its computer missed, run once it is back (offline-runs.ts): its message says so.
+     * With the connection it was caught up for (connectedSince), to catch up again on a newer one.
+     */
+    late?: LateRun
+  } = {},
+): Promise<Firing> {
   const scope: Scope = {
     organizationId: schedule.organizationId,
     workspaceId: schedule.workspaceId,
@@ -338,6 +437,17 @@ export async function fire(schedule: Schedule, dueAt: Date): Promise<Firing> {
         Date.now() - previous.updatedAt.getTime() < STARTING_STALE_MS))
   )
     return { skipped: 'The previous run is still going' }
+  // Not a playbook's: each of its firings takes the events that came since (a support inbox's
+  // mail), which a run waiting on an approval leaves to the next; its runs a day bound it.
+  if (
+    previous &&
+    !options.byPerson &&
+    !schedule.playbookInstallationId &&
+    Date.now() - previous.createdAt.getTime() < WAITING_HOLDS_MS &&
+    firesOften(schedule, dueAt) &&
+    (await runsWaitingOnPerson(db, [previous.id])).has(previous.id)
+  )
+    return { skipped: 'The previous run is waiting on a person' }
 
   const failed = async (message: string): Promise<Firing> => {
     await db.schedule.updateMany({ where: { id: schedule.id }, data: { lastError: message } })
@@ -379,6 +489,18 @@ export async function fire(schedule: Schedule, dueAt: Date): Promise<Firing> {
     }))
   if (!computer) return failed('the workspace has no computer')
 
+  // Its own model, where the harness is still open to its owner and the computer's runner runs a
+  // thread's own model (THREAD_RUN_PROTOCOL): an older one would run the teammate's own.
+  const ownRun = scheduleRun(schedule)
+  try {
+    await runOpen(schedule.ownerMemberId, scope.workspaceId, ownRun)
+    if (ownRun && !(await takesThreadRun(scope.workspaceId, computer.id)))
+      throw tooOldForThreadRun()
+  } catch (error) {
+    if (error instanceof HTTPException) return failed(error.message)
+    throw error
+  }
+
   // A playbook's schedule: each firing a run, within its runs a day.
   const run = schedule.playbookInstallationId
     ? await beginRun(db, schedule.playbookInstallationId)
@@ -393,7 +515,9 @@ export async function fire(schedule: Schedule, dueAt: Date): Promise<Firing> {
 
   const text = scheduledRunMessage({
     title: schedule.title,
-    due: localTime(dueAt, schedule.timezone),
+    due: options.late
+      ? `${localTime(dueAt, schedule.timezone)}, run late: its computer was off then`
+      : localTime(dueAt, schedule.timezone),
     timezone: schedule.timezone,
     ...(parent ? { parentTitle: parent.title } : {}),
     instructions: schedule.instructions,
@@ -412,12 +536,25 @@ export async function fire(schedule: Schedule, dueAt: Date): Promise<Firing> {
       },
       // A run reporting to a thread is in that thread's project, wherever it has moved.
       projectId: parent ? parent.projectId : schedule.projectId,
+      run: ownRun,
+      effort: scheduleEffort(schedule),
+      // Silent: out of the sidebar, Today and notifications until a person takes part or it
+      // needs one (Session.quiet). A run reporting to a thread is out of them already, as a child.
+      ...(schedule.quiet && !parent ? { quiet: true } : {}),
       ...(runId ? { playbookRunId: runId } : {}),
     })
     if (runId) await settleRun(db, runId, outcome === 'offline' ? null : thread.id)
-    if (outcome === 'offline') return failed('the computer is offline')
-    if (schedule.lastError)
-      await db.schedule.updateMany({ where: { id: schedule.id }, data: { lastError: null } })
+    // Its owner's ticket for that computer names it, and it runs once the computer is back.
+    if (outcome === 'offline') {
+      await noteMissedRun(schedule, computer, dueAt, { late: options.late })
+      void hubs.get(scope.workspaceId).broadcast(scheduleUpdated(schedule.id))
+      return { error: OFFLINE }
+    }
+    // It ran: its error goes, and a missed firing waiting for its computer has nothing to catch up.
+    await db.schedule.updateMany({
+      where: { id: schedule.id, OR: [{ lastError: { not: null } }, { missedAt: { not: null } }] },
+      data: { lastError: null, missedAt: null, missedComputerId: null },
+    })
     void hubs.get(scope.workspaceId).broadcast(scheduleUpdated(schedule.id))
     return { threadId: thread.id }
   } catch (error) {
@@ -425,6 +562,20 @@ export async function fire(schedule: Schedule, dueAt: Date): Promise<Firing> {
     if (error instanceof HTTPException) return failed(error.message)
     throw error
   }
+}
+
+/**
+ * A due firing's claim (fireDueSchedules): moves nextRunAt off the due value it was read with, 0
+ * when another run moved it first. This firing runs the routine anyway: a catch-up of an earlier
+ * one its computer missed is dropped in the same write, so the two never start together
+ * (offline-runs.ts).
+ */
+export async function claimFiring(schedule: Pick<Schedule, 'id' | 'nextRunAt'>, next: Date | null) {
+  const { count } = await prisma.schedule.updateMany({
+    where: { id: schedule.id, nextRunAt: schedule.nextRunAt },
+    data: { nextRunAt: next, missedAt: null, missedComputerId: null },
+  })
+  return count
 }
 
 /** Workspaces with a schedule due now (src/jobs.ts). */
@@ -458,10 +609,7 @@ export async function fireDueSchedules(workspaceId?: string) {
     } catch (error) {
       console.error(`schedule ${schedule.id}: bad cron, it stops`, error)
     }
-    const { count } = await prisma.schedule.updateMany({
-      where: { id: schedule.id, nextRunAt: schedule.nextRunAt },
-      data: { nextRunAt: next },
-    })
+    const count = await claimFiring(schedule, next)
     if (!count) continue
     const result = await fire(schedule, schedule.nextRunAt!).catch((error: unknown) => {
       console.error(`schedule ${schedule.id}: could not fire`, error)
@@ -489,14 +637,35 @@ const brief = (s: {
   cron: string
   timezone: string
   pausedAt: Date | null
+  harness: string | null
+  model: string | null
+  effort: string | null
+  quiet: boolean
 }) => ({
   scheduleId: s.id,
   title: s.title,
   cron: s.cron,
   timezone: s.timezone,
   paused: s.pausedAt !== null,
+  // Its runs stay out of the sidebar until a person takes part or one needs a person.
+  quiet: s.quiet,
+  // Its runs' own model and effort; unset: the teammate's own model, the harness's default effort.
+  ...(scheduleRun(s)
+    ? { model: s.model, modelName: modelLabel(scheduleRun(s)!.harness, s.model) }
+    : {}),
+  ...(scheduleEffort(s) ? { effort: s.effort } : {}),
   nextRuns: s.pausedAt ? [] : nextRuns(s.cron, s.timezone, 3).map((d) => localTime(d, s.timezone)),
 })
+
+/** The model a teammate's tool names by its id alone (scheduleRunOf), or why none runs it. */
+function toolRun(harness: string, model: string): HarnessRun | { error: string } {
+  const run = scheduleRunOf(harness as HarnessRun['harness'], model)
+  return (
+    run ?? {
+      error: `No harness runs a model called "${model}". The models: ${scheduleModelIds().join(', ')}.`,
+    }
+  )
+}
 
 /** Why a thread several people ask in sets up no schedule. */
 const SEVERAL_CREATE =
@@ -634,6 +803,11 @@ export async function handleScheduleCall(
       ...(decision ? { decision } : {}),
     })
   }
+  // And the Board (docs/board.md, Read by teammates): what moves across the workspace, read only.
+  if (isBoardOperation(op)) {
+    const output = await handleBoardCall(db, session, teammate, op)
+    return 'error' in output ? fail(output.error) : done(output)
+  }
   // And the Apps it can use, ask for or have connected; a playbook's run has only its own.
   if (op.name === 'list_apps') {
     const answer = await handleAppCall(db, session, teammate, op)
@@ -660,6 +834,8 @@ export async function handleScheduleCall(
       const timezone = op.timezone ?? (await memberTimezone(db, person))
       const problem = cronProblem(op.cron, timezone)
       if (problem) return fail(problem)
+      const run = op.model ? toolRun(teammate.harness, op.model) : null
+      if (run && 'error' in run) return fail(run.error)
       const schedule = await createSchedule(
         db,
         scope,
@@ -675,6 +851,9 @@ export async function handleScheduleCall(
           parentSessionId: op.attachToThread === false ? null : session.id,
           // Made in a mission's thread, it is the mission's routine (docs/missions.md).
           initiativeId: await missionIdOfThread(db, session.id),
+          run,
+          effort: op.effort ?? null,
+          quiet: op.quiet ?? false,
         },
         // Owned by the thread's starter: they asked, and its runs spend their accounts.
         { memberId: person, teammateId: teammate.id },
@@ -707,8 +886,16 @@ export async function handleScheduleCall(
     // Another member's reads as no schedule at all: the thread learns nothing of it.
     const schedule = await db.schedule.findFirst({ where: { ...theirs, id: op.scheduleId } })
     if (!schedule) return fail('No schedule of yours has that id; list_schedules shows them')
-    const { scheduleId: _, name: __, ...changes } = op
-    const updated = await applyChanges(db, scope, { ...schedule, teammate }, changes, actor)
+    const { scheduleId: _, name: __, model, ...changes } = op
+    const run = typeof model === 'string' ? toolRun(teammate.harness, model) : model
+    if (run && 'error' in run) return fail(run.error)
+    const updated = await applyChanges(
+      db,
+      scope,
+      { ...schedule, teammate },
+      { ...changes, ...(run !== undefined ? { run } : {}) },
+      actor,
+    )
     return done(brief(updated))
   } catch (error) {
     if (error instanceof HTTPException) return fail(error.message)

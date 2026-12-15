@@ -166,6 +166,85 @@ test(
 )
 
 test(
+  "a turn on Claude Code's own model names that model on its account; one asked for does not",
+  { skip },
+  async () => {
+    await prisma.account.update({ where: { id: ada }, data: { defaultModel: null } })
+    const t = await thread()
+    const spend = (model: string) =>
+      event({ type: 'usage.updated', teammateId: riley, inputTokens: 10, outputTokens: 1, model })
+    // Asked for one: what it ran says nothing of the account's own.
+    await noteTokenUsage({ ...t, accountId: ada }, [
+      event({
+        type: 'turn.started',
+        teammateId: riley,
+        accountId: ada,
+        harness: 'claude_code',
+        model: 'claude-haiku-5-5',
+      }),
+      spend('claude-haiku-5-5'),
+    ])
+    const asked = await prisma.account.findUniqueOrThrow({ where: { id: ada } })
+    assert.equal(asked.defaultModel, null)
+    // None asked for: the account's own, as the harness named it.
+    await noteTokenUsage({ ...t, accountId: ada }, [
+      event({
+        type: 'turn.started',
+        teammateId: riley,
+        accountId: ada,
+        harness: 'claude_code',
+        model: null,
+      }),
+      spend('claude-opus-5-5'),
+    ])
+    const own = await prisma.account.findUniqueOrThrow({ where: { id: ada } })
+    assert.equal(own.defaultModel, 'claude-opus-5-5')
+    await prisma.tokenUsage.deleteMany({ where: { sessionId: t.id } })
+  },
+)
+
+test(
+  "a turn's start and its usage noted apart still name the account's own model",
+  { skip },
+  async () => {
+    await prisma.account.update({ where: { id: ada }, data: { defaultModel: null } })
+    const t = await thread()
+    const started = event({
+      type: 'turn.started',
+      teammateId: riley,
+      accountId: ada,
+      harness: 'claude_code',
+      model: null,
+    })
+    // Stored with the thread's events, as the hub does, then noted with nothing spent.
+    await prisma.sessionEvent.create({
+      data: {
+        ...scope,
+        sessionId: t.id,
+        seq: started.seq,
+        type: 'turn.started',
+        data: started.event as never,
+        at: new Date(),
+      },
+    })
+    await noteTokenUsage({ ...t, accountId: ada }, [started])
+    // Its usage comes in a later run of events, without the turn's start.
+    await noteTokenUsage({ ...t, accountId: ada }, [
+      event({
+        type: 'usage.updated',
+        teammateId: riley,
+        inputTokens: 10,
+        outputTokens: 1,
+        model: 'claude-sonnet-5-5',
+      }),
+    ])
+    const own = await prisma.account.findUniqueOrThrow({ where: { id: ada } })
+    assert.equal(own.defaultModel, 'claude-sonnet-5-5')
+    await prisma.tokenUsage.deleteMany({ where: { sessionId: t.id } })
+  },
+)
+
+test(
   'after an account runs out mid-turn, what follows is the next account’s',
   { skip },
   async () => {
@@ -212,10 +291,9 @@ test(
         [30, next.id],
       ],
     )
-    // Not in the totals the next tests count.
+    // Remove this test's rows before deleting the thread detaches them.
+    await prisma.tokenUsage.deleteMany({ where: { sessionId: t.id } })
     await prisma.session.delete({ where: { id: t.id } })
-    await prisma.tokenUsage.deleteMany({ where: { accountId: next.id } })
-    await prisma.tokenUsage.deleteMany({ where: { sessionId: null, inputTokens: 10 } })
   },
 )
 

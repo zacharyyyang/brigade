@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CLAUDE_SETTINGS, claudeSettingsEnv } from '../src/harness/claude-settings.js'
-import { SIDE_REPLY_ENV } from '../src/harness/side-reply-env.js'
+import { SIDE_CHAT_ENV, SIDE_REPLY_ENV } from '../src/harness/side-reply-env.js'
 import { bridgeTurn } from './fixtures/claude-bridge.js'
 
 // The Claude Code bridge (patched) builds its own settings for Claude Code, which went in
@@ -106,4 +106,22 @@ test("a thread's own turn neither forks nor stops writing its conversation", asy
   assert.equal(options.continue, true)
   assert.equal('forkSession' in options, false)
   assert.equal('persistSession' in options, false)
+})
+
+test("a side chat forks its parent's conversation once, keeps it, and goes on in its own", async () => {
+  const { record } = await bridgeTurn(FAKE_SDK, {
+    permissionMode: 'allow-all',
+    env: { ...claudeSettingsEnv(), ...SIDE_CHAT_ENV },
+    resumeFrom: { ...CONTINUE, data: { claudeSessionId: 'parent-session' } },
+    prompts: ['first', 'second'],
+  })
+  assert.equal(record.length, 2)
+  const [first, second] = record
+  assert.equal(first.resume, 'parent-session')
+  assert.equal(first.forkSession, true)
+  // Kept: Claude Code saves the copy under the new session's id.
+  assert.equal('persistSession' in first, false)
+  // Its next turn resumes the copy (the fake names it fake-session), without forking it again.
+  assert.equal(second.resume, 'fake-session')
+  assert.equal('forkSession' in second, false)
 })

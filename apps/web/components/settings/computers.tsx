@@ -27,7 +27,7 @@ import { useSettingsParams } from '@/lib/settings-dialog'
 import { detectDevice } from '@/lib/device'
 import { LINUX_APPIMAGE_URL, LINUX_DEB_URL } from '@/lib/linux-app'
 import { MAC_APP_URL } from '@/lib/mac-app'
-import { useWindowsAppReady, WINDOWS_APP_URL, WINDOWS_UNSIGNED_HINT } from '@/lib/windows-app'
+import { useWindowsAppReady, WINDOWS_APP_URL } from '@/lib/windows-app'
 import { clickSettings } from '@/lib/settings-dialog'
 
 type LinkCode = { code: string; expiresAt: string; command: string; appLink?: string }
@@ -144,7 +144,7 @@ export default function Computers() {
   const menuItems: { label: string; onSelect: () => void; danger?: boolean }[] = []
   // With billing on, the cloud computer comes with the workspace's Cloud plan.
   const planNeeded = !!computers.data?.billing && !computers.data.cloudEntitled
-  // On Starter, with this period's hours used up: asleep until it renews.
+  // On a plan with hours (Your own AI, AI included), this period's used up: asleep until it renews.
   const hoursUsedUp = computers.data?.cloudHoursUsedUp
   if (cloud?.status === 'stopped' && !planNeeded)
     menuItems.push({
@@ -208,7 +208,7 @@ export default function Computers() {
                       : cloud.status === 'running'
                         ? 'Not connected'
                         : hoursUsedUp && cloud.status === 'stopped'
-                          ? `Asleep · Starter’s hours are used up until ${new Date(hoursUsedUp).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
+                          ? `Asleep · This month’s cloud hours are used up until ${new Date(hoursUsedUp).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
                           : planNeeded && cloud.status === 'stopped'
                             ? 'Asleep · its Brigade Cloud plan ended'
                             : STATUS[cloud.status],
@@ -339,7 +339,7 @@ export default function Computers() {
                 {link
                   ? `${
                       app && link.appLink
-                        ? `Install Brigade for ${app.os}, then open this link in it.${windows ? ` ${WINDOWS_UNSIGNED_HINT}` : ''}`
+                        ? `Install Brigade for ${app.os}, then open this link in it.`
                         : 'Run this in a terminal on your Mac or Linux machine.'
                     } The code works once and expires at ${new Date(link.expiresAt).toLocaleTimeString()}.`
                   : 'A teammate there acts as you and asks before each write or command'}

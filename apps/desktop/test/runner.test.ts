@@ -1,7 +1,15 @@
 // The supervisor against fake runners: shell scripts in a home of their own, standing in for
 // bin/brigade-runner and the API's install script.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -128,21 +136,133 @@ test('starts a runner that exits again, and backs off', async () => {
   assert.equal(lines(join(home, 'runs')).length, runs)
 })
 
-test('a runner that finds another one running stays out', async () => {
+test('a runner that finds another one running waits, and runs once it is gone', async () => {
   linked()
-  wrapper('exit 3')
-  const { s } = supervisor()
+  // Exit 3 (another runner holds this home) twice, then it runs.
+  wrapper(`echo run >> "$BRIGADE_HOME/runs"
+[ "$(wc -l < "$BRIGADE_HOME/runs")" -gt 2 ] || exit 3
+sleep 30`)
+  const { s, seen } = supervisor({ elsewhereMs: 50 })
   await s.start()
-  await until(() => s.status.kind === 'elsewhere')
+  await until(() => s.status.kind === 'running' && lines(join(home, 'runs')).length === 3)
+  assert.ok(seen.some((st) => st.kind === 'elsewhere'))
+  await s.stop()
 })
 
-test('one started elsewhere keeps it from starting', async () => {
+test('one started elsewhere keeps it from starting until it stops', async () => {
   linked()
   wrapper('echo run >> "$BRIGADE_HOME/runs"; sleep 30')
-  const { s } = supervisor({ runningElsewhere: async () => true })
+  let elsewhere = true
+  const { s } = supervisor({ runningElsewhere: async () => elsewhere, elsewhereMs: 50 })
   await s.start()
   await until(() => s.status.kind === 'elsewhere')
+  await sleep(200)
   assert.ok(!existsSync(join(home, 'runs')))
+  // The terminal's runner stopped: this one starts, without a restart of the app.
+  elsewhere = false
+  await until(() => s.status.kind === 'running' && existsSync(join(home, 'runs')))
+  await s.stop()
+})
+
+test("only a runner of this home counts as one elsewhere, not another home's", async () => {
+  linked()
+  wrapper('echo run >> "$BRIGADE_HOME/runs"; sleep 30')
+  // A runner of another home (a dev or test runner): node, its entry point, `start`.
+  const other = mkdtempSync(join(tmpdir(), 'brigade-other-'))
+  const dev = spawn(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 30000)', join(other, 'runner/dist/index.js'), 'start'],
+    { stdio: 'ignore' },
+  )
+  writeFileSync(join(other, 'runner.pid'), String(dev.pid))
+  try {
+    const { s } = supervisor({ runningElsewhere: undefined, elsewhereMs: 50 })
+    await s.start()
+    await until(() => s.status.kind === 'running' && existsSync(join(home, 'runs')))
+    await s.stop()
+    // One holding this home's runner.pid does.
+    writeFileSync(join(home, 'runner.pid'), String(dev.pid))
+    rmSync(join(home, 'runs'))
+    await s.start()
+    await until(() => s.status.kind === 'elsewhere')
+    await sleep(200)
+    assert.ok(!existsSync(join(home, 'runs')))
+    // A pid file left by a killed runner: no live process holds it.
+    dev.kill('SIGKILL')
+    await new Promise((resolve) => dev.once('exit', resolve))
+    await until(() => s.status.kind === 'running' && existsSync(join(home, 'runs')))
+    await s.stop()
+  } finally {
+    dev.kill('SIGKILL')
+  }
+})
+
+test('stopping waits for node to save its threads, not only for the wrapper', async () => {
+  linked()
+  // As the real wrapper: a shell without a trap, which ends at once on SIGTERM, running node in
+  // the foreground. Node (here a shell) writes runner.pid and takes a while to stop.
+  wrapper(`sh -c 'echo $$ > "$BRIGADE_HOME/runner.pid"
+trap "sleep 0.5; touch \\"$BRIGADE_HOME/saved\\"; rm -f \\"$BRIGADE_HOME/runner.pid\\"; exit 0" TERM
+while :; do sleep 0.1; done'`)
+  const { s } = supervisor()
+  await s.start()
+  await until(() => s.status.kind === 'running' && existsSync(join(home, 'runner.pid')))
+  await s.stop()
+  assert.ok(existsSync(join(home, 'saved')), 'stop() returned before the runner had saved')
+  assert.ok(!existsSync(join(home, 'runner.pid')))
+})
+
+test("stopping does not wait for a process outside the runner's group", async () => {
+  linked()
+  // runner.pid left by a runner killed before, its pid since given to something else.
+  const unrelated = spawn('sleep', ['30'], { stdio: 'ignore' })
+  writeFileSync(join(home, 'runner.pid'), String(unrelated.pid))
+  try {
+    wrapper('touch "$BRIGADE_HOME/spawned"; sleep 30')
+    const { s } = supervisor()
+    await s.start()
+    await until(() => existsSync(join(home, 'spawned')))
+    const started = Date.now()
+    await s.stop()
+    assert.ok(Date.now() - started < 1_500, `stop() took ${Date.now() - started} ms`)
+    assert.equal(unrelated.exitCode, null)
+  } finally {
+    unrelated.kill('SIGKILL')
+  }
+})
+
+test('a runner group left behind goes whole, even a child that ignores SIGTERM', async () => {
+  linked()
+  wrapper(`sh -c 'trap "" TERM; echo $$ > "$BRIGADE_HOME/survivor.pid"; exec sleep 15' &
+while :; do sleep 0.1; done`)
+  const left = spawn(join(home, 'bin', 'brigade-runner'), ['start'], {
+    env: { ...process.env, BRIGADE_HOME: home },
+    detached: true,
+    stdio: 'ignore',
+  })
+  try {
+    await until(() => existsSync(join(home, 'survivor.pid')))
+    const survivor = Number(readFileSync(join(home, 'survivor.pid'), 'utf8'))
+    writeFileSync(join(home, 'desktop-runner.pgid'), String(left.pid))
+    wrapper('sleep 30')
+    const { s } = supervisor()
+    await s.start()
+    await until(() => s.status.kind === 'running')
+    const gone = () => {
+      try {
+        process.kill(survivor, 0)
+        return false
+      } catch {
+        return true
+      }
+    }
+    await until(gone)
+    await s.stop()
+  } finally {
+    try {
+      process.kill(-left.pid!, 'SIGKILL')
+    } catch {}
+  }
 })
 
 test('stops the runner an earlier run of the app left behind', async () => {

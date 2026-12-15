@@ -40,6 +40,13 @@ Cloudflare shipped first, more simply than the phases below:
     for 2 hours (`Access-Control-Max-Age`), which helps the VPS too.
   - It needs the dashboard's origins for that: `WEB_URL` in `wrangler.front.jsonc`, the
     same as `brigade-api`'s `WEB_URL` secret. Change both together.
+  - A forward to the Api object or a hub object that throws (the object resetting or
+    overloaded) is caught: the front logs `front: forward failed` with the object, the path
+    and the cause, sends a read or a socket's upgrade once more (not when the object says it
+    is overloaded), and otherwise answers 503 with `Retry-After`, rather than throwing a bare
+    500 with nothing in its logs. A write is never sent twice: it may have run already;
+    nor is a sign-in's or an App's OAuth callback (`/api/auth/`, `/api/connections/oauth/`,
+    any `callback` segment), which consumes its state.
 - **Next to the database.** A request makes about ten queries, each a round trip from the
   `Api` object to Neon in Frankfurt, so where the object runs counts most.
   - An object stays in the data center it was created in, near the Worker that first
@@ -72,8 +79,11 @@ Cloudflare shipped first, more simply than the phases below:
   (`src/platform/jsdom.workers.ts`). On six documents, linkedom gave the same Markdown
   conversions as jsdom.
 - **Hosts.**
-  - `www.brigade.lol`: the dashboard, on OpenNext, with a patch for Next 16.4's
-    `preview-props.json`. `brigade.lol` redirects to it.
+  - `www.brigade.lol`: the dashboard, on OpenNext (`@opennextjs/cloudflare`).
+    `brigade.lol` redirects to it. A Next upgrade can need a newer OpenNext: Next 16.5's
+    compact client reference manifests broke every request on OpenNext 1.20.7 (#1099), and
+    its build still passed. CI's Dashboard Worker job builds the Worker and runs it in
+    workerd (`scripts/ci/worker-smoke.sh`), so such a break fails before the merge.
   - `api.brigade.lol` and `designs.brigade.lol`: the API, through `brigade-api-front`.
   - `collab.brigade.lol`: live document sync.
   - Files go to the R2 bucket `brigade`.

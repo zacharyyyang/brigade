@@ -5,6 +5,8 @@
 // the page. Admins decide which teammates reach a folder.
 import {
   DESIGN_OPTIONS_SUFFIX,
+  DESIGN_SYSTEM_PREVIEW,
+  DESIGN_THUMBNAIL,
   designFolderOf,
   designName,
   designOptionsOf,
@@ -12,6 +14,7 @@ import {
   TOOL_ENTRY,
   toolFolderOf,
   toolName,
+  type DesignSystem,
   type FolderAccess,
   type FolderRule,
   type LibraryAccess,
@@ -19,25 +22,31 @@ import {
 import {
   ChevronRight,
   Clock,
+  Copy,
   Download,
   Ellipsis,
   File,
   FileText,
   Folder,
   FolderLock,
+  Globe,
   History,
   House,
   Library,
+  Link2,
+  MessageSquare,
   Palette,
   Pencil,
   Pin,
   PinOff,
+  Settings2,
   ShieldCheck,
   Trash2,
   Upload,
-  Wrench,
+  AppWindow,
 } from 'lucide-react'
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -49,7 +58,17 @@ import {
 import { timeAgo, useDashboard } from '@/components/dashboard'
 import { DesignPanel } from '@/components/design-view'
 import { libraryDocument, useDocumentPanel } from '@/components/document-panel'
-import { PUBLIC_LINK } from '@/components/share-button'
+import {
+  fileKind,
+  FolderThumb,
+  IconThumb,
+  ImageThumb,
+  LibraryCard,
+  MarkdownCard,
+  VideoThumb,
+} from '@/components/library-cards'
+import { PUBLIC_LINK, ShareDialog } from '@/components/share-button'
+import { pinDone, pinLocally } from '@/components/sidebar-pinned-files'
 import { ActorName, size } from '@/components/library-history'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -83,6 +102,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Hint, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   api,
+  uploadNewToLibrary,
+  useApi,
   type LibraryFile,
   type LibraryFolder,
   type LibraryTree,
@@ -107,6 +128,8 @@ type Dragged = { kind: 'file'; id: string; path: string } | { kind: 'folder'; pa
  */
 const LAZY_ROW = '[content-visibility:auto] [contain-intrinsic-size:auto_4rem]'
 
+/** How many entries show at first, and how many more each Load more adds. */
+const PAGE = 48
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 export const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : name)
@@ -144,6 +167,32 @@ const ACCESS_LABEL: Record<FolderAccess, string> = {
 
 type Upload = { file: File; path: string }
 
+export type LibraryLayout = 'cards' | 'list'
+
+/** What the Library's toolbar narrows its entries to. */
+export type LibraryFilter = {
+  /** Who made it: anyone, this member, or a teammate. */
+  scope: 'all' | 'mine' | 'teammates'
+  type: 'any' | 'docs' | 'designs' | 'apps' | 'media' | 'other'
+  pinnedOnly: boolean
+  /** Only what anyone with its public link can open (docs/public-links.md). */
+  publicOnly: boolean
+  /** Cards: the folders here among the files. */
+  folders: boolean
+}
+
+export const ALL: LibraryFilter = {
+  scope: 'all',
+  type: 'any',
+  pinnedOnly: false,
+  publicOnly: false,
+  folders: true,
+}
+
+/** Whether a filter hides anything. */
+export const filterOn = (f: LibraryFilter) =>
+  f.scope !== 'all' || f.type !== 'any' || f.pinnedOnly || f.publicOnly
+
 export function LibraryBrowser({
   tree,
   folder,
@@ -151,6 +200,8 @@ export function LibraryBrowser({
   home = '',
   focus,
   focusDesign,
+  focusBoard,
+  focusScreen,
   focusTool,
   reload,
   upload,
@@ -159,6 +210,10 @@ export function LibraryBrowser({
   creating,
   setCreating,
   view,
+  layout = 'list',
+  filter,
+  onAsk,
+  onDesignSystems,
 }: {
   tree: LibraryTree | undefined
   /** The folder shown; '' for the top. */
@@ -170,6 +225,10 @@ export function LibraryBrowser({
   focus?: string
   /** A design asked for by the address (its folder): opened beside the page. */
   focusDesign?: string
+  /** With focusDesign: the board it opens on alone, by its file. */
+  focusBoard?: string | undefined
+  /** With focusBoard: the board's place in the design's list. */
+  focusScreen?: number | undefined
   /** A tool asked for by the address (its folder): opened beside the page. */
   focusTool?: string
   reload: () => Promise<void>
@@ -180,16 +239,35 @@ export function LibraryBrowser({
   setCreating: (what: 'file' | 'folder' | null) => void
   /** Recent or Folders, when the page shows its switch itself (useLibrarySort, LibraryViewSwitch). */
   view?: [LibrarySort, (sort: LibrarySort) => void]
+  /** Cards with a picture of each entry, or rows. */
+  layout?: LibraryLayout
+  /** What the page narrows the entries to (who made them, their kind, pinned only). */
+  filter?: LibraryFilter
+  /** Opens a new thread with this message, e.g. to ask a teammate about a file. */
+  onAsk?: (message: string) => void
+  /** Opens the design systems' settings: where each applies, the default. */
+  onDesignSystems?: () => void
 }) {
   const documents = useDocumentPanel()
+  // A design system shows as a design: its preview, under its own name.
+  const designSystems = useApi<DesignSystem[]>('/design-systems')
+  const systemOf = (designFolder: string) =>
+    designSystems.data?.find((s) => `${s.path}/${DESIGN_SYSTEM_PREVIEW}` === designFolder)
   /** The design open beside the page: its folder. */
   const [design, setDesign] = useState<string>()
   const { me } = useDashboard()
-  /** Tools (docs/tools.md) show as tools for people who have them; as folders for the others. */
-  const tools = me.features?.includes('tools') ?? false
+  /** Tools (docs/apps.md) show as tools for people who have them; as folders for the others. */
+  const tools = me.features?.includes('apps') ?? false
   const isTool = (path: string) => tools && toolFolderOf(path) === path
   const [renaming, setRenaming] = useState<string>()
   const [access, setAccess] = useState<string>()
+  /** The file whose public link a dialog shows: a design's or an app's page for those. */
+  const [sharing, setSharing] = useState<{
+    id: string
+    name: string
+    about?: string
+    app?: boolean
+  }>()
   const [error, setError] = useState<string>()
   const [over, setOver] = useState<string | null>(null)
   const own = useLibrarySort()
@@ -215,16 +293,88 @@ export function LibraryBrowser({
   const files = (tree?.files ?? [])
     .filter((f) => parentOf(f.path) === folder)
     .sort((a, b) => a.path.localeCompare(b.path))
-  const entries = recent
-    ? recentIn(tree, folder, folders, tools)
-    : [
-        ...subfolders.map((f) => ({ kind: 'folder' as const, folder: f })),
-        ...files.map((f) => ({ kind: 'file' as const, file: f })),
-      ]
+  const cards = layout === 'cards'
+  // Pins as just clicked, until the API has answered: the card and the sidebar show them at once.
+  const [pinMarks, setPinMarks] = useState<Record<string, boolean>>({})
   const pinned = new Set(tree?.pinned)
+  for (const [id, on] of Object.entries(pinMarks)) {
+    if (on) pinned.add(id)
+    else pinned.delete(id)
+  }
+  /** A design's or an app's page: what its pin, link and maker are. */
+  const entryFileOf = (path: string) =>
+    tree?.files.find((f) => f.path === `${path}/${isTool(path) ? TOOL_ENTRY : 'index.html'}`)
+  /** Whether an entry stays under the page's filter: who made it, its kind, pinned only. */
+  const passes = (e: Entry) => {
+    if (!filter) return true
+    const plainFolder =
+      e.kind === 'folder' &&
+      !isTool(e.folder.path) &&
+      designFolderOf(e.folder.path) !== e.folder.path &&
+      optionsIn(tree?.files ?? [], e.folder.path).length === 0
+    const file = e.kind === 'file' ? e.file : entryFileOf(e.folder.path)
+    if (plainFolder) return !filterOn(filter)
+    if (filter.pinnedOnly && (!file || !pinned.has(file.id))) return false
+    // A design's or an app's public link is its page's: the entry file's.
+    if (filter.publicOnly && !file?.shared) return false
+    if (filter.scope !== 'all') {
+      const by = file?.createdBy
+      const mine = by?.type === 'member' && by.id === me.memberId
+      if (filter.scope === 'mine' ? !mine : by?.type !== 'teammate') return false
+    }
+    if (filter.type !== 'any') {
+      const kind =
+        e.kind === 'folder'
+          ? isTool(e.folder.path)
+            ? 'apps'
+            : 'designs'
+          : fileKind(e.file) === 'doc'
+            ? 'docs'
+            : fileKind(e.file) === 'image' || fileKind(e.file) === 'video'
+              ? 'media'
+              : 'other'
+      if (kind !== filter.type) return false
+    }
+    return true
+  }
+  const entries = (
+    recent
+      ? cards && filter?.folders !== false
+        ? // Cards: the folders here among the latest files under them, each as of its newest file.
+          [
+            ...subfolders
+              .filter(
+                (f) =>
+                  !isTool(f.path) &&
+                  designFolderOf(f.path) !== f.path &&
+                  !f.path.endsWith(DESIGN_OPTIONS_SUFFIX),
+              )
+              .map((f) => ({
+                kind: 'folder' as const,
+                folder: f,
+                at: latestIn(tree?.files ?? [], f.path),
+              })),
+            ...recentIn(tree, folder, folders, tools).map((e) => ({
+              ...e,
+              at: e.kind === 'file' ? e.file.updatedAt : latestIn(tree?.files ?? [], e.folder.path),
+            })),
+          ]
+            .sort((a, b) => b.at.localeCompare(a.at))
+            .map(({ at: _, ...e }) => e as Entry)
+        : recentIn(tree, folder, folders, tools)
+      : [
+          ...subfolders.map((f) => ({ kind: 'folder' as const, folder: f })),
+          ...files.map((f) => ({ kind: 'file' as const, file: f })),
+        ]
+  ).filter(passes)
+  // A first page of entries, then more on asking: a library of thousands stays quick to show.
+  const [limit, setLimit] = useState(PAGE)
+  const paging = JSON.stringify([folder, sort, layout, filter])
+  useEffect(() => setLimit(PAGE), [paging])
+  const shownEntries = entries.slice(0, limit)
   const pinnedFiles =
     folder === home
-      ? (tree?.pinned ?? [])
+      ? [...pinned]
           .map((id) => tree?.files.find((f) => f.id === id))
           .filter((f): f is LibraryFile => !!f && (!home || f.path.startsWith(`${home}/`)))
       : []
@@ -361,7 +511,7 @@ export function LibraryBrowser({
     // The options offered for a design: one row, opening them side by side.
     const set = isDesign || toolRow ? [] : optionsIn(tree.files, f.path)
     const isSet = set.length > 0
-    const Icon = toolRow ? Wrench : isDesign || isSet ? Palette : guarded ? FolderLock : Folder
+    const Icon = toolRow ? AppWindow : isDesign || isSet ? Palette : guarded ? FolderLock : Folder
     return (
       <div key={f.path} className={LAZY_ROW}>
         <div
@@ -396,7 +546,7 @@ export function LibraryBrowser({
               {toolRow
                 ? toolName(f.path)
                 : isDesign
-                  ? designName(f.path)
+                  ? (systemOf(f.path)?.name ?? designName(f.path))
                   : isSet
                     ? nameOf(f.path).slice(0, -DESIGN_OPTIONS_SUFFIX.length)
                     : nameOf(f.path)}
@@ -404,7 +554,7 @@ export function LibraryBrowser({
             <span className="text-xs text-muted-foreground">
               {flat && `${parentOf(f.path) || 'Library'} · `}
               {isDesign && 'Design · '}
-              {toolRow && 'Tool · '}
+              {toolRow && 'App · '}
               {isDesign &&
                 tree.files.some((file) => file.shared && file.path === `${f.path}/index.html`) &&
                 `${PUBLIC_LINK} · `}
@@ -421,52 +571,7 @@ export function LibraryBrowser({
           ) : (
             f.grants.length > 0 && <Badge variant="secondary">Custom access</Badge>
           )}
-          <RowMenu label={`Actions for folder ${nameOf(f.path)}`}>
-            {toolRow && (
-              <DropdownMenuItem onSelect={() => openTool(f.path)}>
-                <Wrench aria-hidden />
-                Open tool
-              </DropdownMenuItem>
-            )}
-            {(isDesign || isSet) && (
-              <DropdownMenuItem onSelect={() => openDesign(isSet ? set[0]! : f.path)}>
-                <Palette aria-hidden />
-                {isSet ? 'View options' : 'View design'}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onSelect={() => setFolder(f.path)}>
-              <Folder aria-hidden />
-              {isDesign || isSet || toolRow ? 'Its files' : 'Open'}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setRenaming(`folder:${f.path}`)}>
-              <Pencil aria-hidden />
-              Rename or move
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setAccess(f.path)}>
-              <ShieldCheck aria-hidden />
-              Teammate access
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() =>
-                confirm(
-                  inside > 0
-                    ? `Move the ${inside} file${inside === 1 ? '' : 's'} in ${f.path} to the trash?` +
-                        (guarded ? ' Restored files follow the access of where they land.' : '')
-                    : `Remove the folder ${f.path}?`,
-                ) &&
-                void act(() =>
-                  api(`/library/folders?path=${encodeURIComponent(f.path)}`, {
-                    method: 'DELETE',
-                  }),
-                )
-              }
-            >
-              <Trash2 aria-hidden />
-              Delete
-            </DropdownMenuItem>
-          </RowMenu>
+          <RowMenu label={`Actions for folder ${nameOf(f.path)}`}>{folderMenu(f)}</RowMenu>
         </div>
         {renaming === `folder:${f.path}` && (
           <Rename
@@ -534,49 +639,7 @@ export function LibraryBrowser({
               {f.shared && ` · ${PUBLIC_LINK}`}
             </span>
           </button>
-          <RowMenu label={`Actions for ${nameOf(f.path)}`}>
-            <DropdownMenuItem onSelect={() => open(f)}>
-              <FileText aria-hidden />
-              Open
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => open(f, 'history')}>
-              <History aria-hidden />
-              History
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                void act(() =>
-                  api(`/library/${f.id}/pin`, { method: pinned.has(f.id) ? 'DELETE' : 'POST' }),
-                )
-              }
-            >
-              {pinned.has(f.id) ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-              {pinned.has(f.id) ? 'Unpin' : 'Pin to top'}
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <a href={contentUrl(f.id, true)}>
-                <Download aria-hidden />
-                Download
-              </a>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setRenaming(`${where}:file:${f.id}`)}>
-              <Pencil aria-hidden />
-              Rename or move
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() =>
-                void act(async () => {
-                  await api(`/library/${f.id}`, { method: 'DELETE' })
-                  documents.remove({ kind: 'library', id: f.id })
-                })
-              }
-            >
-              <Trash2 aria-hidden />
-              Move to trash
-            </DropdownMenuItem>
-          </RowMenu>
+          <RowMenu label={`Actions for ${nameOf(f.path)}`}>{fileMenu(f, where)}</RowMenu>
         </div>
         {renaming === `${where}:file:${f.id}` && (
           <Rename
@@ -591,6 +654,392 @@ export function LibraryBrowser({
           />
         )}
       </div>
+    )
+  }
+
+  /** The dashboard's address of an entry, to paste anywhere a member reads. */
+  const copyLink = (query: string) =>
+    void navigator.clipboard.writeText(`${location.origin}/app/library?${query}`)
+  /** Pins or unpins it here and in the sidebar at once, then asks the API; undone if it refuses. */
+  const togglePin = (id: string) => {
+    const file = tree?.files.find((f) => f.id === id)
+    if (!file) return
+    const on = !pinned.has(id)
+    setPinMarks((marks) => ({ ...marks, [id]: on }))
+    pinLocally(file, on)
+    void (async () => {
+      setError(undefined)
+      try {
+        await api(`/library/${id}/pin`, { method: on ? 'POST' : 'DELETE' })
+        pinDone(id, true)
+        await reload()
+      } catch (e) {
+        pinDone(id, false)
+        setError((e as Error).message)
+      } finally {
+        setPinMarks(({ [id]: _, ...rest }) => rest)
+      }
+    })()
+  }
+  /** A copy beside it, named "… copy". */
+  const duplicate = (f: LibraryFile) =>
+    void act(async () => {
+      const response = await fetch(contentUrl(f.id), { credentials: 'include' })
+      if (!response.ok) throw new Error('This file could not be read to copy it.')
+      const name = nameOf(f.path)
+      const dot = name.lastIndexOf('.')
+      const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+      // "notes copy.md", else "notes copy 2.md"…: never over a file there, even one made meanwhile.
+      const copyAt = (n: number) =>
+        join(parentOf(f.path), `${stem} copy${n === 1 ? '' : ` ${n}`}${ext}`)
+      const file = new globalThis.File([await response.blob()], nameOf(copyAt(1)), {
+        type: f.contentType,
+      })
+      await uploadNewToLibrary(file, copyAt, new Set(tree.files.map((t) => t.path)))
+    })
+  const ask = (what: string) => onAsk?.(`Look at ${what} in the library. `)
+
+  /** A folder's actions; a design's and an app's too, which are folders. */
+  const folderMenu = (f: LibraryFolder) => {
+    const inside = tree.files.filter((file) => file.path.startsWith(`${f.path}/`)).length
+    const guarded = f.restricted || f.grants.length > 0
+    const isDesign = designFolderOf(f.path) === f.path
+    const toolRow = isTool(f.path)
+    const set = isDesign || toolRow ? [] : optionsIn(tree.files, f.path)
+    const isSet = set.length > 0
+    const entry = toolRow || isDesign ? entryFileOf(f.path) : undefined
+    const label = toolRow
+      ? toolName(f.path)
+      : isDesign
+        ? (systemOf(f.path)?.name ?? designName(f.path))
+        : nameOf(f.path)
+    return (
+      <>
+        {toolRow && (
+          <DropdownMenuItem onSelect={() => openTool(f.path)}>
+            <AppWindow aria-hidden />
+            Open app
+          </DropdownMenuItem>
+        )}
+        {(isDesign || isSet) && (
+          <DropdownMenuItem onSelect={() => openDesign(isSet ? set[0]! : f.path)}>
+            <Palette aria-hidden />
+            {isSet
+              ? 'View options'
+              : isDesign && systemOf(f.path)
+                ? 'View design system'
+                : 'View design'}
+          </DropdownMenuItem>
+        )}
+        {isDesign && systemOf(f.path) && onDesignSystems && (
+          <DropdownMenuItem onSelect={onDesignSystems}>
+            <Settings2 aria-hidden />
+            Design system settings
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => setFolder(f.path)}>
+          <Folder aria-hidden />
+          {isDesign || isSet || toolRow ? 'Its files' : 'Open'}
+        </DropdownMenuItem>
+        {entry && (
+          <DropdownMenuItem onSelect={() => togglePin(entry.id)}>
+            {pinned.has(entry.id) ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+            {pinned.has(entry.id) ? 'Unpin' : 'Pin to sidebar'}
+          </DropdownMenuItem>
+        )}
+        {onAsk && (
+          <DropdownMenuItem
+            onSelect={() =>
+              ask(`the ${toolRow ? 'app' : isDesign ? 'design' : 'folder'} ${f.path}`)
+            }
+          >
+            <MessageSquare aria-hidden />
+            Ask a teammate about it
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => setRenaming(`folder:${f.path}`)}>
+          <Pencil aria-hidden />
+          Rename or move
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            copyLink(
+              toolRow && entry
+                ? `app-id=${entry.id}`
+                : isDesign
+                  ? `design=${encodeURIComponent(f.path)}`
+                  : `folder=${encodeURIComponent(f.path)}`,
+            )
+          }
+        >
+          <Link2 aria-hidden />
+          Copy link
+        </DropdownMenuItem>
+        {entry && (
+          <DropdownMenuItem
+            onSelect={() =>
+              setSharing({
+                id: entry.id,
+                name: label,
+                about: toolRow
+                  ? 'The link opens the app, live, without signing in: it reads with your accounts, and changes nothing.'
+                  : 'The link shows every board of the design, read only, without signing in.',
+                ...(toolRow && { app: true }),
+              })
+            }
+          >
+            <Globe aria-hidden />
+            Share publicly…
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => setAccess(f.path)}>
+          <ShieldCheck aria-hidden />
+          Teammate access
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() =>
+            confirm(
+              inside > 0
+                ? `Move the ${inside} file${inside === 1 ? '' : 's'} in ${f.path} to the trash?` +
+                    (guarded ? ' Restored files follow the access of where they land.' : '')
+                : `Remove the folder ${f.path}?`,
+            ) &&
+            void act(() =>
+              api(`/library/folders?path=${encodeURIComponent(f.path)}`, {
+                method: 'DELETE',
+              }),
+            )
+          }
+        >
+          <Trash2 aria-hidden />
+          {inside > 0 ? 'Move to trash' : 'Delete'}
+        </DropdownMenuItem>
+      </>
+    )
+  }
+
+  const fileMenu = (f: LibraryFile, where: 'list' | 'pinned' | 'card') => (
+    <>
+      <DropdownMenuItem onSelect={() => open(f)}>
+        <FileText aria-hidden />
+        Open
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => togglePin(f.id)}>
+        {pinned.has(f.id) ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+        {pinned.has(f.id) ? 'Unpin' : 'Pin to sidebar'}
+      </DropdownMenuItem>
+      {onAsk && (
+        <DropdownMenuItem onSelect={() => ask(f.path)}>
+          <MessageSquare aria-hidden />
+          Ask a teammate about it
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => setRenaming(`${where}:file:${f.id}`)}>
+        <Pencil aria-hidden />
+        Rename or move
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => duplicate(f)}>
+        <Copy aria-hidden />
+        Duplicate
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => copyLink(`file=${f.id}`)}>
+        <Link2 aria-hidden />
+        Copy link
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => setSharing({ id: f.id, name: nameOf(f.path) })}>
+        <Globe aria-hidden />
+        Share publicly…
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => open(f, 'history')}>
+        <History aria-hidden />
+        History
+      </DropdownMenuItem>
+      <DropdownMenuItem asChild>
+        <a href={contentUrl(f.id, true)}>
+          <Download aria-hidden />
+          Download
+        </a>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        variant="destructive"
+        onSelect={() =>
+          void act(async () => {
+            await api(`/library/${f.id}`, { method: 'DELETE' })
+            documents.remove({ kind: 'library', id: f.id })
+          })
+        }
+      >
+        <Trash2 aria-hidden />
+        Move to trash
+      </DropdownMenuItem>
+    </>
+  )
+
+  /** Who changed it last, then when. */
+  const changed = (file: LibraryFile | undefined, at: string) => (
+    <>
+      {file?.updatedBy && (
+        <>
+          <ActorName actor={file.updatedBy} />
+          {' · '}
+        </>
+      )}
+      {at ? timeAgo(at) : 'Empty'}
+    </>
+  )
+  const latestFile = (path: string) =>
+    tree.files
+      .filter((file) => file.path.startsWith(`${path}/`))
+      .reduce<LibraryFile | undefined>(
+        (a, b) => (!a || b.updatedAt > a.updatedAt ? b : a),
+        undefined,
+      )
+  const thumbnailOf = (path: string) =>
+    tree.files.find((file) => file.path === `${path}/${DESIGN_THUMBNAIL}`)
+
+  const folderCard = (f: LibraryFolder) => {
+    const guarded = f.restricted || f.grants.length > 0
+    const isDesign = designFolderOf(f.path) === f.path
+    const toolCard = isTool(f.path)
+    const set = isDesign || toolCard ? [] : optionsIn(tree.files, f.path)
+    const isSet = set.length > 0
+    const entry = toolCard || isDesign ? entryFileOf(f.path) : undefined
+    const latest = latestFile(f.path)
+    const at = latest?.updatedAt ?? ''
+    const system = isDesign ? systemOf(f.path) : undefined
+    const opens = () =>
+      toolCard
+        ? openTool(f.path)
+        : isDesign
+          ? openDesign(f.path)
+          : isSet
+            ? openDesign(set[0]!)
+            : setFolder(f.path)
+    const common = {
+      menu: folderMenu(f),
+      onOpen: opens,
+      ...(entry && { pinned: pinned.has(entry.id), onPin: () => togglePin(entry.id) }),
+      trailing: guarded ? (
+        <FolderLock aria-label="Restricted" className="size-3.5 shrink-0" />
+      ) : entry?.shared ? (
+        <Globe aria-label={PUBLIC_LINK} className="size-3.5 shrink-0" />
+      ) : undefined,
+      selected: design === f.path,
+    }
+    if (toolCard)
+      return (
+        <LibraryCard
+          {...common}
+          kind="app"
+          title={toolName(f.path)}
+          meta={changed(latest, at)}
+          thumb={
+            <ImageThumb file={thumbnailOf(f.path)} fallback={<IconThumb icon={AppWindow} />} />
+          }
+        />
+      )
+    if (isDesign || isSet)
+      return (
+        <LibraryCard
+          {...common}
+          kind="design"
+          {...(system && { label: 'Design system' })}
+          title={
+            isSet
+              ? nameOf(f.path).slice(0, -DESIGN_OPTIONS_SUFFIX.length)
+              : (system?.name ?? designName(f.path))
+          }
+          meta={
+            isSet ? (
+              <>
+                {set.length} options · {timeAgo(at)}
+              </>
+            ) : (
+              changed(latest, at)
+            )
+          }
+          thumb={
+            <>
+              <ImageThumb
+                file={thumbnailOf(isSet ? set[0]! : f.path)}
+                fallback={<IconThumb icon={Palette} />}
+              />
+              {isSet && (
+                <span className="absolute top-2 left-2.5 z-[1] rounded-full border bg-card px-2 py-0.5 text-[0.6875rem] font-semibold text-muted-foreground">
+                  {set.length} options
+                </span>
+              )}
+            </>
+          }
+        />
+      )
+    const inside = tree.files.filter((file) => file.path.startsWith(`${f.path}/`))
+    const pictures = inside
+      .filter(
+        (file) =>
+          file.contentType.startsWith('image/') &&
+          (!designFolderOf(file.path) || file.path.endsWith(`/${DESIGN_THUMBNAIL}`)),
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 4)
+    return (
+      <LibraryCard
+        {...common}
+        {...draggable({ kind: 'folder', path: f.path })}
+        {...dropTarget(f.path)}
+        className={cn(over === f.path && 'ring-2 ring-primary/50')}
+        kind="folder"
+        label={false}
+        title={nameOf(f.path)}
+        meta={
+          <>
+            {inside.length} file{inside.length === 1 ? '' : 's'}
+            {at && ` · ${timeAgo(at)}`}
+          </>
+        }
+        thumb={<FolderThumb pictures={pictures} />}
+      />
+    )
+  }
+
+  const fileCard = (f: LibraryFile) => {
+    const kind = fileKind(f)
+    const isOpen =
+      documents.current?.target.kind === 'library' && documents.current.target.id === f.id
+    const card = {
+      id: `library-file-${f.id}`,
+      title: nameOf(f.path).replace(/\.md$/i, ''),
+      meta: changed(f, f.updatedAt),
+      menu: fileMenu(f, 'card'),
+      onOpen: () => open(f),
+      pinned: pinned.has(f.id),
+      onPin: () => togglePin(f.id),
+      selected: f.id === focus || isOpen,
+      trailing: f.shared ? (
+        <Globe aria-label={PUBLIC_LINK} className="size-3.5 shrink-0" />
+      ) : undefined,
+      ...draggable({ kind: 'file', id: f.id, path: f.path }),
+    }
+    if (kind === 'doc') return <MarkdownCard {...card} file={f} />
+    return (
+      <LibraryCard
+        {...card}
+        kind={kind}
+        thumb={
+          kind === 'image' ? (
+            <ImageThumb file={f} wide />
+          ) : kind === 'video' ? (
+            <VideoThumb file={f} />
+          ) : (
+            <IconThumb contentType={f.contentType} />
+          )
+        }
+      />
     )
   }
 
@@ -670,7 +1119,7 @@ export function LibraryBrowser({
       )}
       {error && <p className="text-sm text-destructive-text">{error}</p>}
 
-      {pinnedFiles.length > 0 && (
+      {!cards && pinnedFiles.length > 0 && (
         <section aria-label="Pinned" className="flex flex-col gap-2">
           <h2 className="text-xs font-medium text-muted-foreground">Pinned</h2>
           <Card className="gap-0 divide-y py-0">
@@ -683,26 +1132,65 @@ export function LibraryBrowser({
         {...dropTarget(folder)}
         className={cn('rounded-xl', over === folder && 'ring-2 ring-primary/40')}
       >
-        {empty ? (
-          <EmptyFolder top={!folder} />
+        {cards && !empty ? (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] gap-4">
+            {shownEntries.map((e) =>
+              e.kind === 'folder' ? (
+                <Fragment key={e.folder.path}>{folderCard(e.folder)}</Fragment>
+              ) : (
+                <Fragment key={e.file.id}>{fileCard(e.file)}</Fragment>
+              ),
+            )}
+          </div>
+        ) : empty ? (
+          <EmptyFolder top={!folder} filtered={Boolean(filter && filterOn(filter))} />
         ) : (
           <Card className="gap-0 divide-y py-0">
-            {entries.map((e) =>
+            {shownEntries.map((e) =>
               e.kind === 'folder' ? folderRow(e.folder, recent) : fileRow(e.file, 'list', recent),
             )}
           </Card>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Drag files and folders onto a folder to move them, or drop files from your computer to
-        upload them here.
-      </p>
+      {entries.length > limit && (
+        <div className="flex flex-col items-center gap-1.5">
+          <Button variant="outline" className="rounded-full" onClick={() => setLimit(limit + PAGE)}>
+            Load more
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {limit} of {entries.length}
+          </span>
+        </div>
+      )}
+      {!cards && (
+        <p className="text-xs text-muted-foreground">
+          Drag files and folders onto a folder to move them, or drop files from your computer to
+          upload them here.
+        </p>
+      )}
+      {sharing && (
+        <ShareDialog
+          documentId={sharing.id}
+          name={sharing.name}
+          about={sharing.about}
+          app={sharing.app}
+          onClose={() => setSharing(undefined)}
+        />
+      )}
 
       {design && (
         <DesignPanel
           folder={design}
           version={designFiles?.reduce((v, f) => (f.updatedAt > v ? f.updatedAt : v), '')}
           libraryLink={false}
+          {...(focusBoard && design === focusDesign
+            ? {
+                board: focusBoard,
+                ...(focusScreen !== undefined && Number.isInteger(focusScreen)
+                  ? { boardAt: focusScreen }
+                  : {}),
+              }
+            : {})}
           onClose={() => setDesign(undefined)}
           {...(designOptionsOf(design)
             ? { options: optionsIn(tree.files, designOptionsOf(design)!) }
@@ -830,6 +1318,13 @@ function recentIn(
   return entries.sort((a, b) => b.at.localeCompare(a.at))
 }
 
+/** When a folder's newest file changed; '' when it holds none. */
+function latestIn(files: LibraryFile[], folder: string) {
+  return files
+    .filter((f) => f.path.startsWith(`${folder}/`))
+    .reduce((v, f) => (f.updatedAt > v ? f.updatedAt : v), '')
+}
+
 /** When a folder's newest file changed, as " · 5 minutes ago". */
 function updatedIn(files: LibraryFile[], folder: string) {
   const latest = files
@@ -851,7 +1346,14 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function EmptyFolder({ top }: { top: boolean }) {
+function EmptyFolder({ top, filtered }: { top: boolean; filtered?: boolean }) {
+  if (filtered)
+    return (
+      <Card className="items-center gap-2 border-dashed px-6 py-12 text-center shadow-none">
+        <p className="font-semibold">Nothing here matches the filter.</p>
+        <p className="text-sm text-muted-foreground">Change the filter to see the other files.</p>
+      </Card>
+    )
   return (
     <Card className="items-center gap-3 border-dashed px-6 py-12 text-center shadow-none">
       <span

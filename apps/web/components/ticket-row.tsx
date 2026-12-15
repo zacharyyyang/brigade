@@ -12,7 +12,15 @@ import {
 import { StatusBadge, type StatusTone } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { credentialManagersOnly, pullHref, type Me, type Ticket } from '@/lib/api'
+import {
+  api,
+  credentialManagersOnly,
+  mayPromptTicketSession,
+  pullHref,
+  type Me,
+  type OfflineRunsPayload,
+  type Ticket,
+} from '@/lib/api'
 import { clickSettings } from '@/lib/settings-dialog'
 
 const typeLabel: Record<Ticket['type'], string> = {
@@ -101,11 +109,16 @@ export function TicketRow({
   const starter = t.session?.startedByMemberId === me.memberId
   // Decided here: shown at once, as the list will have it once reloaded; one that did not go
   // gives the buttons back (its caller says why).
-  const [decided, setDecided] = useState<{ approved: boolean }>()
+  const [decided, setDecided] = useState<{ approved: boolean; label?: string }>()
   const decide = (approved: boolean, always?: boolean, edited?: EditedEmail) => {
     if (decided) return
     setDecided({ approved })
     onResolve(t.id, approved, always, edited).catch(() => setDecided(undefined))
+  }
+  const resumeThread = () => {
+    if (decided || !t.session) return
+    setDecided({ approved: true, label: 'Resumed' })
+    api(`/threads/${t.session.id}/retry`, { body: {} }).catch(() => setDecided(undefined))
   }
   const open = t.status === 'open' && !decided
   const concerns = t.payload.memberId ? t.payload.memberId === me.memberId : starter
@@ -272,9 +285,33 @@ export function TicketRow({
       ) : (
         <span className="text-sm text-muted-foreground">For the member who started the thread</span>
       )
+  } else if (open && t.payload.offlineRuns && (admin || concerns)) {
+    // Routines its computer missed (apps/api/src/offline-runs.ts): they run once it is back.
+    actions = (
+      <>
+        {t.payload.offlineRuns.cloudOffer && (
+          <Button asChild size="sm">
+            <Link href="/app/billing" onClick={(e) => clickSettings(e, '/app/billing')}>
+              Get Brigade Cloud
+            </Link>
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => decide(true)}>
+          Dismiss
+        </Button>
+      </>
+    )
   } else if (open && (admin || concerns)) {
     actions = (
       <>
+        {t.type === 'usage_limit' &&
+          t.session &&
+          !t.session.controlledByMemberId &&
+          mayPromptTicketSession(t.session, me) && (
+            <Button size="sm" onClick={resumeThread}>
+              Resume
+            </Button>
+          )}
         {t.type === 'sign_in' && (
           <Button asChild size="sm">
             <Link href="/app/accounts" onClick={(e) => clickSettings(e, '/app/accounts')}>
@@ -302,7 +339,7 @@ export function TicketRow({
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{t.title}</div>
           <div className="text-sm text-muted-foreground">
-            {typeLabel[t.type]} · {timeAgo(t.createdAt)}
+            {t.payload.offlineRuns ? 'Routines' : typeLabel[t.type]} · {timeAgo(t.createdAt)}
             {t.session && (
               <>
                 {' · '}
@@ -320,13 +357,18 @@ export function TicketRow({
               <> · resets {new Date(t.payload.resetsAt).toLocaleString()}</>
             )}
           </div>
+          {t.type === 'usage_limit' && t.payload.message && (
+            <div className="mt-1 line-clamp-3 text-xs break-words text-muted-foreground">
+              The provider said: “{t.payload.message}”
+            </div>
+          )}
         </div>
         {/* Answered: its status at the top, as on the cards in a thread. */}
         {decided ? (
           <StatusBadge
             status={decided.approved ? 'approved' : 'denied'}
-            tone={decidedTone(t, decided.approved)}
-            label={resolvedLabel(t, decided.approved)}
+            tone={decided.label ? 'success' : decidedTone(t, decided.approved)}
+            label={decided.label ?? resolvedLabel(t, decided.approved)}
           />
         ) : (
           !actions && <StatusBadge status={t.status} tone={statusTone(t.status)} />
@@ -335,6 +377,7 @@ export function TicketRow({
       {t.payload.reason && (
         <p className="mt-1.5 text-sm text-muted-foreground">{t.payload.reason}</p>
       )}
+      {t.payload.offlineRuns && <OfflineRuns runs={t.payload.offlineRuns} open={open} />}
       {t.payload.credentialAction === 'create' && t.payload.details && (
         <Detail summary={`What ${t.payload.credential} would hold (never its value)`}>
           {JSON.stringify({ kind: t.payload.kind, ...t.payload.details }, null, 2)}
@@ -466,6 +509,30 @@ function TriggerProposalDetail({ ticket: t }: { ticket: Ticket }) {
         {p.verification === 'none' && ' · unsigned: anyone with its URL can start a thread'}
       </p>
       <Detail summary="Its instructions for each event">{p.instructions}</Detail>
+    </div>
+  )
+}
+
+/** What a computer that was off missed, and what happens now (apps/api/src/offline-runs.ts). */
+function OfflineRuns({ runs, open }: { runs: OfflineRunsPayload; open: boolean }) {
+  return (
+    <div className="mt-1.5 flex flex-col gap-1 text-sm text-muted-foreground">
+      {runs.missed.length > 1 && (
+        <ul className="flex flex-col gap-0.5">
+          {runs.missed.map((m) => (
+            <li key={m.scheduleId} className="truncate">
+              {m.title} · {m.due}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <p>
+          {runs.missed.length > 1 ? 'Each runs once' : 'It runs'} as soon as the computer is back
+          on.
+          {runs.cloudOffer && ' Brigade Cloud keeps routines running while it’s off.'}
+        </p>
+      )}
     </div>
   )
 }

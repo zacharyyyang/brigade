@@ -1,15 +1,18 @@
 'use client'
 // A library file behind its public link (docs/public-links.md), for anyone with the address,
-// signed in or not: a document as a page, a design in a frame from the sandbox origin, any other
-// file shown as the library shows it, with a download. A thin bar above says what it is and who
-// shares it. A link turned off, or a file gone, says only that.
+// signed in or not: a document as a page, a design's screens on a canvas to look at (its pages
+// from the sandbox origin), an app in a frame from there, working live (components/public-app.tsx),
+// any other file shown as the library shows it, with a download. A thin bar above says what it is
+// and who shares it. A link turned off, or a file gone, says only that.
 import type { SharedFile } from '@brigade/contracts'
-import { Download, FileText, Palette } from 'lucide-react'
+import { AppWindow, Download, FileText, Palette } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { BrigadeMark } from '@/components/brigade-mark'
 import { FilePreview } from '@/components/file-preview'
+import { PublicApp } from '@/components/public-app'
 import { PublicMarkdown } from '@/components/public-markdown'
+import { SharedDesign } from '@/components/shared-design'
 import { Button } from '@/components/ui/button'
 import { API_URL } from '@/lib/config'
 
@@ -30,6 +33,11 @@ export default function SharedPage() {
         })
         if (!current) return
         if (response.status === 404) return setState({ missing: true })
+        if (response.status === 409) {
+          // An app saved since it was shared: the API says so in words.
+          const body = (await response.json().catch(() => null)) as { error?: string } | null
+          return setState({ error: body?.error ?? 'It changed since it was shared.' })
+        }
         if (!response.ok) return setState({ error: `It could not be opened (${response.status})` })
         setState({ file: (await response.json()) as SharedFile })
       } catch {
@@ -68,7 +76,7 @@ export default function SharedPage() {
       </Shell>
     )
 
-  const Icon = file.kind === 'design' ? Palette : FileText
+  const Icon = file.kind === 'design' ? Palette : file.kind === 'app' ? AppWindow : FileText
   return (
     <Shell
       bar={
@@ -91,15 +99,10 @@ export default function SharedPage() {
         </>
       }
     >
-      {file.kind === 'design' && file.url ? (
-        <iframe
-          src={file.url}
-          title={file.name}
-          // The page's own rules (its CSP) sandbox it too: no cookies, no forms, no calls out.
-          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
-          referrerPolicy="no-referrer"
-          className="min-h-0 w-full flex-1 border-0 bg-white"
-        />
+      {file.kind === 'app' && file.url ? (
+        <PublicApp file={file} token={token} />
+      ) : file.kind === 'design' && file.url ? (
+        <SharedDesign url={file.url} manifest={file.manifest ?? null} name={file.name} />
       ) : file.kind === 'document' && file.markdown !== undefined ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <article className="mx-auto w-full max-w-3xl px-6 py-10 sm:px-10 sm:py-14">
@@ -136,7 +139,7 @@ function Shell({ bar, children }: { bar?: React.ReactNode; children: React.React
           className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <BrigadeMark className="size-4" />
-          <span className="max-sm:hidden">Made with Brigade</span>
+          <span>Made with Brigade</span>
         </a>
       </header>
       {children}

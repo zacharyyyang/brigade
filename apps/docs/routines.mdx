@@ -19,6 +19,8 @@ page of their own. To start work when something happens rather than at a time, u
    - **Instructions**: the first message of each run.
    - **When**: **Every hour**, **Every day**, **Weekdays**, **Every week**, or **Custom (cron)**.
    - **Timezone**: your browser's by default.
+   - **Silent**: runs stay out of the sidebar and notifications unless they need you. See
+     [Silent routines](#silent-routines).
 3. Check the line under the form, which says when it runs in words and the next 3 runs, then choose
    **Create schedule**.
 
@@ -54,6 +56,20 @@ watching live. A teammate in a run opens a ticket when it needs a person.
   shows **couldn't start** with the reason, and the owner gets a ticket under [Needs you](/needs-you). Only one is
   open per schedule at a time.
 
+### Silent routines
+
+Some routines are upkeep: sorting an inbox each morning, a nightly check. Turn on **Silent** and their runs stay out
+of the sidebar, Today's thread list and notifications.
+
+- A run shows up in the sidebar as soon as it needs you (it opens a ticket), or once you take part in it.
+- A run that fails or can't start still reaches you under [Needs you](/needs-you).
+- Its latest eight runs are on its row in **Routines**: open one from there. **Today's routines** still shows how
+  today's run went. Older runs are found by their title in search.
+- Turning it on or off changes the next runs, not those already made.
+
+A routine whose runs report to a thread is out of the sidebar already, under that thread, and has no **Silent**
+switch.
+
 ## Manage schedules
 
 Each row shows when it runs, the teammate, whose accounts it uses, the next run, and a link to the last run's
@@ -62,6 +78,8 @@ thread. History is the threads themselves.
 - **The switch** pauses or resumes it. Resuming counts the next run from now.
 - **Run now** starts a run at once. The next scheduled run stays where it was.
 - **Edit** changes it. Only the owner edits a schedule, since it runs on their accounts.
+- **Make silent** and **Show runs in sidebar**, in its menu, turn [Silent](#silent-routines) on and off. Only
+  the owner.
 - **Delete** removes it. Its threads stay.
 
 The owner, an owner or an admin can pause, run or delete any schedule. Use the project filter to see one
@@ -81,7 +99,8 @@ teammate.
 - It belongs to the thread's project.
 - By default each run is a sub-thread of the one you asked in. It wakes the teammate there only when it has
   something to report or fails, and the row links to it with **Reports in**. Deleting that thread deletes the
-  schedule and its runs. Ask for runs that stand alone if you prefer separate threads.
+  schedule and its runs. Ask for runs that stand alone if you prefer separate threads, and for silent ones if they
+  shouldn't show in the sidebar.
 - If you don't give a time zone, it uses the one of your latest schedule, else UTC, and says so.
 - A teammate can list and change the schedules it runs on your accounts, only from a thread you started. It never
   shows or changes another member's. Deleting one is left to people, on the **Routines** page.

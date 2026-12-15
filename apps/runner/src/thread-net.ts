@@ -285,3 +285,26 @@ export async function bridgeBrowser(net: ThreadNet, runAs: string) {
     timeout: 30_000,
   })
 }
+
+/**
+ * The runner's shared browser MCP hub on the host's loopback, reachable from the thread's
+ * namespace at the same address and port, by the teammate's user only. Returns false on an older
+ * helper that lacks `browser-mcp`, so callers can fall back to the per-turn stdio relay.
+ */
+export async function bridgeBrowserMcp(
+  net: ThreadNet,
+  runAs: string,
+  port: number,
+): Promise<boolean> {
+  try {
+    await run('sudo', ['-n', THREAD_HELPER, 'browser-mcp', net.thread, runAs, String(port)], {
+      cwd: '/',
+      timeout: 30_000,
+    })
+    return true
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr ?? ''
+    if (stderr.includes('unknown command')) return false
+    throw error
+  }
+}

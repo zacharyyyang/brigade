@@ -28,13 +28,14 @@ import { auth } from '../auth.js'
 import { workspaceLogoKey } from '../bucket.js'
 import { ensureChief } from '../chief.js'
 import { createWorkspaceComputer } from '../cloud.js'
-import { recordOnboardingAnswers } from '../analytics.js'
+import { personOfMember, recordOnboardingAnswers, trackLater } from '../analytics.js'
 import { prisma, Prisma } from '../db.js'
 import { checkDeletionCode, sendDeletionCode, type DeletionTarget } from '../deletion-code.js'
 import { placeNewHub } from '../platform/node.js'
 import { LOGO_HEADERS, readLogo } from '../logos.js'
 import {
   parseBody,
+  pinnedWorkspace,
   requireRole,
   requireUser,
   requireWorkspace,
@@ -44,6 +45,7 @@ import {
 } from '../scope.js'
 import { readAvatar, shownImage, updateProfile } from '../profile.js'
 import { deleteWorkspace } from '../workspace-delete.js'
+import { finishOnComputer } from '../finish-on-computer.js'
 import { updateWorkspace } from '../workspace-settings.js'
 import { featuresOf, featuresOfMember, requireFeature } from '../features.js'
 import { z } from 'zod'
@@ -255,6 +257,48 @@ export const workspaces = new Hono<AppEnv>()
       data: { onboardingAnswers: answers },
     })
     if (count > 0) recordOnboardingAnswers(c.var.userId, answers)
+    return c.body(null, 204)
+  })
+
+  /**
+   * Onboarding's computer step, open on a phone (src/finish-on-computer.ts): one reminder to finish
+   * on a computer goes in a day, unless their teammates can run by then; with `send`, they asked
+   * for the link by mail now.
+   */
+  .post('/me/finish-on-computer', requireWorkspace, async (c) => {
+    const { send } = await parseBody(c.req.raw, z.object({ send: z.boolean().default(false) }))
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: c.var.userId },
+      select: { email: true, guest: true },
+    })
+    // A guest's address is a placeholder (src/guests.ts): nothing to mail.
+    if (user.guest)
+      throw new HTTPException(409, { message: 'Save your account with an email first' })
+    await finishOnComputer(
+      {
+        id: c.var.scope.memberId,
+        organizationId: c.var.scope.organizationId,
+        email: user.email,
+      },
+      { send },
+    )
+    return c.json({ email: user.email })
+  })
+
+  /**
+   * A teammate's first meeting, shown before its first thread (components/first-meeting.tsx):
+   * `first_meeting_viewed`, to tell people who never saw it from those who saw it and sent
+   * nothing. `setup`: Chief asking a new workspace's owner where to look. Analytics alone.
+   */
+  .post('/me/first-meeting', requireWorkspace, async (c) => {
+    const { kind } = await parseBody(
+      c.req.raw,
+      z.object({ kind: z.enum(['setup', 'chief', 'teammate']) }),
+    )
+    trackLater(personOfMember(c.var.scope.memberId), 'first_meeting_viewed', c.var.scope, {
+      feature: 'onboarding',
+      kind,
+    })
     return c.body(null, 204)
   })
 
@@ -509,14 +553,21 @@ export const workspaces = new Hono<AppEnv>()
       : c.json({ created: false })
   })
 
-  /** Make another workspace of the active organization the session's scope. */
+  /**
+   * Make another workspace the session's scope: of the active organization, or of another one the
+   * person is a member of (a notification, or Open in Brigade from an installed app's window,
+   * names a workspace of any of their organizations), which becomes the active one too.
+   */
   .post('/workspaces/switch', async (c) => {
     const { workspaceId } = await parseBody(c.req.raw, SwitchWorkspace)
     const scope = await resolveScope({ ...c.var, activeWorkspaceId: workspaceId })
-    if (!scope) throw new HTTPException(404, { message: 'Workspace not found' })
+    const elsewhere = scope ? null : await pinnedWorkspace(c.var.userId, workspaceId)
+    if (!scope && !elsewhere) throw new HTTPException(404, { message: 'Workspace not found' })
     await prisma.authSession.update({
       where: { id: c.var.authSessionId },
-      data: { activeWorkspaceId: scope.workspaceId },
+      data: scope
+        ? { activeWorkspaceId: scope.workspaceId }
+        : { activeOrganizationId: elsewhere!.organizationId, activeWorkspaceId: elsewhere!.id },
     })
     return c.json({ ok: true })
   })

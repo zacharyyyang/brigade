@@ -3,7 +3,6 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { HTTPException } from 'hono/http-exception'
 import { auth, authRouteClosed } from './auth.js'
-import { scannerLogin } from './scanner-login.js'
 import { checkoutReturn, stripeWebhook } from './billing.js'
 import { apiCors, apiCsrf } from './cors.js'
 import { env } from './config.js'
@@ -19,6 +18,7 @@ import { attachments } from './routes/attachments.js'
 import { feedback } from './routes/feedback.js'
 import { localBucket } from './routes/bucket.js'
 import { billing } from './routes/billing.js'
+import { browserProfiles } from './routes/browser-profiles.js'
 import { usage } from './routes/usage.js'
 import { allVmCosts, boatWebhook, monthOf, providerLimits, workspaceVmCosts } from './vm-costs.js'
 import { collab } from './routes/collab.js'
@@ -32,6 +32,8 @@ import { credentials } from './routes/credentials.js'
 import { designs, designSystems } from './routes/designs.js'
 import { tools } from './routes/tools.js'
 import { toolPages } from './tools.js'
+import { widgetFiles } from './widgets.js'
+import { sharedAppFiles } from './public-tools.js'
 import { security } from './routes/security.js'
 import { skills } from './routes/skills.js'
 import { gitProxy } from './routes/git.js'
@@ -58,6 +60,8 @@ import { uploads } from './routes/uploads.js'
 import { runnerFolders } from './routes/runner-folders.js'
 import { runnerComputer } from './routes/runner-computer.js'
 import { runnerLibrary } from './routes/runner-library.js'
+import { runnerIncludedAi } from './routes/runner-included-ai.js'
+import { includedAi } from './routes/included-ai.js'
 import { schedules } from './routes/schedules.js'
 import { playbooks } from './routes/playbooks.js'
 import { search } from './routes/search.js'
@@ -194,9 +198,6 @@ app.get('/ops/vm-costs/:workspaceId', async (c) => {
 // signature (BOAT_WEBHOOK_SECRET); needs no session.
 app.post('/api/boat/webhook', (c) => boatWebhook(c.req.raw, env.BOAT_WEBHOOK_SECRET))
 
-// TEMPORARY login aliases for the CASA lab's scanner (src/scanner-login.ts): remove after the audit.
-for (const path of ['/api/auth/login', '/api/v1/auth/login', '/auth/login'])
-  app.post(path, scannerLogin(auth))
 app.on(['GET', 'POST'], '/api/auth/*', (c) =>
   authRouteClosed(c.req.raw)
     ? Response.json({ error: 'Not found' }, { status: 404 })
@@ -244,6 +245,7 @@ app.route('/api', members)
 app.route('/api/teammates', teammates)
 app.route('/api/computers', computers)
 app.route('/api/billing', billing)
+app.route('/api/included-ai', includedAi)
 app.route('/api/accounts', accounts)
 app.route('/api/usage', usage)
 app.route('/api/connections', connections)
@@ -251,6 +253,7 @@ app.route('/api/email', email)
 app.route('/api/inbox', inbox)
 app.route('/api/dictation', dictation)
 app.route('/api/credentials', credentials)
+app.route('/api/browser-profiles', browserProfiles)
 app.route('/api/security', security)
 app.route('/api/tickets', tickets)
 app.route('/api/schedules', schedules)
@@ -266,7 +269,8 @@ app.route('/api/themes', themeRoutes)
 app.route('/api/design-systems', designSystems)
 app.route('/api/skills', skills)
 app.route('/api/designs', designs)
-app.route('/api/tools', tools)
+// Apps (docs/apps.md).
+app.route('/api/apps', tools)
 app.route('/api/attachments', attachments)
 app.route('/api/feedback', feedback)
 app.route('/api/uploads', uploads)
@@ -289,6 +293,8 @@ app.route('/runner/attachments', runnerAttachments)
 app.route('/runner/skill-files', runnerSkillFiles)
 app.route('/runner/spec-parts', runnerSpecParts)
 app.route('/runner/catalogs', runnerCatalogs)
+// AI included's proxy to OpenRouter, for Pi on a cloud computer: the runner's token.
+app.route('/runner/included-ai', runnerIncludedAi)
 // Git for teammates, proxied to GitHub. Authenticated by a thread's git token, not a session.
 app.route('/git', gitProxy)
 // GitHub App events: pushes refresh computers' caches. Verified by the app's webhook secret.
@@ -299,7 +305,10 @@ app.route('/desktop', desktopProxy)
 app.route('/v', designFiles)
 // Tools' pages, on the sandbox origin (DESIGN_URL), as designs': signed, short-lived addresses.
 app.route('/t', toolPages)
+// Widget pages a teammate showed in a thread, on the sandbox origin: signed, short-lived addresses.
+app.route('/w', widgetFiles)
 // Shared designs' pages, on the sandbox origin, for as long as their public link is on.
+app.route('/s', sharedAppFiles)
 app.route('/s', sharedDesignFiles)
 // The collab server's calls: documents people edit together. Verified by COLLAB_SECRET.
 app.route('/collab', collab)

@@ -232,7 +232,8 @@ export async function runLog(db: ScopedDb, sessionId: string) {
         type: `${t.type}.opened`,
         data: { id: t.id, title: t.title },
       },
-      ...(t.resolvedAt
+      // An open one being answered holds resolvedAt already (decide.ts claimTicket): not yet.
+      ...(t.resolvedAt && t.status !== 'open'
         ? [
             {
               at: t.resolvedAt.toISOString(),

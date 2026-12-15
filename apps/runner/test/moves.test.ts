@@ -2,9 +2,20 @@
 // bucket, and its events numbered on after the API's on the computer it reaches.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, normalize } from 'node:path'
+import { dirname, join, normalize } from 'node:path'
 import { test } from 'node:test'
 
 const home = await mkdtemp(join(tmpdir(), 'brigade-moves-'))
@@ -178,3 +189,55 @@ test("a checkout brought from another computer borrows from this one's cache", a
     join(home, 'repos', 'acme', 'web.git', 'objects'),
   )
 })
+
+test('a folder cut off while unpacking is removed, and the next try puts it back whole', async () => {
+  // A full disk or a truncated download stops tar midway: left there, the turn's next try would
+  // find the folder and work in half its files.
+  const store = bucket()
+  const folders = new Folders({
+    archives: store,
+    inUse: () => false,
+    stateFile: join(home, 'state', 'folders-cut.json'),
+    tempDir: join(home, 'state', 'folder-archives-cut'),
+  })
+  const name = { sessionId: 'thread-cut', teammateId: 'teammate1' }
+  const { workDir } = threadFolder(name.teammateId, name.sessionId)
+  await mkdir(workDir, { recursive: true })
+  // Files that do not compress, so that half the archive holds some of them, not all; some in a
+  // read-only folder, which rm cannot empty once tar has left it half filled.
+  await mkdir(join(workDir, 'locked'), { recursive: true })
+  for (let i = 0; i < 8; i++) {
+    await writeFile(join(workDir, `part-${i}.bin`), randomBytes(64 * 1024))
+    await writeFile(join(workDir, 'locked', `part-${i}.bin`), randomBytes(64 * 1024))
+  }
+  await chmod(join(workDir, 'locked'), 0o555)
+  await folders.release(name)
+  // What was here goes on arrival: writable again, for it to go.
+  await chmod(join(workDir, 'locked'), 0o755)
+  const whole = store.archives.get('thread-cut/teammate1')!
+  const bytes = await readFile(whole)
+  const cut = join(home, 'thread-cut-half.tar.gz')
+  await writeFile(cut, bytes.subarray(0, Math.floor(bytes.length / 2)))
+  store.archives.set('thread-cut/teammate1', cut)
+
+  const moved = { at: '2026-12-03T05:01:33.000Z', from: 'computer-a' }
+  await assert.rejects(folders.arrive(name, moved))
+  assert.equal(await exists(workDir), false, 'no half folder left behind')
+
+  store.archives.set('thread-cut/teammate1', whole)
+  await folders.arrive(name, moved)
+  for (let i = 0; i < 8; i++) {
+    assert.ok(await exists(join(workDir, `part-${i}.bin`)))
+    assert.ok(await exists(join(workDir, 'locked', `part-${i}.bin`)))
+  }
+  const left = (await readdir(dirname(workDir))).filter((entry) => entry.startsWith('.unpacking-'))
+  await Promise.all(left.map((entry) => chmodTree(join(dirname(workDir), entry))))
+  await chmod(join(workDir, 'locked'), 0o755)
+})
+
+/** Writable again, for the test's folder to be removed. */
+async function chmodTree(dir: string) {
+  await chmod(dir, 0o755)
+  for (const entry of await readdir(dir, { withFileTypes: true }))
+    if (entry.isDirectory()) await chmodTree(join(dir, entry.name))
+}

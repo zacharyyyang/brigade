@@ -17,10 +17,10 @@ import { dirname, join } from 'node:path'
 import type { ApiToRunner } from '@brigade/contracts'
 import { AccountBackups, writeLogin } from './account-backups.js'
 import { BackupRefused, type BackupStore } from './backup-store.js'
-import { stopBrowser } from './browsers.js'
+import { deleteProfileBrowser, stopBrowser } from './browsers.js'
 import { ACCOUNTS_DIR } from './config.js'
 import type { Folders } from './folders.js'
-import { owners } from './repos.js'
+import { owners, profileOwners } from './repos.js'
 import {
   browserRunning,
   browserStamp,
@@ -32,7 +32,7 @@ import {
   writeTasks,
   writeTasksFile,
 } from './teammate-backups.js'
-import { ensureUser, teammateUser } from './teammates.js'
+import { ensureUser, profileUser, teammateUser } from './teammates.js'
 
 /** How often what changed is backed up while the computer runs. */
 const EVERY_MS = 10 * 60_000
@@ -135,6 +135,13 @@ export class ComputerBackups {
         refusedOr(error, () => failed.push(`the browser of ${runAs}: ${String(error)}`)),
       )
     }
+    for (const runAs of await profileOwners()) {
+      const profileId = runAs.slice('bp-'.length)
+      if (closeBrowsers) await stopBrowser(runAs).catch(() => undefined)
+      await this.backUpProfileBrowser(runAs, profileId).catch((error: unknown) =>
+        refusedOr(error, () => failed.push(`the shared browser ${runAs}: ${String(error)}`)),
+      )
+    }
     await this.logins.sync().catch((error) => failed.push(`account logins: ${String(error)}`))
     await this.save()
     return failed
@@ -168,6 +175,35 @@ export class ComputerBackups {
       // Started again while it was packed: what was packed may not be whole.
       if (await browserRunning(runAs)) return
       await this.options.store.putTeammate(teammateId, 'browser', file)
+    } finally {
+      await rm(file, { force: true })
+    }
+    this.state.browser[runAs] = stamp
+  }
+
+  private async backUpProfileBrowser(runAs: string, profileId: string) {
+    if (await browserRunning(runAs)) return
+    const stamp = await browserStamp(runAs)
+    if (stamp === null || this.state.browser[runAs] === stamp) return
+    const file = await this.temp()
+    try {
+      const size = await packBrowser(runAs, file)
+      if (size === null) return
+      if (await browserRunning(runAs)) return
+      await this.options.store.putBrowserProfile(profileId, file)
+    } catch (error) {
+      // Profile was deleted while this runner was offline: remove its leftover local data only when
+      // the API explicitly answers 410 Unknown browser profile (never on a bucket 404 or rollback).
+      if (
+        error instanceof BackupRefused &&
+        error.status === 410 &&
+        /Unknown browser profile/i.test(error.message)
+      ) {
+        await deleteProfileBrowser(profileId)
+        delete this.state.browser[runAs]
+        return
+      }
+      throw error
     } finally {
       await rm(file, { force: true })
     }
@@ -237,6 +273,23 @@ export class ComputerBackups {
         }
       } catch (error) {
         note(`Its browser's sign-ins did not come back: ${String(error)}`)
+      } finally {
+        await rm(file, { force: true })
+      }
+    }
+    for (const profileId of restore.browserProfileIds ?? []) {
+      const runAs = profileUser(profileId)
+      const file = await this.temp()
+      try {
+        if (await this.options.store.getBrowserProfile(profileId, file)) {
+          await unpackBrowser(runAs, file)
+          const stamp = await browserStamp(runAs)
+          if (stamp !== null) this.state.browser[runAs] = stamp
+        }
+      } catch (error) {
+        problems.push({
+          text: `Shared browser profile ${profileId} did not come back: ${String(error)}`,
+        })
       } finally {
         await rm(file, { force: true })
       }

@@ -7,9 +7,13 @@ test('reads the command a message starts with', () => {
     command: 'design',
     rest: 'a pricing page',
   })
-  assert.deepEqual(messageCommand('/visual\ncompare the flows'), {
-    command: 'visual',
+  assert.deepEqual(messageCommand('/sketch\ncompare the flows'), {
+    command: 'sketch',
     rest: 'compare the flows',
+  })
+  assert.deepEqual(messageCommand('/ui the billing card'), {
+    command: 'ui',
+    rest: 'the billing card',
   })
   assert.deepEqual(messageCommand('/design'), { command: 'design', rest: '' })
 })
@@ -45,4 +49,10 @@ test('/image asks for the image tool', () => {
   const prompt = commandPrompt('/image a violet robot waving')
   assert.match(prompt, /^The person asked for an image \(\/image\).*generate_image/)
   assert.ok(prompt.endsWith('\n\na violet robot waving'))
+})
+
+test('/visual, the old name of /sketch, still asks for a sketch', () => {
+  assert.match(commandPrompt('/visual two flows'), /^The person asked for a sketch \(\/visual\)/)
+  assert.match(commandPrompt('/sketch two flows'), /^The person asked for a sketch \(\/sketch\)/)
+  assert.match(commandPrompt('/ui the billing card'), /real components/)
 })

@@ -21,6 +21,7 @@ import {
   EGRESS_SCRIPT,
   GIVE_HOMES_BACK,
   setupScript,
+  startRunnerScript,
   TEAMMATE_HELPER,
   THREAD_HELPER,
   WALLPAPER_SCRIPT,
@@ -38,6 +39,8 @@ test('the helpers and the setup the computer runs are valid shell', () => {
   parses(setupScript())
   parses(bootstrapScript({ apiUrl: 'https://api.example.com', code: 'abc' }))
   parses(GIVE_HOMES_BACK)
+  parses(startRunnerScript('https://api.example.com', true))
+  parses(startRunnerScript('https://api.example.com', false))
   parses(EGRESS_SCRIPT)
 })
 
@@ -269,6 +272,175 @@ test("a restored computer's teammate homes are given back, only for users that e
   assert.deepEqual(giveBack(''), { status: 0, calls })
   // One that fails fails the run, after the others had theirs.
   assert.deepEqual(giveBack('bt-kai'), { status: 1, calls })
+})
+
+/**
+ * startRunnerScript on a computer of its own: /opt/brigade in a folder, root and
+ * systemd stubbed. systemctl and install log their calls; curl
+ * downloads the API's installer, which puts a whole install in place (a Node.js that runs too),
+ * fails, or is not there (`download: 'fails'`, curl's exit 22 on a 503, nothing written).
+ */
+function startRunner(
+  options: {
+    reinstall?: boolean
+    wrapper?: boolean
+    nodeRuns?: boolean
+    installer?: 'works' | 'fails' | 'leaves-it-broken'
+    download?: 'works' | 'fails'
+    locked?: boolean
+  } = {},
+) {
+  const {
+    reinstall = true,
+    wrapper = true,
+    nodeRuns = true,
+    installer = 'works',
+    download = 'works',
+    locked = false,
+  } = options
+  const dir = mkdtempSync(join(tmpdir(), 'start-runner-'))
+  const opt = join(dir, 'opt')
+  const bin = join(dir, 'bin')
+  for (const sub of ['opt/bin', 'opt/runner/dist', 'opt/node/bin', 'bin', 'lock'])
+    mkdirSync(join(dir, sub), { recursive: true })
+  const node = join(opt, 'node/bin/node')
+  writeFileSync(node, `#!/bin/sh\nexit ${nodeRuns ? 0 : 1}\n`, { mode: 0o755 })
+  writeFileSync(join(opt, 'runner/dist/index.js'), '')
+  const wrapperText = `#!/bin/sh\nexport BRIGADE_SUPERVISED=1\nwhile :; do\n  "${node}" "${opt}/runner/dist/index.js" "$@"\n  CODE=$?\n  [ "$CODE" -eq 75 ] || exit "$CODE"\ndone\n`
+  if (wrapper) writeFileSync(join(opt, 'bin/brigade-runner'), wrapperText, { mode: 0o755 })
+  const log = join(dir, 'calls.log')
+  writeFileSync(log, '')
+  const stub = (name: string, body: string) =>
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  // As root or as the brigade user: here, the user it runs as logged.
+  stub(
+    'sudo',
+    [
+      'U=',
+      'while case "$1" in -u) U=$2; shift 2 ;; -H) shift ;; *) false ;; esac; do :; done',
+      '[ -z "$U" ] || echo "as $U: $1" >>"$LOG"',
+      'exec "$@"',
+    ].join('\n'),
+  )
+  stub('install', 'echo "install $*" >>"$LOG"')
+  // flock -n -E 75 <lock> <command…>: the command run, unless another holds the lock.
+  stub('flock', '[ -z "$LOCKED" ] || exit "$3"\nshift 4\nexec "$@"')
+  stub('systemctl', 'echo "systemctl $*" >>"$LOG"')
+  const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
+  writeFileSync(
+    join(dir, 'install.sh'),
+    installer === 'fails'
+      ? 'echo "Runner bundle checksum mismatch" >&2; exit 1\n'
+      : [
+          'echo "installer into $BRIGADE_INSTALL_DIR" >>"$LOG"',
+          ...(installer === 'leaves-it-broken'
+            ? []
+            : [
+                `printf '%s' ${quoted(wrapperText)} >"$BRIGADE_INSTALL_DIR/bin/brigade-runner"`,
+                'chmod +x "$BRIGADE_INSTALL_DIR/bin/brigade-runner"',
+                `printf '#!/bin/sh\\nexit 0\\n' >"$BRIGADE_INSTALL_DIR/node/bin/node"`,
+              ]),
+          '',
+        ].join('\n'),
+  )
+  // curl -fsSL <url> -o <file>
+  stub(
+    'curl',
+    download === 'fails'
+      ? 'echo "curl: (22) The requested URL returned error: 503" >&2; exit 22'
+      : `echo "curl $1 $2" >>"$LOG"; cp "${join(dir, 'install.sh')}" "$4"`,
+  )
+  const script = startRunnerScript('https://api.example.com', reinstall).replaceAll(
+    '/opt/brigade',
+    opt,
+  )
+  const result = spawnSync('sh', ['-c', script], {
+    env: {
+      PATH: `${bin}:/usr/bin:/bin`,
+      LOG: log,
+      LOCKED: locked ? '1' : '',
+    },
+    encoding: 'utf8',
+  })
+  return {
+    status: result.status,
+    stdout: result.stdout.trim().split('\n').filter(Boolean),
+    calls: readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.replaceAll(opt, '/opt/brigade')),
+  }
+}
+
+/** What a runner's whole install answers to its node check, as the brigade user. */
+const NODE_CHECK = 'as brigade: /opt/brigade/node/bin/node'
+
+/** The computer's install lock's folder, made only root's before the lock is taken. */
+const LOCK_FOLDER = 'install -d -o root -g root -m 700 /run/brigade-runner-install'
+
+test('a runner away whose install is whole only has its service started', () => {
+  // Even one systemd keeps restarting (Dec 4 review: its last retry may be the one that
+  // connected and took a turn): its install is not touched.
+  const script = startRunnerScript('https://api.example.com', true)
+  assert.doesNotMatch(script, /NRestarts/)
+  assert.deepEqual(startRunner(), {
+    status: 0,
+    stdout: [],
+    calls: [NODE_CHECK, 'systemctl start brigade-runner'],
+  })
+})
+
+test('a runner whose wrapper a disk restore lost is installed again, then restarted once whole', () => {
+  const reinstalled = [
+    LOCK_FOLDER,
+    'install -d -o brigade -g brigade -m 755 /opt/brigade',
+    'as brigade: env',
+    'curl -fsSL https://api.example.com/runner/install.sh',
+    'installer into /opt/brigade',
+    NODE_CHECK,
+    'systemctl restart brigade-runner',
+  ]
+  assert.deepEqual(startRunner({ wrapper: false }), {
+    status: 0,
+    stdout: ['reinstalling', 'reinstalled'],
+    calls: reinstalled,
+  })
+  // A Node.js that no longer runs (a file of it lost).
+  assert.deepEqual(startRunner({ nodeRuns: false }).calls, [NODE_CHECK, ...reinstalled])
+})
+
+test("a runner's install is not tried while the API holds it back or another runs, nor restarted when it fails", () => {
+  assert.deepEqual(startRunner({ wrapper: false, reinstall: false }), {
+    status: 0,
+    stdout: [],
+    calls: ['systemctl start brigade-runner'],
+  })
+  // Another reinstall holds the computer's lock, taken as root in a folder only root can enter
+  // (in /run/lock anyone can make the file first; a file anyone can read, anyone can hold the
+  // lock on): nothing done.
+  const script = startRunnerScript('https://api.example.com', true)
+  assert.match(
+    script,
+    /^sudo install -d -o root -g root -m 700 \/run\/brigade-runner-install \|\| exit 1\nsudo flock -n -E 75 \/run\/brigade-runner-install\/lock sh -s <<'INSTALL'$/m,
+  )
+  assert.doesNotMatch(script, /\/run\/lock\//)
+  assert.deepEqual(startRunner({ wrapper: false, locked: true }), {
+    status: 0,
+    stdout: ['reinstall under way'],
+    calls: [LOCK_FOLDER],
+  })
+  // The installer fails, its download fails (nothing to run: no success), or it leaves the
+  // install broken: no restart, and the API hears of the failure.
+  for (const failing of [
+    startRunner({ wrapper: false, installer: 'fails' }),
+    startRunner({ wrapper: false, download: 'fails' }),
+    startRunner({ wrapper: false, installer: 'leaves-it-broken' }),
+  ]) {
+    assert.equal(failing.status, 1, failing.calls.join('\n'))
+    assert.deepEqual(failing.stdout, ['reinstalling'])
+    assert.ok(!failing.calls.some((call) => call.startsWith('systemctl')), failing.calls.join('\n'))
+  }
 })
 
 /**
@@ -820,6 +992,152 @@ test(
       const all = helper('share-account', 'acct1')
       assert.equal(all.status, 0, all.stderr)
       assert.equal(mode(join(account, '.oauth-token')), 0o600)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+test('shared browser profile helper commands validate bp- users and reject bad names', () => {
+  const runHelper = (...args: string[]) =>
+    spawnSync('sh', ['-c', TEAMMATE_HELPER, 'brigade-teammate', ...args], { encoding: 'utf8' })
+
+  // ensure-profile-user refuses bt- and invalid names.
+  assert.equal(runHelper('ensure-profile-user', 'bt-abc123').status, 2)
+  assert.equal(runHelper('ensure-profile-user', 'root').status, 2)
+  assert.equal(runHelper('ensure-profile-user', 'bp-../evil').status, 2)
+
+  // browser-socket-dir refuses wrong user prefixes or bad session ids.
+  assert.equal(runHelper('browser-socket-dir', '../bad', 'bt-abc', 'bp-def').status, 2)
+  assert.equal(runHelper('browser-socket-dir', 'sess1', 'bp-abc', 'bp-def').status, 2)
+  assert.equal(runHelper('browser-socket-dir', 'sess1', 'bt-abc', 'bt-def').status, 2)
+
+  // remove-profile-user refuses bt- users.
+  assert.equal(runHelper('remove-profile-user', 'bt-abc123').status, 2)
+
+  // browser-socket-dir sets setgid (2750) so cdp.sock created by bp-* inherits the teammate's group.
+  assert.match(
+    TEAMMATE_HELPER,
+    /install -d -o "\$4" -g "\$3" -m 2750 "\/run\/brigade-browser\/\$2\/\$3"/,
+  )
+  assert.match(TEAMMATE_HELPER, /chmod 2750 "\/run\/brigade-browser\/\$2\/\$3"/)
+})
+
+test('setup bounds runner daemon memory and masks PipeWire/WirePlumber for teammate users', () => {
+  const setup = setupScript()
+  assert.match(setup, /brigade-runner\.service\.d\/memory\.conf/)
+  assert.match(setup, /Environment=MALLOC_ARENA_MAX=2/)
+  assert.match(setup, /Environment=NODE_OPTIONS=--max-old-space-size=384/)
+  assert.match(setup, /Environment=BRIGADE_RUNNER_MEMORY_ENV=1/)
+  assert.match(setup, /pipewire\.service pipewire\.socket pipewire-pulse\.service/)
+  assert.match(TEAMMATE_HELPER, /pipewire\.service pipewire\.socket pipewire-pulse\.service/)
+})
+
+test(
+  'shared Docker proxy runs one system unit across teammates without enabling linger at thread start',
+  { skip: !canRun('flock', 'python3') && 'no flock or python3 here' },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), 'thread-docker-shared-'))
+    try {
+      const bin = join(dir, 'bin')
+      for (const sub of ['bin', 'state', 'netns', 'run', 'user/1500'])
+        mkdirSync(join(dir, sub), { recursive: true })
+      writeFileSync(join(dir, 'subuid'), 'bt-alice:100000:65536\nbt-bob:165536:65536\n')
+      writeFileSync(join(dir, 'docker-proxy.js'), '// supports --shared\n')
+      const stub = (name: string, body: string) =>
+        writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+      stub('id', 'case "$1" in -u) echo 1500 ;; *) exit 0 ;; esac')
+      stub('dockerd-rootless.sh', 'exit 0')
+      stub('newuidmap', 'exit 0')
+      stub('loginctl', 'echo "loginctl $*" >>"$LOG"')
+      stub('chown', 'exit 0')
+      stub(
+        'runuser',
+        [
+          'while [ "$1" != -- ]; do shift; done; shift',
+          '[ "$1" = env ] && shift && [ "$1" = -i ] && shift',
+          'while case "$1" in *=*) true ;; *) false ;; esac; do shift; done',
+          'exec "$@"',
+        ].join('\n'),
+      )
+      stub('docker', 'exit 0')
+      stub('iptables', 'echo "host $*" >>"$LOG"; case "$*" in *" -C "*|"-C "*) exit 1 ;; esac')
+      stub(
+        'ip',
+        'if [ "$1 $2" = "netns exec" ]; then N=$3; shift 4; echo "netns $N $*" >>"$LOG"; case "$*" in *" -C "*|"-C "*) exit 1 ;; esac; fi',
+      )
+      stub(
+        'install',
+        'A=""; while [ $# -gt 0 ]; do case "$1" in -o|-g) shift ;; *) A="$A $1" ;; esac; shift; done; exec /usr/bin/install $A',
+      )
+      const listen = `for D in "$DIR"/run/*/bt-*; do [ -d "$D" ] || continue; [ -S "$D/docker.sock" ] || python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$D/docker.sock"; done`
+      stub(
+        'systemctl',
+        `echo "systemctl $*" >>"$LOG"; case "$*" in *is-active*) [ -e "$DIR/proxy-up" ] ;; *"kill -s HUP"*) ${listen} ;; esac`,
+      )
+      stub('systemd-run', `echo "systemd-run $*" >>"$LOG"; : >"$DIR/proxy-up"; ${listen}`)
+      writeFileSync(
+        join(dir, 'brigade-runner'),
+        `#!/bin/sh\nwhile :; do\n  "${bin}/node" "/opt/brigade/runner/dist/index.js" "$@"\ndone\n`,
+      )
+      stub('node', 'exit 0')
+
+      const helper = THREAD_HELPER.replace('STATE=/run/brigade-threads', `STATE=${dir}/state`)
+        .replace('DOCKER_RUN=/run/brigade-docker', `DOCKER_RUN=${dir}/run`)
+        .replace(
+          'DOCKER_PROXY=/opt/brigade/runner/dist/docker-proxy.js',
+          `DOCKER_PROXY=${dir}/docker-proxy.js`,
+        )
+        .replace('RUNNER=/opt/brigade/bin/brigade-runner', `RUNNER=${dir}/brigade-runner`)
+        .replaceAll('/run/netns/', `${dir}/netns/`)
+        .replaceAll('/run/user/', `${dir}/user/`)
+        .replaceAll('/etc/subuid', `${dir}/subuid`)
+      const log = join(dir, 'log')
+      const call = (args: string[]) => {
+        writeFileSync(log, '')
+        const result = spawnSync('sh', ['-c', helper, 'brigade-thread', ...args], {
+          env: { PATH: `${bin}:/usr/bin:/bin`, LOG: log, DIR: dir },
+          encoding: 'utf8',
+        })
+        return { ...result, log: readFileSync(log, 'utf8') }
+      }
+      writeFileSync(join(dir, 'state', 'cmthread1'), '7\n')
+      writeFileSync(join(dir, 'netns', 'bt-cmthread1'), '')
+      writeFileSync(join(dir, 'state', 'cmthread2'), '8\n')
+      writeFileSync(join(dir, 'netns', 'bt-cmthread2'), '')
+
+      // First teammate starts ONE shared system proxy and does NOT call loginctl enable-linger.
+      const first = call(['docker', 'cmthread1', 'bt-alice'])
+      assert.equal(first.status, 0, first.stderr)
+      assert.equal(first.stdout.trim(), `${dir}/run/cmthread1/bt-alice/docker.sock`)
+      assert.equal(existsSync(join(dir, 'run', 'cmthread1', 'bt-alice.shared')), true)
+      assert.doesNotMatch(first.log, /loginctl/)
+      assert.match(
+        first.log,
+        new RegExp(
+          `systemd-run --quiet --collect --unit=brigade-docker-proxy\\.service -p Restart=on-failure -p Environment=MALLOC_ARENA_MAX=2 ${bin}/node ${dir}/docker-proxy\\.js --shared`,
+        ),
+      )
+
+      // Second teammate reuses the same shared system proxy via SIGHUP (no second process!).
+      const second = call(['docker', 'cmthread2', 'bt-bob'])
+      assert.equal(second.status, 0, second.stderr)
+      assert.doesNotMatch(second.log, /systemd-run/)
+      assert.doesNotMatch(second.log, /loginctl/)
+      assert.match(second.log, /systemctl kill -s HUP brigade-docker-proxy\.service/)
+
+      // browser-mcp bridges the shared MCP hub port into the thread namespace for that teammate only.
+      const mcp = call(['browser-mcp', 'cmthread1', 'bt-alice', '20999'])
+      assert.equal(mcp.status, 0, mcp.stderr)
+      assert.match(
+        mcp.log,
+        /netns bt-cmthread1 -t nat -A OUTPUT -d 127\.0\.0\.1 -p tcp --dport 20999 -m owner --uid-owner bt-alice -j DNAT --to-destination 10\.231\.0\.29/,
+      )
+      assert.match(
+        mcp.log,
+        /host -t nat -A PREROUTING -i btn7 -d 10\.231\.0\.29 -p tcp --dport 20999 -j DNAT --to-destination 127\.0\.0\.1/,
+      )
+      assert.equal(call(['browser-mcp', 'cmthread1', 'bt-alice', '80']).status, 2)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

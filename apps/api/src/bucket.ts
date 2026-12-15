@@ -231,6 +231,13 @@ export function teammateBackupKey(scope: Scope, teammateId: string, kind: 'tasks
   return `${scope.organizationId}/${scope.workspaceId}/teammate-backups/${teammateId}/${kind}.bin`
 }
 
+/** The bucket key of a shared browser profile's backup (BrowserProfileBackup). */
+export function browserProfileBackupKey(scope: Scope, profileId: string) {
+  for (const part of [scope.organizationId, scope.workspaceId, profileId])
+    if (!SAFE.test(part)) throw new Error('Invalid bucket key part')
+  return `${scope.organizationId}/${scope.workspaceId}/profile-backups/${profileId}/browser.bin`
+}
+
 /** What every encrypted backup starts with (the runner's sealed.ts): "BGE1". */
 export const SEALED_MAGIC = [0x42, 0x47, 0x45, 0x31]
 

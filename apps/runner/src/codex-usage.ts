@@ -4,7 +4,7 @@
 // login, asked `account/rateLimits/read`. It calls no model and spends no usage.
 import { spawn } from 'node:child_process'
 import type { AccountRef, AgentEvent } from '@brigade/contracts'
-import { accountEnv } from './accounts.js'
+import { accountEnv, type Identity } from './accounts.js'
 import { harnessEnv } from './harness/env.js'
 import { vendorCli } from './vendor-cli.js'
 
@@ -143,6 +143,34 @@ export function readCodexLimits(account: AccountRef): Promise<Limits | null> {
   reads.set(key, read)
   return read
 }
+
+/**
+ * Who a reply to `account/read` says the login is: its ChatGPT email and plan, and the ChatGPT
+ * account its limits are counted on (a personal plan and a team seat under one email are two).
+ * Nothing for an API key or another provider's login.
+ */
+export function codexIdentity(reply: unknown): Identity {
+  const result = reply as {
+    account?: Record<string, unknown> | null
+    workspaceRouting?: { chatgptAccountId?: unknown } | null
+  } | null
+  const account = result?.account
+  if (account?.type !== 'chatgpt') return {}
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+  const email = text(account.email)
+  const plan = text(account.planType)
+  // A Codex too old to name it leaves it unknown.
+  const chatgpt = text(result?.workspaceRouting?.chatgptAccountId)
+  return {
+    ...(email ? { email } : {}),
+    ...(plan ? { plan } : {}),
+    ...(chatgpt ? { org: `chatgpt:${chatgpt}` } : {}),
+  }
+}
+
+/** Who the account's Codex login is signed in as (codexIdentity). Rejects when Codex cannot say. */
+export const readCodexIdentity = (account: AccountRef): Promise<Identity> =>
+  ask(account, 'account/read', { refreshToken: false }).then(codexIdentity)
 
 /**
  * Have Codex itself refresh the account's login (`account/read` with refreshToken), as it does

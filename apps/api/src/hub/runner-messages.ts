@@ -6,16 +6,17 @@ import {
   DIRECT_UPLOAD_PROTOCOL,
   MIN_PROTOCOL_VERSION,
   RESUME_PROTOCOL,
+  SIDE_CHAT_PROTOCOL,
   RunnerToApi,
   type AgentEvent,
   type ApiToRunner,
   type SequencedEvent,
 } from '@brigade/contracts'
-import { trackTurns } from '../analytics.js'
+import { trackAccountConnected, trackSignInFailed, trackTurns } from '../analytics.js'
 import { handlePreviewCall, handlePreviewExpose, notePreviewEvents } from '../app-previews.js'
 import { audit } from '../audit.js'
 import { alignChief } from '../chief-harness.js'
-import { noteChildEvents } from '../children.js'
+import { noteChildEvents, noteFollowedEvents } from '../children.js'
 import { noteChiefAnswered } from '../chief-answers.js'
 import { notePassEvents } from '../chief-pass.js'
 import { ensureSetup, giveHomesBackOnceRestored, stopWithoutPlan } from '../cloud.js'
@@ -27,6 +28,7 @@ import { beingDeleted } from '../deletion-fence.js'
 import { noteAbuse } from '../computer-abuse.js'
 import { noteDisk } from '../computer-disk.js'
 import { keepFilesApart } from '../event-files.js'
+import { choicesAfter } from '../choices-waiting.js'
 import { countEvents } from '../event-volume.js'
 import { maskSecretsIn } from '../secrets.js'
 import { dropDeadWaiters, type Live } from '../held-calls.js'
@@ -35,16 +37,26 @@ import type { SessionStatus } from '../generated/prisma/enums.js'
 import { bringBackFromLater } from '../later.js'
 import { reopenThread } from '../thread-done.js'
 import { handleLibraryCall, handleMemoryTidy, handleMemoryUpdate } from '../library-calls.js'
-import { endLogin, loginById, loginsOnComputer, updateLogin, type PendingLogin } from '../logins.js'
-import { noteMailLeft } from '../mail/outcomes.js'
+import {
+  endLogin,
+  LOGIN_AWAY_RETRY_MS,
+  loginById,
+  loginsLost,
+  loginsOnComputer,
+  updateLogin,
+  type PendingLogin,
+} from '../logins.js'
+import { noteMailLeft, noteThreadFailed } from '../mail/outcomes.js'
 import { noteGoalTurnEnded, noteMeasured } from '../goals.js'
 import { movesOn, onReleased } from '../move.js'
+import { catchUpMissed } from '../offline-runs.js'
 import { noteFailure } from '../ops/failures.js'
 import { noteDryRunEvents } from '../playbook-dry-runs.js'
 import { handlePreviewMachine } from '../preview-machines.js'
 import { messagesToRequeue, turnsToResume } from '../recovery.js'
 import { runnerBundle } from '../routes/runner-install.js'
 import { handleScheduleCall } from '../schedules.js'
+import { noteAiConnected } from '../trial.js'
 import { packCommand, takesParts } from '../spec-parts.js'
 import { readableEvents, storableForms, storableJson } from '../storable-json.js'
 import { handleTaskCall } from '../legacy-tasks.js'
@@ -75,6 +87,13 @@ const runnerOf = (conn: RunnerConn) => ({
 
 /** A runner's message: heard now, taken once those before it are. */
 export function onRunnerMessage(hub: WorkspaceHub, conn: RunnerConn, raw: string) {
+  // A connection its hub forgot (a Mac that slept past SILENT_MS) talks on, awake, before it
+  // hears the close: its acks would be lost, and its stale events.waiting would alert for
+  // threads whose events were all stored. Closed again: it connects anew and says it all there.
+  if (conn.forgotten) {
+    conn.socket.close(1001, 'forgotten while silent')
+    return conn.queue
+  }
   conn.heardAt = Date.now()
   if (conn.heardAt - (conn.heardKept ?? 0) >= HEARD_KEEP_MS) {
     conn.heardKept = conn.heardAt
@@ -98,6 +117,49 @@ export function onRunnerClose(hub: WorkspaceHub, conn: RunnerConn) {
   hub.broadcastComputer(computerId)
   // A thread waiting to leave it leaves without its folders.
   void movesOn(computerId).catch(console.error)
+  // A sign-in under way there waits for it to come back, for a while (giveUpLoginsAway).
+  hub.watchLoginsAway(computerId)
+}
+
+/**
+ * The runner of a computer that had sign-ins under way stayed away (LOGIN_AWAY_MS): they are
+ * given up, their accounts need a sign-in again, and their pages say why. Never left signing in
+ * for as long as the computer stays off.
+ */
+/** A sign-in's link and code, to tell the same one said again. */
+const promptKey = (message: { url: string; userCode?: string }) =>
+  `${message.url} ${message.userCode ?? ''}`
+
+export async function giveUpLoginsAway(hub: WorkspaceHub, computerId: string, loginId?: string) {
+  const logins = [...loginsOnComputer(computerId)].filter((l) => !loginId || l.loginId === loginId)
+  for (const { loginId: id } of logins) {
+    // Back meanwhile: its hello said which go on. Checked again after each write.
+    if (hub.runners.has(computerId)) return
+    // Ended meanwhile, or its outcome is being written (noteLogin), which ends it.
+    const login = loginById(id)
+    if (!login || login.finishing) continue
+    // Its row first: one not written keeps its sign-in, and that sign-in alone is tried again
+    // soon (its own timer: a newer sign-in on the computer keeps its full wait), rather than say
+    // "signing in" for good with nothing left to end it.
+    try {
+      await prisma.account.updateMany({
+        where: { id: login.accountId, status: 'signing_in' },
+        data: { status: 'needs_sign_in' },
+      })
+    } catch (error) {
+      console.error(`giving up the sign-in of ${login.accountId} failed`, error)
+      hub.host.schedule(`logins:${computerId}:${login.loginId}`, LOGIN_AWAY_RETRY_MS)
+      continue
+    }
+    endLogin(login.loginId)
+    trackSignInFailed(login, 'offline')
+    hub.sendToMember(login.memberId, {
+      type: 'account.login',
+      accountId: login.accountId,
+      state: 'failed',
+      error: 'The computer went offline during sign-in. Sign in again once it is back online.',
+    })
+  }
 }
 
 async function handle(hub: WorkspaceHub, conn: RunnerConn, raw: string) {
@@ -133,6 +195,7 @@ async function handle(hub: WorkspaceHub, conn: RunnerConn, raw: string) {
   }
 
   if (message.type === 'events.waiting') return noteEventsWaiting(hub, conn, message.threads)
+  if (message.type === 'account.identity') return noteIdentity(hub, conn, message)
 
   if (message.type === 'command.ack') {
     const { ackCommands } = await import('../runner-commands.js')
@@ -165,7 +228,11 @@ async function handle(hub: WorkspaceHub, conn: RunnerConn, raw: string) {
       console.error(`goal measurement from ${runner.computerId} failed`, error),
     )
 
-  if (message.type === 'account.login.prompt' || message.type === 'account.login.done')
+  if (
+    message.type === 'account.login.progress' ||
+    message.type === 'account.login.prompt' ||
+    message.type === 'account.login.done'
+  )
     return noteLogin(hub, conn, message)
 
   // A call held for a person hears its result on this connection while it is still the computer's.
@@ -288,6 +355,22 @@ async function handle(hub: WorkspaceHub, conn: RunnerConn, raw: string) {
     return
   }
 
+  if (message.type === 'device.screen' || message.type === 'device.input.closed') {
+    const relay = hub.deviceStreamOf(message.streamId)
+    if (!relay || relay.stream.computerId !== runner.computerId) return
+    if (message.type === 'device.input.closed') hub.removeDeviceStream(relay.conn, message.streamId)
+    hub.send(relay.conn, message)
+    return
+  }
+
+  if (message.type === 'device.peer.expired') {
+    const relay = hub.devicePeerOf(message.peerSessionId)
+    if (!relay || relay.peer.computerId !== runner.computerId) return
+    hub.removeDevicePeer(relay.conn, message.peerSessionId)
+    hub.send(relay.conn, message)
+    return
+  }
+
   if (message.type === 'command.failed')
     console.warn(`runner ${runner.id}: command ${message.commandId} failed: ${message.error}`)
 }
@@ -316,6 +399,10 @@ async function hello(
   if (bundle) conn.offered = bundle
   // Back from an update: what waited for it is sent below (flushQueue).
   hub.takeOver(conn)
+  // Back before its sign-ins were given up (watchLoginsAway): its hello says below which go on.
+  // Only while it is the computer's connection, and before anything awaited: one that closes
+  // during this hello schedules the timer again (onRunnerClose), which nothing here cancels.
+  if (hub.runners.get(runner.computerId) === conn) hub.host.cancel(`logins:${runner.computerId}`)
   await prisma.runner.update({
     where: { id: runner.id },
     data: {
@@ -350,13 +437,19 @@ async function hello(
       .then(() => giveHomesBackOnceRestored(computer))
       .catch((error) => console.error(`giving homes back on ${computer.id} failed`, error))
   if (computer.kind === 'member_machine' && computer.memberId && message.machineLogins) {
-    await syncMachineLogins(computer, computer.memberId, message.machineLogins)
+    await syncMachineLogins(
+      computer,
+      computer.memberId,
+      message.machineLogins,
+      message.signIns ? new Set(message.signIns) : undefined,
+    )
     // A login found here may be the workspace owner's only one: their Chief runs on it.
     if (await alignChief(computer.workspaceId, computer.memberId))
       hub.notifyList('teammates.updated')
   }
-  // A runner that reconnects has lost any sign-in it was running. Those this hub never knew
-  // (it restarted meanwhile) end too: an account is never left signing in.
+  // A runner that reconnects has lost any sign-in it was not still running (a restart, or one
+  // too old to say). Those this hub never knew (it restarted meanwhile) end too: an account is
+  // never left signing in. Sign-ins queued while waking are kept for flushQueue below.
   const known = new Set(loginsOnComputer(runner.computerId).map((l) => l.accountId))
   await prisma.account.updateMany({
     where: {
@@ -366,12 +459,14 @@ async function hello(
     },
     data: { status: 'needs_sign_in' },
   })
-  for (const login of loginsOnComputer(runner.computerId)) {
+  const keptSignIns = [...(message.signIns ?? []), ...hub.queuedLoginIds(runner.computerId)]
+  for (const login of loginsLost(runner.computerId, keptSignIns)) {
     endLogin(login.loginId)
     await prisma.account.updateMany({
       where: { id: login.accountId, status: 'signing_in' },
       data: { status: 'needs_sign_in' },
     })
+    trackSignInFailed(login, 'restarted')
     hub.sendToMember(login.memberId, {
       type: 'account.login',
       accountId: login.accountId,
@@ -392,10 +487,27 @@ async function hello(
   }
   const inProgress = await prisma.session.findMany({
     where: { computerId: runner.computerId, status: { in: ['running', 'waiting'] } },
-    select: { id: true, status: true },
+    select: { id: true, status: true, side: true },
   })
   const runningThreads = inProgress.filter((s) => s.status === 'running').map((s) => s.id)
-  const queuedMessages = await queuedMessagesOn(runner.computerId)
+  // A runner too old for side chats (ThreadSpec.side) resumes none and is handed none of their
+  // queued messages: it would run one in a folder of its own, without its thread's conversation.
+  // A turn it had is still closed as interrupted (runningThreads), which runs nothing; queued
+  // messages wait for a runner that runs them, as their kept commands do (WorkspaceHub.sendKept).
+  const oldForSides = message.protocolVersion < SIDE_CHAT_PROTOCOL
+  const sides = oldForSides
+    ? new Set(
+        (
+          await prisma.session.findMany({
+            where: { computerId: runner.computerId, side: true },
+            select: { id: true },
+          })
+        ).map((s) => s.id),
+      )
+    : undefined
+  const queuedMessages = (await queuedMessagesOn(runner.computerId)).filter(
+    (q) => !sides?.has(q.sessionId),
+  )
   const resumes = message.protocolVersion >= RESUME_PROTOCOL
   // The new VM of a replacement puts back what the old one had, before anything runs.
   const restore =
@@ -418,7 +530,7 @@ async function hello(
       ? {
           resume: await turnsToResume(
             runner,
-            inProgress.map((s) => s.id),
+            inProgress.filter((s) => !(oldForSides && s.side)).map((s) => s.id),
           ),
           requeue: await messagesToRequeue(runner, queuedMessages),
         }
@@ -446,17 +558,50 @@ async function hello(
   // Threads that moved here while it was offline get their message now; not while its
   // workspace is being deleted, as that message starts a turn: on its next hello.
   if (!fenced) void movesOn(runner.computerId).catch(console.error)
+  // Routines that did not run while it was off run once each now (offline-runs.ts).
+  if (!fenced)
+    void catchUpMissed(
+      { organizationId: runner.organizationId, workspaceId: runner.workspaceId },
+      runner.computerId,
+    ).catch(console.error)
 }
 
 /** A sign-in the runner runs said where it stands: its member hears it. */
-async function noteLogin(
+/** Exported for its tests. */
+export async function noteLogin(
   hub: WorkspaceHub,
   conn: RunnerConn,
-  message: Extract<RunnerToApi, { type: 'account.login.prompt' | 'account.login.done' }>,
+  message: Extract<
+    RunnerToApi,
+    { type: 'account.login.progress' | 'account.login.prompt' | 'account.login.done' }
+  >,
 ) {
   const login = loginById(message.loginId)
   if (!login || login.computerId !== conn.computerId) return
+  // Its CLI installs first: said only while nothing came of it yet, so a late one never hides
+  // the sign-in's link or outcome.
+  if (message.type === 'account.login.progress') {
+    if (login.finishing || login.last.state !== 'starting') return
+    const last = {
+      type: 'account.login' as const,
+      accountId: login.accountId,
+      state: message.step,
+    }
+    updateLogin(login.loginId, { last })
+    hub.sendToMember(login.memberId, last)
+    return
+  }
   if (message.type === 'account.login.prompt') {
+    // The link the member answered with a code, said again on the connection the code went on:
+    // a replay on its way before the code came (sign-in-relay.ts), which would show over the code
+    // being checked. On a newer connection, the runner never got the code (it stops saying the
+    // link once it does): the link and its code box show again.
+    if (
+      login.last.state === 'verifying' &&
+      login.prompted === promptKey(message) &&
+      login.codeOn === conn.id
+    )
+      return
     const last = {
       type: 'account.login' as const,
       accountId: login.accountId,
@@ -465,7 +610,7 @@ async function noteLogin(
       flow: message.flow,
       ...(message.userCode ? { userCode: message.userCode } : {}),
     }
-    updateLogin(login.loginId, { last })
+    updateLogin(login.loginId, { last, prompted: promptKey(message) })
     hub.sendToMember(login.memberId, last)
     return
   }
@@ -473,26 +618,86 @@ async function noteLogin(
   // meanwhile finds it rather than starting another (logins.ts startLogin).
   if (login.finishing) return
   updateLogin(login.loginId, { finishing: true })
+  let landed: boolean
   try {
-    await finishLogin(hub, conn, login, message)
+    landed = await finishLogin(hub, conn, login, message)
   } finally {
     endLogin(login.loginId)
+  }
+  // Removed meanwhile: it did not sign in, whatever its computer said.
+  const error = landed ? message.error : 'This account was removed.'
+  // Its computer said it failed: why, in the logs alone (its words may say whose it is), and
+  // the step it reached in analytics. One removed meanwhile counted as removed (cancelLogin).
+  if (landed && !message.ok) {
+    console.warn(
+      `sign-in of ${login.account.provider} on ${login.computerId} failed at ${login.last.state}: ${maskSecretsIn(message.error ?? 'no error given').slice(0, 300)}`,
+    )
+    trackSignInFailed(login, 'error')
   }
   hub.sendToMember(login.memberId, {
     type: 'account.login',
     accountId: login.accountId,
-    state: message.ok ? 'done' : 'failed',
-    ...(message.error ? { error: message.error } : {}),
+    state: landed && message.ok ? 'done' : 'failed',
+    ...(error ? { error } : {}),
   })
 }
 
-/** A sign-in's outcome on its account: its row, its tickets, its audit line, Chief. */
-async function finishLogin(
-  hub: WorkspaceHub,
-  conn: RunnerConn,
+/**
+ * A sign-in's outcome on its account: its row, its tickets, its audit line, Chief. Written only
+ * to a row still there and not being removed: one whose removal began (Change address claims it
+ * under its row's lock, which this write waits for) takes none of it. Whether it landed.
+ */
+export async function finishLogin(
+  hub: Pick<WorkspaceHub, 'workspaceId' | 'notifyList'>,
+  conn: Pick<RunnerConn, 'organizationId' | 'workspaceId'>,
   login: PendingLogin,
   message: Extract<RunnerToApi, { type: 'account.login.done' }>,
 ) {
+  let becameReady = false
+  let count: number
+  if (message.ok) {
+    const data = {
+      status: 'ready' as const,
+      exhaustedUntil: null,
+      // A token cannot tell whose it is: the member may have said.
+      email: message.email ?? login.email ?? null,
+      plan: message.plan ?? null,
+      vendorOrg: message.org ?? null,
+      // An endpoint's models, as its /models listed them with this key.
+      ...(message.models && login.baseUrl
+        ? { endpoint: { baseUrl: login.baseUrl, models: message.models } }
+        : {}),
+    }
+    // Atomic status transition: if syncMachineLogins already marked this row ready before a
+    // replayed account.login.done arrived, keep writing identity/audit without counting
+    // ai_account_connected a second time.
+    const transitioned = await prisma.account.updateMany({
+      where: { id: login.accountId, removingAt: null, status: { not: 'ready' } },
+      data,
+    })
+    becameReady = transitioned.count > 0
+    count =
+      transitioned.count ||
+      (
+        await prisma.account.updateMany({
+          where: { id: login.accountId, removingAt: null },
+          data,
+        })
+      ).count
+  } else {
+    ;({ count } = await prisma.account.updateMany({
+      where: { id: login.accountId, removingAt: null },
+      data: { status: 'needs_sign_in' },
+    }))
+  }
+  if (!count) return false
+  if (becameReady) {
+    trackAccountConnected(login, 'sign_in')
+    // The free trial's clock starts with the first AI account connected (src/trial.ts).
+    void noteAiConnected(hub.workspaceId).catch((error: unknown) =>
+      console.error(`trial: starting ${hub.workspaceId}'s clock failed`, error),
+    )
+  }
   if (message.ok) {
     const resolved = await prisma.ticket.updateManyAndReturn({
       where: {
@@ -506,18 +711,6 @@ async function finishLogin(
     })
     if (resolved.length) hub.notifyList('tickets.updated')
   }
-  await prisma.account.update({
-    where: { id: login.accountId },
-    data: message.ok
-      ? {
-          status: 'ready',
-          exhaustedUntil: null,
-          // A token cannot tell whose it is: the member may have said.
-          email: message.email ?? login.email ?? null,
-          plan: message.plan ?? null,
-        }
-      : { status: 'needs_sign_in' },
-  })
   await audit({
     organizationId: conn.organizationId,
     workspaceId: conn.workspaceId,
@@ -530,6 +723,7 @@ async function finishLogin(
   // The workspace owner's only login: their Chief runs on it.
   if (message.ok && (await alignChief(conn.workspaceId, login.memberId)))
     hub.notifyList('teammates.updated')
+  return true
 }
 
 /**
@@ -686,7 +880,16 @@ async function advance(hub: WorkspaceHub, conn: RunnerConn, session: Session) {
       (current, e) => statusAfter(current, e.event),
       session.status,
     )
-    await prisma.session.update({ where: { id: session.id }, data: { lastSeq, status } })
+    // The choices card it now ends on (src/choices-waiting.ts), from the one it noted: only
+    // when that one is true up to here. Else it is looked up in its events when next asked.
+    const choices =
+      session.choicesThrough === session.lastSeq
+        ? { choicesSeq: choicesAfter(session.choicesSeq, fresh), choicesThrough: lastSeq }
+        : {}
+    await prisma.session.update({
+      where: { id: session.id },
+      data: { lastSeq, status, ...choices },
+    })
     // What they weigh, by workspace and day and by thread (src/event-volume.ts). Not awaited,
     // nor tried again: counting never holds a thread back.
     void countEvents(session, session.lastSeq, lastSeq).catch((error) =>
@@ -698,6 +901,9 @@ async function advance(hub: WorkspaceHub, conn: RunnerConn, session: Session) {
         workspaceId: session.workspaceId,
       })
     }
+    // Failed, or back from it: its mail moves between In progress and To do. Not awaited.
+    if ((status === 'failed') !== (session.status === 'failed'))
+      void noteThreadFailed(session).catch(console.error)
     hub.broadcast({ type: 'events', events: fresh }, session.id)
     // Its status changed, or its preview did: the sidebar marks a thread with one up.
     if (status !== session.status || fresh.some((e) => e.event.type === 'preview.changed'))
@@ -707,6 +913,9 @@ async function advance(hub: WorkspaceHub, conn: RunnerConn, session: Session) {
     // A move waiting on the turn goes once it ends.
     if (status !== session.status && session.move)
       void movesOn(conn.computerId, session.id).catch(console.error)
+    // A side chat's turn ended: its thread's move waits for it too (src/move.ts, step).
+    if (status !== session.status && session.side && session.parentId)
+      void movesOn(conn.computerId, session.parentId).catch(console.error)
     // Not awaited: a merge under way may call GitHub and prompt the author.
     void noteTurnsEnded(session, fresh).catch(console.error)
     // A goal under way (src/goals.ts): its turn's end is measured, and the loop moves on. Not awaited.
@@ -743,8 +952,12 @@ async function advance(hub: WorkspaceHub, conn: RunnerConn, session: Session) {
     // way when it was put away. A child's do not, a schedule's quiet runs among them.
     if (!session.parentId && fresh.some((e) => e.event.type === 'message.user'))
       void bringBackFromLater(session, session.id).catch(console.error)
-    // A child's report goes to its parent once its turn ends.
-    if (session.parentId) void noteChildEvents(session, fresh).catch(console.error)
+    // A child's report goes to its parent once its turn ends. A side chat reports to nobody.
+    if (session.parentId) {
+      if (!session.side) void noteChildEvents(session, fresh).catch(console.error)
+    }
+    // A thread at the top others follow (follow_thread): the end of its turn tells them.
+    else void noteFollowedEvents(session, fresh).catch(console.error)
     // A dry run's event is done once its turn ends: the next one starts.
     if (session.playbookRunId) void noteDryRunEvents(session, fresh).catch(console.error)
   }
@@ -800,6 +1013,27 @@ async function noteEventsWaiting(
   const still = new Set([...listed.keys()].filter((id) => before.has(id) || mine.has(id)))
   const changed = hub.setEventsWaiting(conn.computerId, mine, still)
   await hub.broadcastEventsWaiting(changed)
+}
+
+/**
+ * Who an account on this computer is signed in as, as its CLI said after a turn: only an account
+ * of this computer, and only what it said (a Claude token says nothing, the member's email stays).
+ */
+async function noteIdentity(
+  hub: WorkspaceHub,
+  conn: RunnerConn,
+  message: Extract<RunnerToApi, { type: 'account.identity' }>,
+) {
+  const data = {
+    ...(message.email ? { email: message.email } : {}),
+    ...(message.plan ? { plan: message.plan } : {}),
+    ...(message.org ? { vendorOrg: message.org } : {}),
+  }
+  if (!Object.keys(data).length) return
+  await prisma.account.updateMany({
+    where: { id: message.accountId, workspaceId: hub.workspaceId, computerId: conn.computerId },
+    data,
+  })
 }
 
 /** A member's machine read its logins again after hello (machine.logins): as hello's. Onboarding

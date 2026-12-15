@@ -9,17 +9,33 @@
 // swipe down on a phone), it folds into a round button, with what it shows
 // kept as it was: under a thread's Preview, else at the top right of the page
 // (DocumentsButton). A click on it brings it back.
-import { toolFolderOf, type EditTarget, type LibraryFile } from '@brigade/contracts'
+import { toolFolderOf, type LibraryFile, type ThreadFile } from '@brigade/contracts'
 import {
   ArrowUpRight,
   BookOpen,
   ChevronDown,
+  Copy,
   Download,
   FileText,
+  FolderInput,
   History,
+  Library,
+  Link2,
   List,
-  MessageSquare,
+  Pin,
+  PinOff,
+  Pause,
+  Pencil,
+  Play,
+  Redo2,
+  Scan,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import {
   createContext,
@@ -31,14 +47,30 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useDashboard } from '@/components/dashboard'
+import Link from 'next/link'
+import { TeammateAvatar, useDashboard } from '@/components/dashboard'
 import { useDocumentDiscussion } from '@/components/document-discussion'
+import { useThreadFileDiscussion } from '@/components/thread-file-discussion'
 import { useHandOff } from '@/components/list-items'
 import { DocumentEditor } from '@/components/document-editor'
-import { DocumentPath, FileNameMenu } from '@/components/document-path'
+import { FilesBesideMenu } from '@/components/document-path'
+import type { DocumentHandle } from '@/components/document-editor'
+import {
+  AskButton,
+  BarNote,
+  FileHeader,
+  FileTitleMenu,
+  FLOATING_BAR_ROOM,
+  FloatingBar,
+  HeaderDivider,
+} from '@/components/file-frame'
+import { fileKind, kindStyle, type CardKind } from '@/components/library-cards'
+import { pinDone, pinLocally, usePinnedFiles } from '@/components/sidebar-pinned-files'
 import { fileIcon } from '@/components/file-icon'
-import { FilePreview } from '@/components/file-preview'
+import { FilePreview, togglePlay } from '@/components/file-preview'
+import { FileRenameDialog } from '@/components/file-rename'
 import { FileHistory } from '@/components/library-history'
+import { ImageHeaderActions } from '@/components/image-actions'
 import { TextFile } from '@/components/library-text-file'
 import { PUBLIC_LINK, ShareButton, useShare } from '@/components/share-button'
 import { PanelExpandButton, SidePanel } from '@/components/side-panel'
@@ -49,10 +81,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { api, ApiError } from '@/lib/api'
+import { api, ApiError, attachmentUrl, uploadNewToLibrary } from '@/lib/api'
 import { changedSince, type Stamps } from '@/lib/document-changes'
 import { foldIntoButton, unfoldFromButton } from '@/lib/fold-animation'
 import {
@@ -65,11 +98,13 @@ import {
 import { contentUrl } from '@/lib/library-urls'
 import { isMac, useIsMac } from '@/lib/platform'
 import { openIntent, prepareDocument } from '@/lib/prepare-document'
+import { threadFileTarget, type DocumentTarget, type ThreadFileTarget } from '@/lib/thread-files'
 import { useLive } from '@/lib/use-live'
 import { cn } from '@/lib/utils'
 
 export type OpenDocument = {
-  target: EditTarget
+  /** A library or memory document, or a thread's Markdown file (lib/thread-files.ts). */
+  target: DocumentTarget
   /** "refunds.md", "Workspace memory". */
   title: string
   /** The folder, or what the document is for. */
@@ -81,6 +116,13 @@ export type OpenDocument = {
   contentType?: string
   editable?: boolean
 }
+
+/** "1:05": a video's time, in seconds. */
+const clock = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+
+/** The zoom steps of an image or a PDF in the panel: 1 fits its width. */
+const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3]
 
 /** Whether it shows in the live editor (lib/file-view.ts), as far as the opener knew. */
 const inEditor = (document: OpenDocument) =>
@@ -109,7 +151,7 @@ type DocumentPanel = {
   minimize: () => void
   restore: () => void
   /** Closes a document's tab, e.g. once the file is deleted. */
-  remove: (target: EditTarget) => void
+  remove: (target: DocumentTarget) => void
   /** Closes every tab, and the panel. */
   closeAll: () => void
   /**
@@ -125,7 +167,7 @@ const TABS_KEY = 'brigade:open-documents'
 /** Before tabs: the one document open. */
 const OPEN_KEY = 'brigade:open-document'
 
-const keyOf = (target: EditTarget) => JSON.stringify(target)
+const keyOf = (target: DocumentTarget) => JSON.stringify(target)
 
 export function useDocumentPanel() {
   const value = useContext(Context)
@@ -150,6 +192,23 @@ export function libraryDocument(file: {
     ...(slash > 0 ? { subtitle: file.path.slice(0, slash) } : {}),
     ...(file.contentType !== undefined ? { contentType: file.contentType } : {}),
     ...(file.editable !== undefined ? { editable: file.editable } : {}),
+  }
+}
+
+/**
+ * A thread's Markdown file, read from `path` in `threadId` (lib/thread-files.ts): its name,
+ * and its folder below.
+ */
+export function threadFileDocument(threadId: string, file: ThreadFile, path: string): OpenDocument {
+  const target = threadFileTarget(threadId, file, path)
+  // Where it is in the teammate's folder, as the read says, whatever way it was named.
+  const shown = file.source === 'thread' ? file.path : target.path
+  const slash = shown.lastIndexOf('/')
+  return {
+    target,
+    title: shown.slice(slash + 1),
+    ...(slash > 0 ? { subtitle: shown.slice(0, slash) } : {}),
+    contentType: file.contentType,
   }
 }
 
@@ -186,7 +245,7 @@ export function DocumentPanelProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const seen = useCallback((target: EditTarget) => {
+  const seen = useCallback((target: DocumentTarget) => {
     if (target.kind !== 'library') return
     setChanged((c) => {
       if (!c.has(target.id)) return c
@@ -200,7 +259,8 @@ export function DocumentPanelProvider({ children }: { children: ReactNode }) {
     (document: OpenDocument, options: OpenOptions = {}) => {
       const key = keyOf(document.target)
       // Opening it now rather than once the editor's code is in: both at once.
-      if (inEditor(document)) prepareDocument(document.target)
+      if (inEditor(document) && document.target.kind !== 'thread_file')
+        prepareDocument(document.target)
       seen(document.target)
       setHistoryFor(options.history ? key : null)
       update(({ tabs, active }) => {
@@ -215,7 +275,8 @@ export function DocumentPanelProvider({ children }: { children: ReactNode }) {
   const replace = useCallback(
     (document: OpenDocument) => {
       const key = keyOf(document.target)
-      if (inEditor(document)) prepareDocument(document.target)
+      if (inEditor(document) && document.target.kind !== 'thread_file')
+        prepareDocument(document.target)
       seen(document.target)
       setHistoryFor(null)
       update(({ tabs, active }) => {
@@ -248,7 +309,7 @@ export function DocumentPanelProvider({ children }: { children: ReactNode }) {
   }, [update, seen])
   const closeAll = useCallback(() => update(() => ({ tabs: [], active: null })), [update])
   const remove = useCallback(
-    (target: EditTarget) => {
+    (target: DocumentTarget) => {
       const key = keyOf(target)
       update(({ tabs, active }) => {
         const at = tabs.findIndex((t) => keyOf(t.target) === key)
@@ -396,6 +457,7 @@ const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.last
 
 /** A tab's icon: a memory file's, else its file's by what it is, as far as known. */
 function iconOf(document: OpenDocument) {
+  if (document.target.kind === 'thread_file') return FileText
   if (document.target.kind !== 'library') return BookOpen
   if (document.contentType) return fileIcon(document.contentType)
   return FileText
@@ -403,29 +465,68 @@ function iconOf(document: OpenDocument) {
 
 /** The open document, beside the page. Rendered once, by the dashboard. */
 export function DocumentPanel() {
-  const {
-    current: shown,
-    minimized,
-    tabs,
-    historyFor,
-    close,
-    closeAll,
-    minimize,
-    restore,
-    setAsked,
-    remove,
-  } = useDocumentPanel()
-  const { me } = useDashboard()
+  const { current: shown, minimized, minimize, restore } = useDocumentPanel()
   // Minimized, it stays mounted, hidden: an edit not saved yet is still there when it is back.
   const current = shown ?? minimized
   useMinimizeShortcut(Boolean(shown), Boolean(minimized), minimize, restore)
+  return current ? <DocumentView current={current} hidden={!shown} /> : null
+}
+
+/**
+ * A document in a thread's side tab (components/file-panel.tsx): the same view as in Documents,
+ * under the tab bar, which closes it and takes what Documents' own tabs would.
+ */
+export type DocumentInTab = {
+  onClose: () => void
+  /** Renamed or moved from its menu: the tab follows it to its new path. */
+  onMoved: (path: string) => void
+  /** A file to open beside it (a copy made of it), by its library path. */
+  onOpen: (path: string) => void
+}
+
+/**
+ * A document as Documents shows it: its header (name, menu, saving, sharing), the editor or the
+ * file, and the bar under it (undo, redo, Ask). In Documents' own panel, or in a thread's tab.
+ */
+export function DocumentView({
+  current,
+  hidden = false,
+  inTab,
+}: {
+  current: OpenDocument
+  hidden?: boolean
+  inTab?: DocumentInTab
+}) {
+  const panel = useDocumentPanel()
+  const { tabs, historyFor, minimize, setAsked } = panel
+  // In a tab, what would close or replace a Documents tab closes or opens one beside the thread.
+  const close = inTab ? inTab.onClose : panel.close
+  const closeAll = inTab ? inTab.onClose : panel.closeAll
+  const remove = inTab ? () => inTab.onClose() : panel.remove
+  const open = inTab
+    ? (d: OpenDocument) => inTab.onOpen(d.subtitle ? `${d.subtitle}/${d.title}` : d.title)
+    : panel.open
+  const replace = inTab
+    ? (d: OpenDocument) => inTab.onMoved(d.subtitle ? `${d.subtitle}/${d.title}` : d.title)
+    : panel.replace
+  const shown = !hidden
+  const { me, teammates } = useDashboard()
   const swipe = useSwipeDown(minimize)
   const [history, setHistory] = useState(false)
   // The editor again after a restore, with what was restored.
   const [opened, setOpened] = useState(0)
+  // The tab in front now, for what finishes later (a copy made, a rename saved).
+  const frontKey = useRef('')
   const key = JSON.stringify(current?.target ?? null)
+  frontKey.current = key
+  // What shows now, for a copy made since.
+  const frontView = useRef<FileView | 'other'>('other')
+  // Each Rename or Move dialog opened, numbered: a late answer closes only its own.
+  const dialogs = useRef(0)
   // Each tab opens on the file, unless it was opened on its History.
-  useEffect(() => setHistory(historyFor === key), [key, historyFor])
+  // By whether it is in a tab, not by its callbacks: a render of the thread keeps History open.
+  const tabbedIn = Boolean(inTab)
+  useEffect(() => setHistory(!tabbedIn && historyFor === key), [key, historyFor, tabbedIn])
   const libraryId = current?.target.kind === 'library' ? current.target.id : null
   const looked = useLibraryFile(libraryId)
   // Where it is now (moved since it opened, it says so), else where it was opened from.
@@ -435,7 +536,12 @@ export function DocumentPanel() {
     () => (libraryId && path ? { id: libraryId, path } : null),
     [libraryId, path],
   )
-  const discussion = useDocumentDiscussion(file)
+  // A thread's file: Ask goes to the thread it came from (components/thread-file-discussion.ts).
+  const threadFile: ThreadFileTarget | null =
+    current?.target.kind === 'thread_file' ? current.target : null
+  const libraryDiscussion = useDocumentDiscussion(file)
+  const threadDiscussion = useThreadFileDiscussion(threadFile)
+  const discussion = libraryDiscussion ?? threadDiscussion
   const link = useShare(libraryId)
   const share = link.share
   const askName = discussion?.teammate?.name
@@ -448,167 +554,432 @@ export function DocumentPanel() {
       current &&
       (async (passage?: string) => {
         await discuss(passage)
-        if (window.matchMedia('(min-width: 1280px)').matches) return
+        // Beside the thread, a tab leaves it in view already.
+        if (inTab || window.matchMedia('(min-width: 1280px)').matches) return
         setAsked(current)
         close()
       }),
-    [discuss, current, close, setAsked],
+    [discuss, current, close, setAsked, inTab],
   )
   // Checklist lines picked in it go to a teammate (docs/lists.md).
   const handOff = useHandOff(file, discussion?.teammate ?? null)
+  const pins = usePinnedFiles()
+  const mac = useIsMac()
+  // What the editor in front offers the bar and the header: undo, redo, a list's progress, Save.
+  const [editing, setEditing] = useState<DocumentHandle | null>(null)
+  // A Rename or Move dialog, for the file in front when it opened (its tab's key).
+  const [renaming, setRenaming] = useState<{
+    mode: 'rename' | 'move'
+    key: string
+    id: number
+  } | null>(null)
+  // An image's zoom (1: it fits), a PDF's zoom and the page in view; each file opens fitted.
+  const [zoom, setZoom] = useState(1)
+  const [pdfPage, setPdfPage] = useState<{ page: number; count: number }>()
+  const zoomedKey = JSON.stringify(current?.target ?? null)
+  useEffect(() => {
+    setZoom(1)
+    setPdfPage(undefined)
+  }, [zoomedKey])
+  const onPdfPage = useCallback((page: number, count: number) => setPdfPage({ page, count }), [])
+  // A video, played from the bar: where it is.
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
+  const [playing, setPlaying] = useState({ on: false, time: 0, duration: 0, muted: false })
+  useEffect(() => {
+    if (!videoEl) return
+    const update = () =>
+      setPlaying({
+        on: !videoEl.paused,
+        time: videoEl.currentTime,
+        duration: Number.isFinite(videoEl.duration) ? videoEl.duration : 0,
+        muted: videoEl.muted,
+      })
+    const events = [
+      'play',
+      'pause',
+      'timeupdate',
+      'loadedmetadata',
+      'ended',
+      'volumechange',
+    ] as const
+    for (const e of events) videoEl.addEventListener(e, update)
+    update()
+    return () => {
+      for (const e of events) videoEl.removeEventListener(e, update)
+    }
+  }, [videoEl])
   const ask = useMemo(
     () => (askName && onAsk ? { teammate: askName, onAsk, onHandOff: handOff.start } : undefined),
     [askName, onAsk, handOff.start],
   )
-  if (!current) return null
   const target = current.target
+  /** Pins it in the sidebar or unpins it, there at once (components/sidebar-pinned-files.tsx). */
+  async function togglePin(file: LibraryFile) {
+    const on = !pins.data?.some((f) => f.id === file.id)
+    pinLocally(file, on)
+    try {
+      await api(`/library/${file.id}/pin`, { method: on ? 'POST' : 'DELETE' })
+      pinDone(file.id, true)
+    } catch (e) {
+      pinDone(file.id, false)
+      alert((e as Error).message)
+    }
+  }
+  /** A copy beside it, "notes copy.md", opened in a tab of its own; never over another file. */
+  async function duplicate(id: string, at: string) {
+    try {
+      const response = await fetch(contentUrl(id), { credentials: 'include' })
+      if (!response.ok) throw new Error('This file could not be read to copy it.')
+      const name = at.slice(at.lastIndexOf('/') + 1)
+      const dot = name.lastIndexOf('.')
+      const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+      const folderOf = parentOf(at)
+      const copyAt = (n: number) =>
+        [folderOf, `${stem} copy${n === 1 ? '' : ` ${n}`}${ext}`].filter(Boolean).join('/')
+      const blob = await response.blob()
+      const copy = new globalThis.File([blob], `${stem} copy${ext}`, { type: blob.type })
+      const made = await uploadNewToLibrary(copy, copyAt, new Set())
+      // The copy of a file only viewed opens in its own tab, while that file is still in front.
+      // A document or text file's copy stays in the background: switching away from one being
+      // edited could lose what its editor has not saved yet.
+      if (frontKey.current === key && !['editor', 'text'].includes(frontView.current))
+        open(libraryDocument(made))
+    } catch (e) {
+      alert((e as Error).message)
+    }
+  }
+  /** To the library's trash, where it can be restored; its tab closes. */
+  async function trash(id: string) {
+    try {
+      await api(`/library/${id}`, { method: 'DELETE' })
+      remove({ kind: 'library', id })
+    } catch (e) {
+      alert((e as Error).message)
+    }
+  }
   // A tool (its folder, as its mention names it, or its page) opens as the tool, not as its
   // `index.html`; minimized, it is kept hidden, its page as it was when it is back.
   const tool = target.kind === 'library' && path ? toolFolderOf(path) : undefined
   if (
     tool &&
     (path === tool || path === `${tool}/index.html`) &&
-    (me.features?.includes('tools') ?? false)
+    (me.features?.includes('apps') ?? false)
   )
     return (
       <ToolPanel
         key={tool}
         folder={tool}
         onClose={() => remove(target)}
-        inDocuments
+        inDocuments={!inTab}
         hidden={!shown}
         onMinimize={minimize}
       />
     )
   const view: FileView =
     target.kind === 'library' ? fileView(current.title, current, looked.file) : 'editor'
+  frontView.current = view
   const contentType = looked.file?.contentType ?? current.contentType
-  const Icon = target.kind !== 'library' ? BookOpen : contentType ? fileIcon(contentType) : FileText
+  const Icon =
+    target.kind === 'thread_file'
+      ? FileText
+      : target.kind !== 'library'
+        ? BookOpen
+        : contentType
+          ? fileIcon(contentType)
+          : FileText
   const name = path ? path.slice(path.lastIndexOf('/') + 1) : current.title
-  const tabbed = tabs.length > 1
+  const tabbed = !inTab && tabs.length > 1
   const folder = path ? parentOf(path) : (current.subtitle ?? '')
-  // Where it is, under its name: its folders. At the top of the library, nothing (its name opens
-  // the library's menu), unless a tab names it instead: then "Library".
-  const placed = target.kind === 'library' ? Boolean(folder) || tabbed : Boolean(current.subtitle)
-  return (
+  const inEditorNow = !history && (target.kind !== 'library' || view === 'editor')
+  // The tools of what shows instead of the editor: an image's zoom, a PDF's pages.
+  const isImage = !history && view !== 'editor' && !!contentType?.startsWith('image/')
+  const isPdf = !history && view !== 'editor' && contentType === 'application/pdf'
+  const zoomTools = (
     <>
-      <SidePanel
-        aria-label={current.title}
-        onClose={close}
-        onPageChange={minimize}
-        raiseKey={current}
-        besideSidebar
-        hidden={!shown}
-        data-document-panel
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        tooltip="Zoom out"
+        aria-label="Zoom out"
+        disabled={zoom <= ZOOMS[0]!}
+        onClick={() => setZoom((z) => ZOOMS.findLast((n) => n < z) ?? z)}
       >
-        {/* On a phone, where it fills the screen: swiped down, it goes to its pill. */}
-        <div {...swipe} className="shrink-0">
-          <div
-            aria-hidden
-            className="mx-auto mt-2 h-1 w-9 rounded-full bg-muted-foreground/40 md:hidden"
-          />
-          {tabbed && <DocumentTabs />}
-          {/* Its name and clickable path keep their room as the panel narrows: Ask shows as its
-              icon alone, then (a phone, a panel made narrow) what acts on the file goes on a row
-              of its own below, and Close stays in view. */}
-          <div className="@container flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2.5">
-            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              {/* With tabs, the tab names it: only its folder here. */}
-              {!(tabbed && (current.subtitle || target.kind === 'library')) &&
-                (target.kind === 'library' ? (
-                  <FileNameMenu
-                    name={name}
-                    fileId={target.id}
-                    path={path ?? current.title}
-                    className="max-w-full self-start text-sm font-semibold"
-                  />
-                ) : (
-                  <strong className="truncate text-sm font-semibold">{current.title}</strong>
-                ))}
-              {(placed || share) && (
-                <div className="flex min-w-0 items-center text-xs text-muted-foreground">
-                  {target.kind === 'library' ? (
-                    <DocumentPath
-                      folder={folder}
-                      fileId={target.id}
-                      path={path ?? current.title}
-                      top={tabbed}
-                    />
-                  ) : (
-                    current.subtitle && (
-                      <span className="truncate" title={current.subtitle}>
-                        {current.subtitle}
-                      </span>
-                    )
-                  )}
-                  {placed && share && (
-                    <span aria-hidden className="shrink-0 px-1">
-                      ·
-                    </span>
-                  )}
-                  {share && <span className="shrink-0">{PUBLIC_LINK}</span>}
-                </div>
+        <ZoomOut aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        tooltip="Fit"
+        aria-label="Fit"
+        aria-pressed={zoom === 1}
+        onClick={() => setZoom(1)}
+      >
+        <Scan aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        tooltip="Zoom in"
+        aria-label="Zoom in"
+        disabled={zoom >= ZOOMS.at(-1)!}
+        onClick={() => setZoom((z) => ZOOMS.find((n) => n > z) ?? z)}
+      >
+        <ZoomIn aria-hidden />
+      </Button>
+    </>
+  )
+  const isVideo = !history && view !== 'editor' && !!contentType?.startsWith('video/')
+  const fileTools: ReactNode = isVideo ? (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        tooltip={playing.on ? 'Pause' : 'Play'}
+        aria-label={playing.on ? 'Pause' : 'Play'}
+        disabled={!videoEl}
+        onClick={() => videoEl && void togglePlay(videoEl)}
+      >
+        {playing.on ? <Pause aria-hidden /> : <Play aria-hidden />}
+      </Button>
+      <input
+        type="range"
+        min={0}
+        max={playing.duration || 0}
+        step={0.1}
+        value={playing.time}
+        aria-label="Position"
+        disabled={!playing.duration}
+        onChange={(e) => {
+          if (videoEl) videoEl.currentTime = Number(e.target.value)
+        }}
+        className="mx-1 h-1 w-28 cursor-pointer accent-primary sm:w-44"
+      />
+      <BarNote>
+        {clock(playing.time)} / {clock(playing.duration)}
+      </BarNote>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        tooltip={playing.muted ? 'Unmute' : 'Mute'}
+        aria-label={playing.muted ? 'Unmute' : 'Mute'}
+        aria-pressed={playing.muted}
+        disabled={!videoEl}
+        onClick={() => {
+          if (videoEl) videoEl.muted = !videoEl.muted
+        }}
+      >
+        {playing.muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
+      </Button>
+    </>
+  ) : isImage ? (
+    <>
+      {zoomTools}
+      <BarNote>{zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}</BarNote>
+    </>
+  ) : isPdf ? (
+    <>
+      {zoomTools}
+      {pdfPage && (
+        <BarNote>
+          {pdfPage.page} / {pdfPage.count}
+        </BarNote>
+      )}
+    </>
+  ) : null
+  const kind: CardKind =
+    target.kind === 'thread_file'
+      ? 'doc'
+      : target.kind !== 'library'
+        ? 'memory'
+        : contentType === 'application/pdf'
+          ? 'file'
+          : fileKind({ contentType: contentType ?? 'text/markdown', path: path ?? current.title })
+  const pinned = target.kind === 'library' && !!pins.data?.some((f) => f.id === target.id)
+  const menu = (
+    <FileTitleMenu
+      compact={Boolean(inTab)}
+      kind={kind}
+      icon={Icon}
+      name={name}
+      tooltip={
+        target.kind === 'library'
+          ? 'Where it is, history, download'
+          : target.kind === 'thread_file'
+            ? 'Where it is'
+            : undefined
+      }
+    >
+      <DropdownMenuLabel className="flex flex-col gap-1 font-normal">
+        <span className="text-xs break-words text-muted-foreground">
+          {target.kind === 'library'
+            ? ['Library', ...(folder ? folder.split('/') : [])].join(' › ')
+            : target.kind === 'thread_file'
+              ? [
+                  target.teammateId
+                    ? `${teammates.find((t) => t.id === target.teammateId)?.name ?? 'Teammate'}’s folder`
+                    : 'Given to the thread',
+                  ...(folder ? folder.split('/') : []),
+                ].join(' › ')
+              : (current.subtitle ?? current.title)}
+        </span>
+        {share && <span className="text-xs text-muted-foreground">{PUBLIC_LINK}</span>}
+      </DropdownMenuLabel>
+      {target.kind === 'thread_file' && (
+        <>
+          <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(target.path)}>
+            <Copy aria-hidden />
+            Copy path
+          </DropdownMenuItem>
+          {target.attachmentId && (
+            <DropdownMenuItem asChild>
+              <a href={attachmentUrl(target.attachmentId, true)}>
+                <Download aria-hidden />
+                Download
+              </a>
+            </DropdownMenuItem>
+          )}
+        </>
+      )}
+      {target.kind === 'library' && (
+        <>
+          <FilesBesideMenu fileId={target.id} path={path ?? current.title} />
+          <DropdownMenuItem asChild>
+            <Link href={`/app/library?file=${target.id}`}>
+              <Library aria-hidden />
+              Show in Library
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {view !== 'missing' && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => setRenaming({ mode: 'rename', key, id: ++dialogs.current })}
+              >
+                <Pencil aria-hidden />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => setRenaming({ mode: 'move', key, id: ++dialogs.current })}
+              >
+                <FolderInput aria-hidden />
+                Move to…
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void duplicate(target.id, path ?? current.title)}>
+                <Copy aria-hidden />
+                Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem
+            onSelect={() =>
+              void navigator.clipboard.writeText(`${location.origin}/app/library?file=${target.id}`)
+            }
+          >
+            <Link2 aria-hidden />
+            Copy link
+          </DropdownMenuItem>
+          {looked.file && (
+            <DropdownMenuItem onSelect={() => void togglePin(looked.file!)}>
+              {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+              {pinned ? 'Unpin from sidebar' : 'Pin to sidebar'}
+            </DropdownMenuItem>
+          )}
+          {view !== 'missing' && (
+            <DropdownMenuItem onSelect={() => setHistory((h) => !h)}>
+              <History aria-hidden />
+              {history ? 'Back to the file' : 'Version history'}
+            </DropdownMenuItem>
+          )}
+          {downloadable(view) && (
+            <DropdownMenuItem asChild>
+              <a href={contentUrl(target.id, true)}>
+                <Download aria-hidden />
+                Download
+              </a>
+            </DropdownMenuItem>
+          )}
+          {view !== 'missing' && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => void trash(target.id)}>
+                <Trash2 aria-hidden />
+                Move to trash
+              </DropdownMenuItem>
+            </>
+          )}
+        </>
+      )}
+    </FileTitleMenu>
+  )
+  const body = (
+    <>
+      {/* On a phone, where it fills the screen: swiped down, it goes to its pill. */}
+      <div {...(inTab ? {} : swipe)} className="shrink-0">
+        <div
+          aria-hidden
+          className="mx-auto mt-2 h-1 w-9 rounded-full bg-muted-foreground/40 md:hidden"
+        />
+        {tabbed && <DocumentTabs />}
+        {/* In a tab, whose label names it: no name here, its menu behind a ⋮ at the end. */}
+        <FileHeader className={inTab ? 'h-10 border-b-0' : undefined}>
+          {!inTab && menu}
+          <span className="flex-1" />
+          {inEditorNow && editing?.saving && (
+            <>
+              <span className="px-1.5 text-xs whitespace-nowrap text-muted-foreground">
+                {editing.saving.dirty ? 'Unsaved changes' : 'Saved'}
+              </span>
+              {editing.saving.dirty && (
+                <Button
+                  size="sm"
+                  className="rounded-full"
+                  disabled={editing.saving.busy}
+                  onClick={editing.saving.save}
+                >
+                  Save
+                </Button>
               )}
-            </div>
-            {(discussion?.teammate || target.kind === 'library') && (
-              <div className="flex items-center gap-2 @max-[27rem]:order-last @max-[27rem]:basis-full @max-[27rem]:pl-6">
-                {discussion?.teammate && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void onAsk?.()}
-                    tooltip={`Talk about this file with ${discussion.teammate.name}`}
-                    aria-label={`Ask ${discussion.teammate.name}`}
-                  >
-                    <MessageSquare aria-hidden />
-                    <span className="@min-[27rem]:@max-[34rem]:hidden">
-                      Ask {discussion.teammate.name}
-                    </span>
-                  </Button>
-                )}
-                {target.kind === 'library' && (
-                  <ShareButton key={target.id} name={name} link={link} />
-                )}
-                {target.kind === 'library' && downloadable(view) && (
-                  <Button asChild variant="ghost" size="icon-sm" tooltip="Download">
-                    <a href={contentUrl(target.id, true)} aria-label="Download">
-                      <Download aria-hidden />
-                    </a>
-                  </Button>
-                )}
-                {target.kind === 'library' && view !== 'missing' && (
-                  <Button
-                    type="button"
-                    variant={history ? 'secondary' : 'ghost'}
-                    size="icon-sm"
-                    onClick={() => setHistory((h) => !h)}
-                    aria-pressed={history}
-                    aria-label="History"
-                    tooltip="History"
-                  >
-                    <History aria-hidden />
-                  </Button>
-                )}
-              </div>
-            )}
-            {/* What acts on the panel itself, apart from what acts on the file. */}
-            <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border @max-[27rem]:hidden" />
-            <MinimizeButton onMinimize={minimize} />
-            <PanelExpandButton />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={closeAll}
-              aria-label={tabbed ? 'Close all documents' : 'Close document'}
-              tooltip={tabbed ? 'Close all' : 'Close'}
-            >
-              <X aria-hidden />
-            </Button>
-          </div>
-        </div>
+            </>
+          )}
+          {target.kind === 'library' && view === 'preview' && contentType?.startsWith('image/') && (
+            <ImageHeaderActions src={contentUrl(target.id)} name={name} />
+          )}
+          {target.kind === 'library' && (
+            <ShareButton key={target.id} name={name} link={link} label />
+          )}
+          {inTab && menu}
+          {/* In a tab, the tab bar expands and closes it. */}
+          {!inTab && (
+            <>
+              <HeaderDivider />
+              <MinimizeButton onMinimize={minimize} />
+              <PanelExpandButton />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={closeAll}
+                aria-label={tabbed ? 'Close all documents' : 'Close document'}
+                tooltip={tabbed ? 'Close all' : 'Close'}
+              >
+                <X aria-hidden />
+              </Button>
+            </>
+          )}
+        </FileHeader>
+      </div>
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {history && target.kind === 'library' && view !== 'missing' ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <FileHistory
@@ -621,17 +992,18 @@ export function DocumentPanel() {
             />
           </div>
         ) : target.kind !== 'library' || view === 'editor' ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-4">
+          <div className={cn('min-h-0 flex-1 overflow-y-auto px-2 pt-4', FLOATING_BAR_ROOM)}>
             <DocumentEditor
               key={`${key}:${opened}`}
               target={current.target}
               label={current.title}
               className="min-h-full"
               ask={ask}
+              onHandle={setEditing}
             />
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className={cn('min-h-0 flex-1 overflow-auto', FLOATING_BAR_ROOM)}>
             {view === 'missing' ? (
               <p className="p-4 text-sm text-muted-foreground">
                 {name} is no longer in the library.
@@ -654,18 +1026,108 @@ export function DocumentPanel() {
             ) : (
               <FilePreview
                 key={`${target.id}:${looked.file?.updatedAt ?? ''}`}
-                url={contentUrl(target.id)}
+                url={contentUrl(target.id, false, looked.file?.updatedAt)}
                 previewUrl={`/library/${target.id}/preview`}
                 name={name}
                 contentType={contentType ?? ''}
                 download={contentUrl(target.id, true)}
+                {...(zoom !== 1 ? { zoom } : {})}
+                pdf={{ scale: zoom, onPage: onPdfPage }}
+                video={setVideoEl}
               />
             )}
           </div>
         )}
-        {handOff.dialog}
-      </SidePanel>
+        {!history && (
+          <FloatingBar
+            ask={
+              discussion?.teammate &&
+              onAsk && (
+                <AskButton
+                  label={`Ask ${discussion.teammate.name}`}
+                  icon={
+                    <TeammateAvatar
+                      teammate={discussion.teammate}
+                      className="size-4 text-[0.5rem]"
+                    />
+                  }
+                  tooltip={`Talk about this file with ${discussion.teammate.name}`}
+                  onClick={() => void onAsk()}
+                />
+              )
+            }
+          >
+            {inEditorNow && editing && (
+              <>
+                {editing.undo && editing.redo && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="rounded-full"
+                      tooltip={`Undo (${mac ? '⌘' : 'Ctrl+'}Z)`}
+                      aria-label="Undo"
+                      onClick={editing.undo}
+                    >
+                      <Undo2 aria-hidden />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="rounded-full"
+                      tooltip={`Redo (${mac ? '⇧⌘Z' : 'Ctrl+Y'})`}
+                      aria-label="Redo"
+                      onClick={editing.redo}
+                    >
+                      <Redo2 aria-hidden />
+                    </Button>
+                  </>
+                )}
+                {editing.progress && (
+                  <BarNote>
+                    {editing.progress.done} of {editing.progress.total} done
+                  </BarNote>
+                )}
+              </>
+            )}
+            {fileTools}
+          </FloatingBar>
+        )}
+      </div>
+      {handOff.dialog}
+      {renaming?.key === key && target.kind === 'library' && (
+        <FileRenameDialog
+          file={{ id: target.id, path: path ?? current.title }}
+          mode={renaming.mode}
+          onClose={() => setRenaming(null)}
+          onDone={(moved) => {
+            // Saved after its dialog was dismissed, maybe with another file in front by then:
+            // only this dialog closes, and only its own file's tab takes the new name.
+            const id = renaming.id
+            setRenaming((r) => (r?.id === id ? null : r))
+            if (frontKey.current !== key) return
+            replace(libraryDocument(moved))
+            looked.reload()
+          }}
+        />
+      )}
     </>
+  )
+  if (inTab) return body
+  return (
+    <SidePanel
+      aria-label={current.title}
+      onClose={close}
+      onPageChange={minimize}
+      raiseKey={current}
+      besideSidebar
+      hidden={!shown}
+      data-document-panel
+    >
+      {body}
+    </SidePanel>
   )
 }
 
@@ -800,7 +1262,7 @@ export function DocumentsCorner() {
       data-documents-corner
       className="pointer-events-none relative z-30 h-12 shrink-0 md:sticky md:top-0 md:h-0"
     >
-      <DocumentsButton className="pointer-events-auto absolute top-0 right-4 md:top-2.5 md:right-2" />
+      <DocumentsButton className="pointer-events-auto absolute top-0 right-4 md:top-3.5 md:right-2" />
     </div>
   )
 }
@@ -863,6 +1325,14 @@ function useCornerClear(corner: React.RefObject<HTMLDivElement | null>, on: bool
 const ChangedDot = () => <span aria-hidden className="size-1.5 flex-none rounded-full bg-primary" />
 
 /** A tab per open document, and a menu of them all for those the row cannot fit. */
+/** A tab's kind, for its icon's colour: a memory file, else as the Library's cards. */
+function tabKind(t: OpenDocument): CardKind {
+  if (t.target.kind === 'thread_file') return 'doc'
+  if (t.target.kind !== 'library') return 'memory'
+  if (!t.contentType || t.contentType === 'application/pdf') return t.contentType ? 'file' : 'doc'
+  return fileKind({ contentType: t.contentType, path: t.title })
+}
+
 function DocumentTabs() {
   const { current, tabs, changed, open, remove, closeAll } = useDocumentPanel()
   const row = useRef<HTMLDivElement>(null)
@@ -893,7 +1363,7 @@ function DocumentTabs() {
             <div
               key={key}
               className={cn(
-                'group flex h-7 shrink-0 items-center gap-1 rounded-md pr-1 pl-2 text-xs',
+                'group flex h-7 shrink-0 items-center gap-1 rounded-full pr-1 pl-2.5 text-xs',
                 selected
                   ? 'bg-muted text-foreground'
                   : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -904,7 +1374,9 @@ function DocumentTabs() {
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  {...openIntent(!selected && inEditor(t) ? t.target : null)}
+                  {...openIntent(
+                    !selected && inEditor(t) && t.target.kind !== 'thread_file' ? t.target : null,
+                  )}
                   onClick={() => open(t)}
                   // A middle click closes it, as in a browser.
                   onAuxClick={(e) => {
@@ -912,7 +1384,11 @@ function DocumentTabs() {
                   }}
                   className="flex min-w-0 items-center gap-1.5 outline-none focus-visible:underline"
                 >
-                  <Icon aria-hidden className="size-3.5 shrink-0" />
+                  <Icon
+                    aria-hidden
+                    style={kindStyle(tabKind(t))}
+                    className="size-3.5 shrink-0 text-[var(--kind)]"
+                  />
                   <span className="max-w-40 truncate">{t.title}</span>
                   {changed && <span className="sr-only">, changed</span>}
                 </button>
@@ -922,7 +1398,7 @@ function DocumentTabs() {
                   type="button"
                   aria-label={`Close ${t.title}`}
                   onClick={() => remove(t.target)}
-                  className="grid size-4 shrink-0 place-items-center rounded-sm hover:bg-foreground/10"
+                  className="grid size-4 shrink-0 place-items-center rounded-full hover:bg-foreground/10"
                 >
                   {/* Changed: a dot, which turns into the close button under the pointer. */}
                   {changed ? (
@@ -996,8 +1472,14 @@ function DocumentTabs() {
 export function AskedDocument({ text }: { text: string }) {
   const documents = useOptionalDocumentPanel()
   const asked = documents?.asked
-  if (!documents || asked?.target.kind !== 'library') return null
-  if (!text.includes(`(document:${asked.target.id})`)) return null
+  if (!documents || !asked) return null
+  const named =
+    asked.target.kind === 'library'
+      ? `(document:${asked.target.id})`
+      : asked.target.kind === 'thread_file'
+        ? `\`${asked.target.path}\``
+        : null
+  if (!named || !text.includes(named)) return null
   if (documents.current && keyOf(documents.current.target) === keyOf(asked.target)) return null
   return (
     <div className="flex items-center gap-2 pl-2 text-sm text-muted-foreground">

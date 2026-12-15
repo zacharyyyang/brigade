@@ -6,7 +6,7 @@
 // to delete again.
 import { HTTPException } from 'hono/http-exception'
 import { audit } from './audit.js'
-import { billingEnabled, entitles, workspacePlan } from './billing.js'
+import { TRIAL_PAYMENT_DUE, billingEnabled, entitles, workspacePlan } from './billing.js'
 import { prisma } from './db.js'
 import { removeAvatar } from './profile.js'
 import { checkMemberIdle, removeMember, type Membership } from './member-remove.js'
@@ -53,7 +53,10 @@ async function check(plan: Awaited<ReturnType<typeof planFor>>) {
     for (const workspace of workspaces) {
       await checkWorkspaceIdle(workspace.id)
       const current = billingEnabled() ? await workspacePlan(workspace.id) : null
-      if (current?.stripeSubscriptionId && entitles(current.status))
+      if (
+        current?.stripeSubscriptionId &&
+        (entitles(current.status) || current.status === TRIAL_PAYMENT_DUE)
+      )
         throw new HTTPException(409, {
           message: `${workspace.name} has Brigade Cloud. Cancel Brigade Cloud in Settings › Billing first; you can delete your account once it has ended`,
         })

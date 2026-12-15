@@ -15,9 +15,9 @@
 // Inside Threads, the latest thread waiting on a person shows first, and the others behind a
 // "+N waiting on you".
 // A thread's child threads stay out of the list: folded under it, unfolded by the caret
-// after its title (SubThreads); a list's threads fold theirs the same way, one level further
-// in. The thread already shows their
-// state: working while one it waits for works, waiting while one waits on a person.
+// after its title (SubThreads); a sub-thread folds its own the same way, one level further in
+// (docs/sub-threads.md), and so does a list's thread. A row with sub-threads shows the most
+// urgent state below it: waiting while one waits on a person, else working while one works.
 import {
   Archive,
   EllipsisVertical,
@@ -25,6 +25,7 @@ import {
   Clock,
   ChevronUp,
   Globe,
+  Laptop,
   ListChecks,
   ListFilter,
   MessagesSquare,
@@ -47,14 +48,22 @@ import {
 } from 'react'
 import { TeammateAvatar } from '@/components/dashboard'
 import { TeammateTitle } from '@/components/teammate-title'
+import { preloadProjectOnPoint } from '@/components/project-shell'
 import { ProjectIcon } from '@/components/projects'
 import { RailPanel } from '@/components/rail-menu'
 import { preloadOnPoint } from '@/components/thread-conversation'
 import { useThreadPanel } from '@/components/thread-panel'
 import { FadeText } from '@/components/fade-text'
 import { ListGroupRow } from '@/components/list-group-row'
+import {
+  PinnedFileRow,
+  pinnedFileLink,
+  usePinnedFiles,
+  type PinnedFile,
+} from '@/components/sidebar-pinned-files'
 import { ThreadRow } from '@/components/thread-row'
 import { renameThread, useThreadMenu } from '@/components/thread-menu'
+import { pageAfterDeletingThread, SIDEBAR_FILTER_KEY } from '@/lib/sidebar-filter'
 import { wakeLabel } from '@/lib/snooze'
 import { WakeupIcon } from '@/components/wakeup-icon'
 import { StreamedTitle } from '@/components/streamed-title'
@@ -101,6 +110,7 @@ import {
   groupWith,
   holds,
   subThreadRows,
+  urgentBelow,
   withoutReviews,
   type Group,
 } from '@/lib/sub-threads'
@@ -512,6 +522,13 @@ function SubThreadRow({
             <span className="sr-only">Preview running</span>
           </span>
         )}
+        {/* On a member's own machine, as on a thread's own row (ThreadRow). */}
+        {c.computer?.kind === 'member_machine' && (
+          <span title={`Runs on ${c.computer.name}`} className="flex shrink-0">
+            <Laptop aria-hidden className="size-3 opacity-50" />
+            <span className="sr-only">Runs on {c.computer.name}</span>
+          </span>
+        )}
         {c.wakeAt && <WakeupIcon at={c.wakeAt} />}
         {/* ⋮ takes the dot's place on hover; on a phone ⋮ is always there, the dot beside it. */}
         <span
@@ -659,13 +676,17 @@ export function useSidebarOrder() {
 /** The lists whose rows drag to another place. */
 type DragList = 'pinned' | SidebarList
 
-/** Under Pinned: a thread, or a list (`list`) with its threads' row when any work on it. */
+/**
+ * Under Pinned: a thread, a list (`list`) with its threads' row when any work on it, or a library
+ * file (`file`, its id `file:<documentId>`).
+ */
 type PinnedEntry = {
   id: string
   pinnedAt: string
   position: number
   thread?: ThreadSummary
   list?: PinnedList
+  file?: PinnedFile
 }
 
 const LABELS: Record<string, string> = {
@@ -835,7 +856,7 @@ type Filter = {
 }
 
 /** The filter this browser last set, and whether it showed the archived or later threads. */
-const FILTER_KEY = 'brigade:sidebar-filter'
+const FILTER_KEY = SIDEBAR_FILTER_KEY
 type SavedFilter = Filter & { archived?: boolean; later?: boolean }
 
 /** Whether `pathname` is the page a filter from a row goes with. */
@@ -898,8 +919,14 @@ function withAsks(
         : t.status === 'waiting'
           ? 'needs you'
           : undefined)
-    // Children it waits for at work, or a Multica issue it handed work to: it shows as working,
-    // as for its own background work (its dot says which on hover).
+    // Children it waits for at work: it shows as working, as for its own background work. One
+    // waiting on this member below it, at any level, makes it wait on them too.
+    const below = ask ? null : urgentBelow(t, needsYou)
+    if (below?.status === 'waiting' && t.status !== 'failed') {
+      asks.set(t.id, below.ask)
+      return groupOf(t.status) === 'waiting' ? t : { ...t, status: 'waiting' }
+    }
+    // A Multica issue it handed work to (external) shows it at work too, as children at work do.
     if (!ask)
       return (t.childrenWorking || t.external) && groupOf(t.status) === 'rest'
         ? { ...t, status: 'running' }
@@ -1077,6 +1104,10 @@ export function SidebarWork({
   // The lists this member pinned: under Pinned, each with the threads on its items (those not
   // pinned themselves), which leave Threads.
   const pinnedLists = useApi<PinnedList[]>('/lists/pins', ['lists.updated'])
+  // The library files this member pinned: under Pinned too, below the threads and lists.
+  const pinnedFilesApi = usePinnedFiles()
+  const pinnedFiles = pinnedFilesApi.data
+  const reloadPinnedFiles = pinnedFilesApi.reload
   const pinnedListIds = useMemo(
     () => new Set((pinnedLists.data ?? []).map((l) => l.documentId)),
     [pinnedLists.data],
@@ -1090,7 +1121,7 @@ export function SidebarWork({
     // Threads on it from long ago come with the list's pin.
     await Promise.all([pinnedLists.reload(), reloadThreads()])
   }
-  // Pinned threads and lists: where the member dragged them, else in the order they were
+  // Pinned threads, lists and files: where the member dragged them, else in the order they were
   // pinned, whatever the filter. Pinned since the last drag, at the end. A list is its row
   // with its threads under it, or alone while no thread works on it (`thread` unset).
   const pinned = useMemo((): PinnedEntry[] => {
@@ -1113,13 +1144,20 @@ export function SidebarWork({
           thread: threads && groupByList(threads)[0],
         }
       }),
+      // One just pinned, not yet answered: last.
+      ...(pinnedFiles ?? []).map((f) => ({
+        id: `file:${f.id}`,
+        pinnedAt: f.pinnedAt ?? '9999',
+        position: f.pinPosition ?? Number.MAX_SAFE_INTEGER,
+        file: f,
+      })),
     ]
     const rank = (e: PinnedEntry) => {
       const i = pinOrder?.indexOf(e.id) ?? -1
       return pinOrder ? (i < 0 ? pinOrder.length : i) : e.position
     }
     return entries.sort((a, b) => rank(a) - rank(b) || a.pinnedAt.localeCompare(b.pinnedAt))
-  }, [all, instead, pinOrder, pinnedLists.data, onPinnedList])
+  }, [all, instead, pinOrder, pinnedLists.data, pinnedFiles, onPinnedList])
 
   /** The list's ids with `id` moved before or after `to`; undefined when nothing moves. */
   function moved(list: { id: string }[], id: string, to: { id: string; after: boolean }) {
@@ -1141,8 +1179,9 @@ export function SidebarWork({
     setPinOrder(ids)
     try {
       await api('/threads/pins/order', { method: 'PUT', body: { ids } })
-      // Lists keep their place in their own list: both, or a dragged list jumps back.
-      await Promise.all([reloadThreads(), pinnedLists.reload()])
+      // Lists and files keep their place in their own lists: all of them, or a dragged one jumps
+      // back.
+      await Promise.all([reloadThreads(), pinnedLists.reload(), reloadPinnedFiles()])
     } catch (e) {
       alert(e instanceof Error ? e.message : String(e))
     }
@@ -1333,7 +1372,7 @@ export function SidebarWork({
   }
   function deleted(id: string) {
     setOlder((o) => o.filter((t) => t.id !== id))
-    if (threadId === id) router.push('/app')
+    if (threadId === id) router.push(pageAfterDeletingThread())
   }
   /** A sub-thread's or a list's thread's menu, as on a thread's own row. */
   const subMenu: SubMenu = { memberId, admin, onChanged: changed, onDeleted: deleted }
@@ -1443,6 +1482,7 @@ export function SidebarWork({
 
   /** A pinned thread or list; a list no thread works on now, alone. */
   function pinnedRow(p: PinnedEntry, drag?: ComponentProps<'li'>) {
+    if (p.file) return <PinnedFileRow key={p.id} file={p.file} drag={drag} />
     if (p.thread) return row(p.thread, drag)
     const href = `/app/lists/${p.list!.documentId}`
     return (
@@ -1565,6 +1605,20 @@ export function SidebarWork({
             <li aria-hidden className="bg-sidebar-border mx-auto my-1 h-px w-4" />
           )}
           {pinned.map((p) => {
+            // A library file: its icon.
+            if (p.file) {
+              const { href, name, Icon } = pinnedFileLink(p.file)
+              return (
+                <SidebarMenuItem key={p.id}>
+                  <SidebarMenuButton asChild tooltip={name}>
+                    <Link href={href} aria-label={name} data-nav-stop="link">
+                      <Icon aria-hidden />
+                      <span>{name}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )
+            }
             const t = p.thread
             // A list: its icon, and its threads' dot.
             if (!t || isListRow(t)) {
@@ -1634,7 +1688,18 @@ export function SidebarWork({
           </SidebarGroupLabel>
           {!folded.pinned && (
             <SidebarGroupContent>
-              <SidebarMenu>{pinned.map((p) => pinnedRow(p, dragRow('pinned', p.id)))}</SidebarMenu>
+              <SidebarMenu>
+                {/* A file whose pin the API has not confirmed yet does not drag: its place, not
+                    saved yet, would be lost to the pin's own, at the end. */}
+                {pinned.map((p) =>
+                  pinnedRow(
+                    p,
+                    p.file && p.file.pinPosition === undefined
+                      ? undefined
+                      : dragRow('pinned', p.id),
+                  ),
+                )}
+              </SidebarMenu>
             </SidebarGroupContent>
           )}
         </SidebarGroup>
@@ -1895,6 +1960,7 @@ export function SidebarWork({
                   }
                   title={`${p.name}: its page, and only its threads above`}
                   onClick={() => clickProject(p.id)}
+                  point={preloadProjectOnPoint(p.id, pathname === `/app/projects/${p.id}`)}
                   icon={<ProjectIcon project={p} />}
                   label={p.name}
                 />
@@ -1924,6 +1990,7 @@ function SidebarRow({
   active,
   title,
   onClick,
+  point,
   icon,
   label,
   badge,
@@ -1932,6 +1999,8 @@ function SidebarRow({
   active: boolean
   title: string
   onClick: () => void
+  /** Preload handlers on the row's button. */
+  point?: Pick<ComponentProps<'button'>, 'onPointerEnter' | 'onPointerLeave' | 'onPointerDown'>
   icon: ReactNode
   label: string
   /** Beside the label: a teammate's title. */
@@ -1942,7 +2011,7 @@ function SidebarRow({
 }) {
   return (
     <SidebarMenuItem {...drag}>
-      <SidebarMenuButton isActive={active} title={title} onClick={onClick}>
+      <SidebarMenuButton isActive={active} title={title} onClick={onClick} {...point}>
         {icon}
         <span className="truncate">{label}</span>
         {badge}

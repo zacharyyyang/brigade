@@ -209,3 +209,59 @@ test('Codex’s ticket tool reads the closed Apps at each call, as the thread’
   await run('c2')
   assert.deepEqual(opened, ['c2'])
 })
+
+test('a library access ask fills in its label and tells the teammate once granted', () => {
+  const folderTicket = ticketAsks({
+    title: 'Save launch draft',
+    asks: [
+      {
+        type: 'access',
+        kind: 'library',
+        library: { path: 'Projects/Brigade/launch/', scope: 'read_write' },
+      },
+    ],
+  })
+  assert.deepEqual(folderTicket?.asks[0], {
+    id: 'a1',
+    type: 'access',
+    kind: 'library',
+    what: 'Projects/Brigade/launch/ in the library',
+    library: { path: 'Projects/Brigade/launch', scope: 'read_write' },
+  })
+
+  const folderGranted = JSON.stringify(
+    ticketResult(folderTicket!.asks, {
+      action: 'answered',
+      replies: { a1: { type: 'access', granted: true, libraryScope: 'folder' } },
+    }),
+  )
+  assert.match(
+    folderGranted,
+    /read and write access to Projects\/Brigade\/launch\/ in the document library/,
+  )
+  assert.match(folderGranted, /save_to_library/)
+
+  const wholeGranted = JSON.stringify(
+    ticketResult(folderTicket!.asks, {
+      action: 'answered',
+      replies: { a1: { type: 'access', granted: true, libraryScope: 'library' } },
+    }),
+  )
+  assert.match(wholeGranted, /read and write access to the document library from the ticket/)
+  assert.match(wholeGranted, /save_to_library/)
+
+  const wholeTicket = ticketAsks({
+    title: 'Library access',
+    asks: [{ type: 'access', kind: 'library', library: { scope: 'read' } }],
+  })
+  assert.equal(wholeTicket?.asks[0]?.type, 'access')
+  assert.equal((wholeTicket?.asks[0] as { what: string }).what, 'the document library')
+  const readGranted = JSON.stringify(
+    ticketResult(wholeTicket!.asks, {
+      action: 'answered',
+      replies: { a1: { type: 'access', granted: true } },
+    }),
+  )
+  assert.match(readGranted, /read access to the document library/)
+  assert.doesNotMatch(readGranted, /save_to_library/)
+})

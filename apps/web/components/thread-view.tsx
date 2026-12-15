@@ -1,5 +1,7 @@
 'use client'
 import {
+  EFFORTS,
+  effortLabel,
   ASIDE_TOOLS,
   Choices,
   choiceMessage,
@@ -43,6 +45,8 @@ import {
   turnAnswer,
   visibleChars,
   Widget,
+  WidgetPage,
+  widgetPageRef,
   withoutCard,
   type LibraryFile,
   type AgentEvent,
@@ -67,6 +71,7 @@ import {
 } from '@brigade/contracts'
 import {
   Globe,
+  Smartphone,
   ChevronDown,
   Check,
   ChevronRight,
@@ -98,9 +103,15 @@ import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { MediaPreview, MessageAttachments, SentAttachments } from '@/components/attachments'
-import { notThrough, notThroughText, type Outgoing } from '@/components/queued-messages'
+import { notThroughText, type Outgoing } from '@/components/queued-messages'
+import { showNotThrough } from '@/lib/outgoing-messages'
 import { PdfPreview } from '@/components/file-preview'
 import { APP_NAMES, AppAccessAsk } from '@/components/app-access-ask'
+import {
+  LibraryAccessAsk,
+  LibraryAccessIcon,
+  LibraryAccessTitle,
+} from '@/components/library-access-ask'
 import { CredentialForm } from '@/components/credential-form'
 import { SignedOutError } from '@/components/thread-sign-in'
 import { signInCards } from '@/lib/thread-sign-in'
@@ -162,7 +173,13 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Hint } from '@/components/ui/tooltip'
-import { WidgetFrame } from '@/components/widget-frame'
+import {
+  FullScreenButton,
+  WidgetFrame,
+  WidgetFullScreen,
+  WidgetPageFrame,
+  type WidgetPageInfo,
+} from '@/components/widget-frame'
 import {
   ChildrenWorking,
   isChildWorking,
@@ -181,13 +198,17 @@ import {
   type ChatEntry,
   type ClosingCall,
 } from '@/lib/chat-turn'
+import { TurnTracker } from '@/lib/turn-items'
 import { commandSummary } from '@/lib/command-summary'
 import { SideReply, type SideAction, type SideState } from '@/components/side-reply'
 import {
   attachmentUrl,
+  resumeSummary,
+  resumeUsagePaused,
   storedFileUrl,
   threadImageUrl,
   useApi,
+  type Account,
   type Credential,
   type ThreadChild,
 } from '@/lib/api'
@@ -201,6 +222,9 @@ import { closeOpenMarkdown, useSmoothText } from '@/lib/stream-text'
 import { pauseLabel, pauses } from '@/lib/thread-times'
 import { useMemberNames } from '@/lib/member-names'
 import { cn } from '@/lib/utils'
+import { runChanged, turnModelLabel, type TurnRun } from '@/lib/turn-run'
+import { HarnessLogo } from '@/components/harness-logo'
+import { EffortBars } from '@/components/effort'
 import { wakeLabel } from '@/lib/snooze'
 import { choiceLabel } from '@/lib/choice-label'
 import { themeChange, ThemeChangeCard } from '@/components/theme-card'
@@ -299,7 +323,18 @@ export type Item =
   | { kind: 'file'; key: string; path: string }
   | { kind: 'image'; key: string; path: string; teammateId?: string; prompt?: string }
   /** Where a teammate's turn begins: what it did until its turn ends folds under one line. */
-  | { kind: 'start'; key: string; at: number; teammateId?: string }
+  /**
+   * `run`: what it runs on; `before`: what the teammate's turn before ran on, the two marked
+   * apart above it when they differ (runChanged).
+   */
+  | {
+      kind: 'start'
+      key: string
+      at: number
+      teammateId?: string
+      run?: TurnRun
+      before?: TurnRun
+    }
   /**
    * The turn only waited on work it left in the background, and a report from that work
    * set the teammate going again, no message steered in: what came before answered.
@@ -326,6 +361,16 @@ export type Item =
   | { kind: 'gap'; key: string; gap: EventGap }
   /** signedOutAccountId: the failed turn's account, whose login is gone (signedOut). */
   | { kind: 'error'; key: string; message: string; signedOutAccountId?: string }
+  /** Paused because every account for this agent ran out of usage (account.switched without target). */
+  | {
+      kind: 'usage_paused'
+      key: string
+      text: string
+      fromAccountId: string
+      resetsAt: string | null
+      /** What the provider said when it refused the turn. */
+      message?: string
+    }
   /** settles: something happened that the buttons asked before it no longer fit (thread.note). */
   | { kind: 'note'; key: string; text: string; settles?: true }
   /**
@@ -347,6 +392,15 @@ export type Item =
       status: 'ready' | 'attention' | 'running' | 'failed' | 'stopped'
       repository?: string
       failed?: string[]
+      reason?: string
+    }
+  | {
+      kind: 'device'
+      key: string
+      deviceId: string
+      name: string
+      platform: 'ios' | 'android'
+      status: 'running' | 'failed' | 'stopped'
       reason?: string
     }
 
@@ -392,6 +446,10 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
   return useMemo(() => {
     const items: Item[] = []
     const byKey = new Map<string, Item>()
+    const tracker = new TurnTracker<
+      Extract<Item, { kind: 'assistant' }>,
+      Extract<Item, { kind: 'tool' }>
+    >((item) => items.push(item))
     // complete_thread calls waiting for their result: shown only if it refused (closingStep).
     const closing = new Map<string, ClosingCall>()
     let limits: Limits | undefined
@@ -411,7 +469,12 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
     // not that turn resumed, though no turn.completed ended it.
     let turnFailed = false
     let turnStartedAt: number | undefined
+    // What each teammate's latest turn ran on, and the latest turn's: its usage can come after it
+    // ends (Claude Code's suggestions), until the next turn starts.
+    const runs = new Map<string, TurnRun>()
+    let turnRun: TurnRun | undefined
     let lastPreview: { previewId: string; status: string } | undefined
+    let lastDevice: { deviceId: string; status: string } | undefined
     // The running turn's background work, by task id: Claude Code sends every one still running at each change.
     let background = new Map<string, BackgroundTask>()
     // The running turn only waits on that work: 'steered' once a message went in.
@@ -444,6 +507,8 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
         idle = undefined
         commands = []
         handed = undefined
+        tracker.endTurn()
+        closing.clear()
       }
       shown = seq >= firstSeq && !inGap(gaps, seq)
       switch (e.type) {
@@ -491,13 +556,19 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
           }
           // A merge's wake-up says again what its line just said: its turn shows, not the note.
           if (e.memberId === null && toldMerge(e.text)) {
-            if (!e.steered) turnStartedAt = undefined
-            else if (idle) idle = 'steered'
+            if (!e.steered) {
+              turnStartedAt = undefined
+              tracker.endTurn()
+              closing.clear()
+            } else if (idle) idle = 'steered'
             break
           }
           // Not steered into a turn: one still open never ended.
-          if (!e.steered) turnStartedAt = undefined
-          else if (idle) idle = 'steered'
+          if (!e.steered) {
+            turnStartedAt = undefined
+            tracker.endTurn()
+            closing.clear()
+          } else if (idle) idle = 'steered'
           // Brigade wrote it, even when sent in the name of the person who asked (resolving a
           // pull request's conflicts did, before it was sent as Brigade's).
           const fromBrigade = e.memberId === null || resolveConflictsNote(e.text) !== null
@@ -591,83 +662,113 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
             })
           break
         }
-        case 'turn.started':
+        case 'turn.started': {
           next = next.filter((id) => id !== e.teammateId)
           turnTeammate = e.teammateId
           turnAccount = e.accountId
           // A turn resumed (after a restart, say) starts again before it ends: still the same turn.
+          const resumed = !turnFailed && turnStartedAt !== undefined
           if (turnFailed) turnStartedAt = Date.parse(e.at)
           else turnStartedAt ??= Date.parse(e.at)
           turnFailed = false
           idle = undefined
-          add({ kind: 'start', key: `s${seq}`, at: turnStartedAt, teammateId: e.teammateId })
+          // Runners before PI_PROTOCOL name neither harness nor model.
+          const before = resumed ? undefined : runs.get(e.teammateId)
+          turnRun = e.harness
+            ? {
+                harness: e.harness,
+                model: e.model ?? null,
+                ...(e.effort !== undefined ? { effort: e.effort } : {}),
+              }
+            : undefined
+          if (turnRun) runs.set(e.teammateId, turnRun)
+          else runs.delete(e.teammateId)
+          add({
+            kind: 'start',
+            key: `s${seq}`,
+            at: turnStartedAt,
+            teammateId: e.teammateId,
+            ...(turnRun ? { run: turnRun } : {}),
+            ...(turnRun && before ? { before } : {}),
+          })
           break
+        }
         // Ids come from each teammate's own harness: keyed by teammate too.
         case 'message.delta': {
-          const key = `m${e.teammateId ?? ''}:${e.id}`
-          const item = byKey.get(key)
-          if (item?.kind === 'assistant') item.text += e.text
-          else
-            add({
+          tracker.messageDelta(
+            `m${e.teammateId ?? ''}:${e.id}`,
+            shown,
+            () => ({
               kind: 'assistant',
-              key,
+              key: `m${seq}`,
               seq,
               at: Date.parse(e.at),
               text: e.text,
               done: false,
               teammateId: e.teammateId,
-            })
+            }),
+            (item) => {
+              item.text += e.text
+            },
+          )
           break
         }
         case 'message.done': {
-          const key = `m${e.teammateId ?? ''}:${e.id}`
-          const item = byKey.get(key)
           const answers = e.answers ? { answers: e.answers } : {}
-          if (item?.kind === 'assistant')
-            Object.assign(item, { text: e.text, done: true, ...answers })
-          else
-            add({
+          tracker.messageDone(
+            `m${e.teammateId ?? ''}:${e.id}`,
+            shown,
+            () => ({
               kind: 'assistant',
-              key,
+              key: `m${seq}`,
               seq,
               at: Date.parse(e.at),
               text: e.text,
               done: true,
               teammateId: e.teammateId,
               ...answers,
-            })
+            }),
+            (item) => {
+              Object.assign(item, { text: e.text, done: true, ...answers })
+            },
+          )
           break
         }
         case 'message.images': {
-          const item = byKey.get(`m${e.teammateId ?? ''}:${e.id}`)
-          if (item?.kind === 'assistant') item.images = { ...item.images, ...e.images }
+          const item = tracker.messageImages(`m${e.teammateId ?? ''}:${e.id}`)
+          if (item) item.images = { ...item.images, ...e.images }
           break
         }
         case 'tool.started': {
-          const key = `t${e.teammateId ?? ''}:${e.toolCallId}`
+          const callKey = `t${e.teammateId ?? ''}:${e.toolCallId}`
           // Declaring the thread done shows as its Done line, not as a step: it waits for its
           // result, and shows only when refused (closingStep).
           if (bareToolName(e.toolName) === COMPLETE_THREAD_TOOL) {
-            closing.set(key, { seq, toolName: e.toolName, input: e.input })
+            closing.set(callKey, { seq, toolName: e.toolName, input: e.input })
             break
           }
-          // The same call started twice (repeated by the harness): one card.
-          if (byKey.has(key)) break
-          add({ kind: 'tool', key, seq, toolName: e.toolName, input: e.input, finished: false })
+          // The same call started twice within a turn (repeated by the harness): one card.
+          tracker.toolStarted(callKey, e.toolName, shown, () => ({
+            kind: 'tool',
+            key: `t${seq}`,
+            seq,
+            toolName: e.toolName,
+            input: e.input,
+            finished: false,
+          }))
           break
         }
         case 'tool.finished': {
-          const key = `t${e.teammateId ?? ''}:${e.toolCallId}`
-          const call = closing.get(key)
+          const callKey = `t${e.teammateId ?? ''}:${e.toolCallId}`
+          const call = closing.get(callKey)
           if (call) {
-            closing.delete(key)
+            closing.delete(callKey)
             const step = closingStep(call, e.output, e.isError)
-            if (step && !byKey.has(key)) add({ kind: 'tool', key, ...step })
+            if (step && shown) items.push({ kind: 'tool', key: `t${call.seq}`, ...step })
             break
           }
-          const item = byKey.get(key)
-          if (item?.kind === 'tool')
-            Object.assign(item, { output: e.output, isError: e.isError, finished: true })
+          const item = tracker.toolFinished(callKey)
+          if (item) Object.assign(item, { output: e.output, isError: e.isError, finished: true })
           break
         }
         case 'approval.requested':
@@ -732,6 +833,12 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
           break
         case 'usage.updated':
           if (e.limits?.length) limits = e.limits
+          // The model it ran, as its first stream on its account named it (its main loop, not an
+          // agent it started): the account's own on Default.
+          if (e.model) {
+            const run = e.teammateId ? runs.get(e.teammateId) : turnRun
+            if (run) run.ran ??= e.model
+          }
           break
         case 'turn.completed':
           add({
@@ -744,6 +851,8 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
           turnStartedAt = undefined
           background = new Map()
           idle = undefined
+          tracker.endTurn()
+          closing.clear()
           break
         case 'error':
           add({
@@ -793,16 +902,28 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
           }
           break
         case 'account.switched':
-          if (e.toAccountId) turnAccount = e.toAccountId
-          add({
-            kind: 'note',
-            key: `n${seq}`,
-            text: e.toAccountId
-              ? e.reason === 'usage_limit'
-                ? 'The account ran out of usage. Continuing on your next account with a summary of this thread.'
-                : 'Continuing on another of your accounts with a summary of this thread.'
-              : `Paused: all your accounts for this agent are out of usage${e.resetsAt ? ` until ${new Date(e.resetsAt).toLocaleString()}` : ''}. Send a message to try again, for example after upgrading your plan, or add an account.`,
-          })
+          // Another account may run another model (a ChatGPT Free plan's on Codex's Default).
+          if (turnRun && turnStartedAt !== undefined) delete turnRun.ran
+          if (e.toAccountId) {
+            turnAccount = e.toAccountId
+            add({
+              kind: 'note',
+              key: `n${seq}`,
+              text:
+                e.reason === 'usage_limit'
+                  ? 'The account ran out of usage. Continuing on your next account with a summary of this thread.'
+                  : 'Continuing on another of your accounts with a summary of this thread.',
+            })
+          } else {
+            add({
+              kind: 'usage_paused',
+              key: `n${seq}`,
+              fromAccountId: e.fromAccountId,
+              resetsAt: e.resetsAt,
+              text: `Paused: all your accounts for this agent are out of usage${e.resetsAt ? ` until ${new Date(e.resetsAt).toLocaleString()}` : ''}.`,
+              ...(e.message ? { message: e.message } : {}),
+            })
+          }
           break
         case 'terminal.command': {
           const command = {
@@ -845,6 +966,21 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
             status,
             ...(e.repository ? { repository: e.repository } : {}),
             ...(e.check?.failed?.length ? { failed: e.check.failed } : {}),
+            ...(e.reason ? { reason: e.reason } : {}),
+          })
+          break
+        }
+        case 'device.changed': {
+          if (e.status === 'starting') break
+          if (lastDevice?.deviceId === e.deviceId && lastDevice.status === e.status) break
+          lastDevice = { deviceId: e.deviceId, status: e.status }
+          add({
+            kind: 'device',
+            key: `dv${seq}`,
+            deviceId: e.deviceId,
+            name: e.name,
+            platform: e.platform,
+            status: e.status,
             ...(e.reason ? { reason: e.reason } : {}),
           })
           break
@@ -1103,12 +1239,15 @@ function ReplyQuote({ reply, author }: { reply: ReplyTo; author?: string }) {
  */
 export function OutgoingMessage({
   message: m,
+  fresh = true,
   teammates,
   onRetry,
   onEdit,
   onDiscard,
 }: {
   message: Outgoing
+  /** False while showing a cached snapshot or reconnecting: holds the "Not delivered" alert. */
+  fresh?: boolean
   teammates: { id: string; name: string }[]
   onRetry: () => void
   onEdit: () => void
@@ -1121,7 +1260,7 @@ export function OutgoingMessage({
   const files = m.uploads.filter((u) => !pictures.has(u.key))
   const asked = startingCommand(written, skillNames)
   const text = asked ? asked.rest : written
-  const failed = notThrough(m)
+  const failed = showNotThrough(m, fresh)
   const replyTo = m.with.replyTo
   return (
     <div
@@ -1306,11 +1445,22 @@ function suggestedReplies(item: Extract<Item, { kind: 'tool' }>) {
   return safeReplies(item.input)
 }
 
-/** The visual a show_widget call drew, once it went through. */
+/** The visual a show_widget call drew, once it went through: a sketch, or a page. */
 function shownWidget(item: Extract<Item, { kind: 'tool' }>) {
   if (bareToolName(item.toolName) !== SHOW_WIDGET_TOOL) return null
   if (!item.finished || item.isError) return null
-  return Widget.safeParse(item.input).data ?? null
+  const sketch = Widget.safeParse(item.input).data
+  if (sketch) return { sketch }
+  const page = WidgetPage.safeParse(item.input).data
+  const ref = page && widgetPageRef(json(item.output ?? ''))
+  if (!page || !ref) return null
+  return {
+    page: {
+      title: page.title,
+      ...ref,
+      ...(page.height ? { fixedHeight: page.height } : {}),
+    },
+  }
 }
 
 /** A small uppercase label heading a card in the thread. */
@@ -1917,13 +2067,38 @@ const ToolCode = ({ code, language }: { code: string; language: string }) => (
   </div>
 )
 
+/**
+ * A widget's card: its border, and the full-screen button in its top right corner, shown on
+ * hover or focus (always on touch screens, which have no hover).
+ */
+function WidgetBox({
+  onFullScreen,
+  className,
+  children,
+}: {
+  onFullScreen: () => void
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className={cn('group/widget relative overflow-hidden rounded-xl border', className)}>
+      {children}
+      <FullScreenButton
+        onClick={onFullScreen}
+        className="absolute top-2 right-2 border bg-background/85 opacity-0 shadow-xs backdrop-blur-sm transition-opacity group-focus-within/widget:opacity-100 group-hover/widget:opacity-100 hover:bg-background [@media(pointer:coarse)]:opacity-100"
+      />
+    </div>
+  )
+}
+
 /** A visual a teammate drew, under its messages, with its HTML to read beneath. */
 function WidgetCard({ widget }: { widget: Widget }) {
+  const [full, setFull] = useState(false)
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-xl border p-4">
+      <WidgetBox onFullScreen={() => setFull(true)} className="p-4">
         <WidgetFrame html={widget.html} title={widget.title} />
-      </div>
+      </WidgetBox>
       <Collapsible className="flex min-w-0 flex-col">
         <CollapsibleTrigger className="group flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground">
           {widget.title}
@@ -1936,6 +2111,30 @@ function WidgetCard({ widget }: { widget: Widget }) {
           <ToolCode code={widget.html} language="html" />
         </CollapsibleContent>
       </Collapsible>
+      <WidgetFullScreen title={widget.title} open={full} onOpenChange={setFull}>
+        <WidgetFrame html={widget.html} title={widget.title} maxHeight={100_000} />
+      </WidgetFullScreen>
+    </div>
+  )
+}
+
+/** A page a teammate showed (show_widget with a path): live in the thread, full screen on demand. */
+function WidgetPageCard({ info }: { info: WidgetPageInfo }) {
+  const [full, setFull] = useState(false)
+  return (
+    <div className="flex flex-col gap-2">
+      <WidgetBox onFullScreen={() => setFull(true)}>
+        <WidgetPageFrame info={info} />
+      </WidgetBox>
+      <span className="min-w-0 truncate text-xs text-muted-foreground">{info.title}</span>
+      <WidgetFullScreen
+        title={info.title}
+        open={full}
+        onOpenChange={setFull}
+        {...(info.width ? { width: info.width } : {})}
+      >
+        <WidgetPageFrame info={info} full maxHeight={100_000} />
+      </WidgetFullScreen>
     </div>
   )
 }
@@ -2360,6 +2559,29 @@ function HandbackCard({
   )
 }
 
+/** Above the first turn on another model or effort than the one before: what it runs on now. */
+function RunChanged({ run }: { run: TurnRun }) {
+  const effort = run.effort ? EFFORTS.findIndex((e) => e.id === run.effort) : -1
+  return (
+    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      <span aria-hidden className="h-px flex-1 bg-border" />
+      <span className="flex min-w-0 items-center gap-1.5">
+        Now on
+        <HarnessLogo harness={run.harness} className="size-3" />
+        <span className="truncate">{turnModelLabel(run)}</span>
+        {effort >= 0 && (
+          <>
+            <span aria-hidden>·</span>
+            <EffortBars index={effort} />
+            {effortLabel(run.effort!)}
+          </>
+        )}
+      </span>
+      <span aria-hidden className="h-px flex-1 bg-border" />
+    </div>
+  )
+}
+
 /** A long turn's work before its answer, folded under how long it took. */
 /**
  * A turn that ended, under its answer where its Working line was: how long it worked and what it
@@ -2639,6 +2861,7 @@ export function ThreadItems({
   teammate,
   teammates = [],
   onOpenPreview,
+  onOpenDevice,
   previewStart,
   working = false,
   starting = false,
@@ -2697,6 +2920,8 @@ export function ThreadItems({
   teammates?: { id: string; name: string; harness: string }[]
   /** Opens the thread's preview beside it; set while one runs. */
   onOpenPreview?: () => void
+  /** Opens the thread's live device simulator view beside it; set while one runs. */
+  onOpenDevice?: () => void
   /** Starts the thread's preview, for a teammate's preview button. Unset where it cannot. */
   previewStart?: ReplyPreview
   /** A teammate's turn runs now: its latest steps show live, with how long it has worked. */
@@ -2829,7 +3054,7 @@ export function ThreadItems({
               </div>
             )
           }
-          // What the parent's teammate wrote later: who, above their words.
+          // What another thread of the tree wrote (its parent, a sub-thread, a sibling): who, above their words.
           const parent = item.brigade === 'parent' ? fromParent(item.text) : null
           return (
             <div
@@ -2839,7 +3064,7 @@ export function ThreadItems({
             >
               <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {parent
-                  ? `${parent.from} wrote from the parent thread “${parent.parentTitle}”`
+                  ? `${parent.from} wrote from ${parent.relation === 'child' ? 'a sub-thread' : parent.relation === 'sibling' ? 'a sibling thread' : parent.relation === 'tree' ? 'a thread of this tree' : 'the parent thread'} “${parent.parentTitle}”`
                   : item.brigade === 'report'
                     ? 'Reports from sub-threads'
                     : item.brigade === 'follow'
@@ -3153,7 +3378,9 @@ export function ThreadItems({
           )
         }
         const widget = shownWidget(item)
-        if (widget) return <WidgetCard key={item.key} widget={widget} />
+        if (widget?.sketch) return <WidgetCard key={item.key} widget={widget.sketch} />
+        if (widget?.page)
+          return <WidgetPageCard key={item.key} info={{ threadId, ...widget.page }} />
         const child = item.finished && !item.isError ? startedChild(item) : null
         if (child)
           return (
@@ -3310,6 +3537,27 @@ export function ThreadItems({
             )}
           </div>
         )
+      case 'usage_paused':
+        if (!retryable(i))
+          return (
+            <div key={item.key} className="text-sm text-muted-foreground">
+              {item.text}
+              {item.message && <ProviderSaid message={item.message} />}
+            </div>
+          )
+        return (
+          <UsagePausedCard
+            key={item.key}
+            fromAccountId={item.fromAccountId}
+            text={item.text}
+            message={item.message}
+            retrying={retrying === item.key}
+            onResumeOne={() => {
+              setRetrying(item.key)
+              void onRetry!().catch(() => setRetrying(undefined))
+            }}
+          />
+        )
       case 'note':
         return (
           <div key={item.key} className="text-sm text-muted-foreground">
@@ -3365,9 +3613,35 @@ export function ThreadItems({
               )}
           </div>
         )
+      case 'device':
+        return (
+          <div
+            key={item.key}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"
+          >
+            <Smartphone aria-hidden className="size-4 shrink-0" />
+            <span>
+              {item.status === 'running'
+                ? `${item.name} live`
+                : item.status === 'failed'
+                  ? `${item.name} failed${item.reason ? `: ${item.reason}` : ''}`
+                  : `${item.name} closed${item.reason && item.reason !== 'Closed' ? `: ${item.reason}` : ''}`}
+            </span>
+            {item.status === 'running' &&
+              onOpenDevice &&
+              !items.slice(i + 1).some((later) => later.kind === 'device') && (
+                <Button type="button" size="sm" variant="outline" onClick={onOpenDevice}>
+                  Open device
+                </Button>
+              )}
+          </div>
+        )
       case 'gap':
         return <Fragment key={item.key}>{gapLine?.(item.gap)}</Fragment>
       case 'start':
+        return item.run && item.before && runChanged(item.before, item.run) ? (
+          <RunChanged key={item.key} run={item.run} />
+        ) : null
       case 'woke':
       case 'slot':
       case 'preparing':
@@ -3675,7 +3949,19 @@ function CredentialAccess({
 }) {
   const [mode, setMode] = useState<'choose' | 'new' | 'saved' | 'else'>('choose')
   const [picked, setPicked] = useState('')
-  const grant = (mention: string) => onReply({ type: 'access', granted: true, credential: mention })
+  const { teammates } = useDashboard()
+  // Who gets it: the one asking, and the others its ask names (by id, else as written).
+  const users = new Intl.ListFormat('en', { type: 'conjunction' }).format([
+    ...new Set([
+      askerName,
+      ...(ask.credential?.teammates ?? []).map(
+        (ref) => teammates.find((t) => t.id === ref)?.name ?? ref,
+      ),
+    ]),
+  ])
+  // Lasting: the card says they use it from now on, in any thread (the API's decide.ts).
+  const grant = (mention: string) =>
+    onReply({ type: 'access', granted: true, credential: mention, lasting: true })
   const back = () => setMode('choose')
   if (mode === 'new')
     return (
@@ -3694,7 +3980,7 @@ function CredentialAccess({
           value={picked}
           onChange={setPicked}
           disabled={false}
-          intro={`Pick a saved secret: ${askerName} can then use it in this thread without ever seeing it.`}
+          intro={`Pick a saved secret: ${users} can then use it from now on without asking you again. One you may not share stays in this thread.`}
           onNew={() => setMode('new')}
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -3712,8 +3998,8 @@ function CredentialAccess({
   return (
     <div className="flex flex-col gap-2.5">
       <p className="text-sm text-muted-foreground">
-        {askerName} uses it in this thread right away and never sees it: it is encrypted the moment
-        you save it.
+        {users} can use it from now on without asking you again, and never see it: it is encrypted
+        the moment you save it.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => setMode('new')}>
@@ -4306,9 +4592,11 @@ export function TicketCard({
   const answered = answer?.action === 'answered' ? answer.replies : undefined
   const disabled = !canAnswer || done
   const soleAccess = item.asks.length === 1 && item.asks[0]!.type === 'access'
-  // A lone credential ask has Something else among its own buttons.
+  // A lone credential or library ask keeps Something else inside its own controls.
   const sole = item.asks.length === 1 ? item.asks[0]! : undefined
-  const elseInline = sole?.type === 'access' && sole.kind === 'credential' && !sole.app
+  const soleLibrary = sole?.type === 'access' && sole.kind === 'library' ? sole : undefined
+  const elseInline =
+    sole?.type === 'access' && (sole.kind === 'credential' || sole.kind === 'library') && !sole.app
   const somethingElse = (note: string) => void send({ action: 'declined', note })
 
   const several = item.asks.length > 1
@@ -4320,8 +4608,18 @@ export function TicketCard({
   return (
     <Card data-look="chat-card" className="gap-0 border-primary/40 px-5 py-4">
       <div className="flex items-start gap-2">
-        <ClipboardList aria-hidden className="mt-0.5 size-4 flex-none text-primary" />
-        <div className="min-w-0 flex-1 font-semibold">{item.title}</div>
+        {soleLibrary ? (
+          <LibraryAccessIcon ask={soleLibrary} className="mt-0.5 size-4 flex-none text-primary" />
+        ) : (
+          <ClipboardList aria-hidden className="mt-0.5 size-4 flex-none text-primary" />
+        )}
+        <div className="min-w-0 flex-1 font-semibold">
+          {soleLibrary ? (
+            <LibraryAccessTitle ask={soleLibrary} askerName={askerName} teammates={teammates} />
+          ) : (
+            item.title
+          )}
+        </div>
         {answer ? (
           <StatusBadge status={answer.action} {...answerBadge(answer)} />
         ) : (
@@ -4347,7 +4645,10 @@ export function TicketCard({
       {item.asks.map((ask, i) => (
         <div
           key={ask.id}
-          className={cn('flex flex-col gap-2.5', i === 0 ? 'mt-3' : 'mt-3 border-t pt-3')}
+          className={cn(
+            'flex flex-col gap-2.5',
+            i === 0 ? (soleLibrary ? 'mt-1.5' : 'mt-3') : 'mt-3 border-t pt-3',
+          )}
         >
           <AskView
             ask={ask}
@@ -4357,6 +4658,7 @@ export function TicketCard({
             teammates={teammates}
             askerId={askerId}
             askerName={askerName}
+            hideHeading={!!soleLibrary}
             onReply={(value) => reply(ask.id, value)}
             onUndo={done ? undefined : () => undo(ask.id)}
             onSomethingElse={elseInline && canAnswer ? somethingElse : undefined}
@@ -4414,6 +4716,12 @@ function replyLabel(ask: Ask, reply: AskReply, teammates: { id: string; name: st
           : 'Declined'
     case 'access':
       if (!reply.granted) return 'Not granted'
+      if (ask.type === 'access' && ask.kind === 'library') {
+        const access = (ask.library?.scope ?? 'read_write') === 'read' ? 'read' : 'read and write'
+        return ask.library?.path && reply.libraryScope !== 'library'
+          ? `Granted ${access} on ${ask.library.path}/`
+          : `Granted ${access} on library`
+      }
       return reply.credential ? `Granted ${mentionsToText(reply.credential)}` : 'Granted'
     case 'action':
       return reply.done ? 'Done' : 'Not done'
@@ -4434,6 +4742,7 @@ function AskView({
   teammates,
   askerId,
   askerName,
+  hideHeading = false,
   onReply,
   onUndo,
   onSomethingElse,
@@ -4445,6 +4754,8 @@ function AskView({
   teammates: { id: string; name: string }[]
   askerId: string | undefined
   askerName: string
+  /** True when the card header already carries this ask's title. */
+  hideHeading?: boolean
   onReply: (reply: AskReply) => void
   onUndo: (() => void) | undefined
   /** Something else from the ask's own buttons, rather than below the card's asks. */
@@ -4459,9 +4770,13 @@ function AskView({
     ask.type === 'approval' || ask.type === 'action'
       ? ask.title
       : ask.type === 'access'
-        ? ask.app?.repository
-          ? `Access to ${ask.app.repository} on GitHub`
-          : `Access to ${ask.app ? (APP_NAMES[ask.app.kind] ?? ask.what) : ask.what}`
+        ? ask.kind === 'library'
+          ? ask.library?.path
+            ? `${(ask.library.scope ?? 'read_write') === 'read' ? 'Read' : 'Write'} access to ${ask.library.path}/ in the library`
+            : `${(ask.library?.scope ?? 'read_write') === 'read' ? 'Read' : 'Write'} access to the document library`
+          : ask.app?.repository
+            ? `Access to ${ask.app.repository} on GitHub`
+            : `Access to ${ask.app ? (APP_NAMES[ask.app.kind] ?? ask.what) : ask.what}`
         : ask.type === 'variables'
           ? `Values for the preview of ${ask.repository}`
           : ask.question
@@ -4475,8 +4790,12 @@ function AskView({
           <CircleX className="mt-0.5 size-4 flex-none text-warning" aria-hidden />
         )}
         <div className="min-w-0 flex-1 text-muted-foreground">
-          <Markdown text={heading} className="inline [&>p]:inline" />
-          <span aria-hidden> · </span>
+          {!hideHeading && (
+            <>
+              <Markdown text={heading} className="inline [&>p]:inline" />
+              <span aria-hidden> · </span>
+            </>
+          )}
           <span>{replyLabel(ask, reply, teammates)}</span>
         </div>
         {onUndo && (
@@ -4489,14 +4808,26 @@ function AskView({
 
   return (
     <>
-      <div className="flex flex-col gap-0.5">
-        <CopyableCode>
-          <Markdown text={heading} className="font-medium" />
-        </CopyableCode>
-        {ask.type === 'access' && ask.reason && (
-          <p className="text-sm text-muted-foreground">{ask.reason}</p>
-        )}
-      </div>
+      {(!hideHeading || (ask.type === 'access' && ask.reason)) && (
+        <div className="flex flex-col gap-0.5">
+          {!hideHeading &&
+            (ask.type === 'access' && ask.kind === 'library' ? (
+              <div className="flex items-center gap-2 font-medium">
+                <LibraryAccessIcon ask={ask} className="size-4 flex-none text-primary" />
+                <span>
+                  <LibraryAccessTitle ask={ask} askerName={askerName} teammates={teammates} />
+                </span>
+              </div>
+            ) : (
+              <CopyableCode>
+                <Markdown text={heading} className="font-medium" />
+              </CopyableCode>
+            ))}
+          {ask.type === 'access' && ask.reason && (
+            <p className="text-sm text-muted-foreground">{ask.reason}</p>
+          )}
+        </div>
+      )}
 
       {ask.type === 'approval' && (
         <>
@@ -4627,6 +4958,8 @@ function AskView({
           <VariablesAsk ask={ask} askerName={askerName} onReply={onReply} />
         ) : ask.type === 'access' && ask.app ? (
           <AppAccessAsk ask={{ ...ask, app: ask.app }} askerName={askerName} onReply={onReply} />
+        ) : ask.type === 'access' && ask.kind === 'library' ? (
+          <LibraryAccessAsk ask={ask} onReply={onReply} onSomethingElse={onSomethingElse} />
         ) : ask.type === 'access' && ask.kind === 'credential' ? (
           <CredentialAccess
             ask={ask}
@@ -5129,7 +5462,8 @@ function SuggestedReplyButtons({
                   key={`${i}:${a.action}:${a.label}`}
                   type="button"
                   size="sm"
-                  className="rounded-full"
+                  className="max-w-full min-w-0 rounded-full"
+                  tooltip={a.label}
                   disabled={preview.busy}
                   onClick={() => preview.start(a.label)}
                 >
@@ -5138,7 +5472,7 @@ function SuggestedReplyButtons({
                   ) : (
                     <Globe aria-hidden />
                   )}
-                  {a.label}
+                  <span className="truncate">{a.label}</span>
                 </Button>
               ),
         )}
@@ -5148,14 +5482,98 @@ function SuggestedReplyButtons({
             type="button"
             size="sm"
             variant="outline"
-            className="h-auto min-h-8 max-w-full rounded-2xl py-1.5 text-left whitespace-normal"
+            className="max-w-full min-w-0 rounded-full"
+            tooltip={reply}
             onClick={() => void send(reply)}
           >
-            {reply}
+            <span className="truncate">{reply}</span>
           </Button>
         ))}
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
+  )
+}
+
+/**
+ * The provider's own words on a usage pause: a third party's rate limit reads as out of usage
+ * too, and only its words tell the two apart.
+ */
+function ProviderSaid({ message }: { message: string }) {
+  return (
+    <span className="mt-1 block text-xs break-words text-muted-foreground">
+      The provider said: “{message}”
+    </span>
+  )
+}
+
+/**
+ * Shown when a thread is paused because every account for its agent ran out of usage:
+ * lets the person resume this thread in one click, or resume all paused threads on that account
+ * at once after upgrading their plan or adding an account.
+ */
+function UsagePausedCard({
+  fromAccountId,
+  text,
+  message,
+  retrying,
+  onResumeOne,
+}: {
+  fromAccountId: string
+  text: string
+  message?: string
+  retrying: boolean
+  onResumeOne: () => void
+}) {
+  const accounts = useApi<Account[]>('/accounts')
+  const account = accounts.data?.find((a) => a.id === fromAccountId)
+  const pausedCount = account?.pausedThreads ?? 0
+  const [resumingAll, setResumingAll] = useState(false)
+  const [summary, setSummary] = useState<string>()
+  const [error, setError] = useState<string>()
+
+  async function resumeAll() {
+    setResumingAll(true)
+    setError(undefined)
+    try {
+      const result = await resumeUsagePaused({ accountId: fromAccountId })
+      setSummary(resumeSummary(result))
+      void accounts.reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not resume paused threads')
+    } finally {
+      setResumingAll(false)
+    }
+  }
+
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-2.5 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+    >
+      <p className="text-foreground">
+        {text}
+        {message && <ProviderSaid message={message} />}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="xs" disabled={retrying || resumingAll} onClick={onResumeOne}>
+          <RotateCcw className="size-3" aria-hidden />
+          {retrying ? 'Resuming…' : 'Resume this thread'}
+        </Button>
+        {pausedCount > 1 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={retrying || resumingAll}
+            onClick={() => void resumeAll()}
+          >
+            {resumingAll ? 'Resuming…' : `Resume all ${pausedCount} threads`}
+          </Button>
+        )}
+      </div>
+      {summary && <p className="text-xs text-muted-foreground">{summary}</p>}
+      {error && <p className="text-xs text-destructive-text">{error}</p>}
     </div>
   )
 }

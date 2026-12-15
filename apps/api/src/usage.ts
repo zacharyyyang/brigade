@@ -82,6 +82,24 @@ export async function noteTokenUsage(session: ThreadForUsage, events: SequencedE
   const source = threadSource({ ...thread, reviews: thread._count.reviewsOf })
   let accountId = session.accountId
   let teammateId = session.teammateId
+  // The turn ran on the account's own model: Claude Code with none asked for (turn.started),
+  // which an earlier run of events may have brought (a turn's start and its usage come apart).
+  const ranOwn = (event: { harness?: string; model?: string | null }) =>
+    event.harness === 'claude_code' && event.model === null
+  const first = events.findIndex((e) => e.event.type === 'turn.started' || spends(e.event))
+  let ownModel =
+    first >= 0 && events[first]!.event.type !== 'turn.started'
+      ? await db.sessionEvent
+          .findFirst({
+            where: { sessionId: session.id, type: 'turn.started', seq: { lt: events[first]!.seq } },
+            orderBy: { seq: 'desc' },
+            select: { data: true },
+          })
+          .then((row) => !!row && ranOwn(row.data as { harness?: string; model?: string | null }))
+          .catch(() => false)
+      : false
+  // What each account's own model is, as its latest such turn named it.
+  const ownModels = new Map<string, string>()
   const spent: {
     seq: number
     at: string
@@ -93,9 +111,12 @@ export async function noteTokenUsage(session: ThreadForUsage, events: SequencedE
     if (event.type === 'turn.started') {
       accountId = event.accountId
       teammateId = event.teammateId
+      ownModel = ranOwn(event)
     }
     if (event.type === 'account.switched' && event.toAccountId) accountId = event.toAccountId
     if (event.type !== 'usage.updated' || !spends(event)) continue
+    const spentOn = event.accountId ?? accountId
+    if (ownModel && spentOn && event.model) ownModels.set(spentOn, event.model)
     spent.push({
       seq,
       at: event.at,
@@ -140,6 +161,14 @@ export async function noteTokenUsage(session: ThreadForUsage, events: SequencedE
       skipDuplicates: true,
     })
   })
+  // The account's own model, for the composer's Default (thread-model.tsx in the dashboard).
+  for (const [id, model] of ownModels)
+    await db.account
+      .updateMany({
+        where: { id, OR: [{ defaultModel: null }, { defaultModel: { not: model } }] },
+        data: { defaultModel: model },
+      })
+      .catch(() => undefined)
 }
 
 type Tx = Omit<PrismaClient, '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'>
@@ -219,7 +248,7 @@ export async function noteLoggedResponses(
     }),
     db.account.findMany({
       where: { computerId: runner.computerId },
-      select: { id: true, memberId: true, provider: true, source: true },
+      select: { id: true, memberId: true, provider: true, source: true, included: true },
     }),
   ])
   const threadById = new Map(threads.map((t) => [t.id, t]))
@@ -232,7 +261,15 @@ export async function noteLoggedResponses(
     const account = r.accountId
       ? accounts.find((a) => a.id === r.accountId)
       : accounts.find((a) => a.source === 'machine' && a.provider === r.provider)
-    if (!thread || !teammateIds.has(r.teammateId) || account?.provider !== r.provider) return []
+    // AI included's account (provider openrouter) is also Claude Code's and Codex's, whose logs
+    // name their own provider (accountRuns).
+    if (
+      !thread ||
+      !teammateIds.has(r.teammateId) ||
+      !account ||
+      (account.provider !== r.provider && !account.included)
+    )
+      return []
     const at = Date.parse(r.at) > latest ? new Date() : new Date(r.at)
     return [
       {
@@ -243,7 +280,7 @@ export async function noteLoggedResponses(
         memberId: account.memberId,
         projectId: thread.projectId,
         scheduleId: thread.scheduleId,
-        provider: r.provider,
+        provider: account.provider,
         source: threadSource({ ...thread, reviews: thread._count.reviewsOf }),
         ...tokenColumns(r),
         at: at.toISOString(),
@@ -502,7 +539,15 @@ export async function usageReport(
       .sort((a, b) => a.at.localeCompare(b.at)),
     previous,
     byProvider: group(byProvider, (id) =>
-      id === 'codex' ? 'Codex' : id === 'antigravity' ? 'Antigravity' : 'Claude',
+      id === 'codex'
+        ? 'Codex'
+        : id === 'antigravity'
+          ? 'Antigravity'
+          : id === 'openrouter'
+            ? 'OpenRouter'
+            : id === 'endpoint'
+              ? 'OpenAI-compatible endpoints'
+              : 'Claude',
     ),
     bySource: group(bySource, (id) => id ?? ''),
     byTeammate: group(byTeammate, (id) => (id && names.teammates.get(id)) || 'Brigade'),

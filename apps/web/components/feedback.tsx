@@ -21,10 +21,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-const OPEN_EVENT = 'brigade:feedback'
+export const FEEDBACK_OPEN_EVENT = 'brigade:feedback'
 
 export function openFeedback() {
-  window.dispatchEvent(new Event(OPEN_EVENT))
+  window.dispatchEvent(new Event(FEEDBACK_OPEN_EVENT))
 }
 
 export function FeedbackDialog() {
@@ -40,8 +40,8 @@ export function FeedbackDialog() {
 
   useEffect(() => {
     const onOpen = () => setOpen(true)
-    window.addEventListener(OPEN_EVENT, onOpen)
-    return () => window.removeEventListener(OPEN_EVENT, onOpen)
+    window.addEventListener(FEEDBACK_OPEN_EVENT, onOpen)
+    return () => window.removeEventListener(FEEDBACK_OPEN_EVENT, onOpen)
   }, [])
 
   function close(next: boolean) {

@@ -1,9 +1,11 @@
 'use client'
-// How hard a thread's teammates think: a slider like Claude's, Low to Max, with the
-// model's own level marked Default (nothing is sent to the CLI there). In the composer's
-// + menu, and next to send once it is off Default, as level bars that open it again.
-// Max is a boost: a burst on reaching it, then energy running through the track.
-import { EFFORTS, type Effort } from '@brigade/contracts'
+// How hard a thread's teammates think: a slider like Claude's, Low to Max (and Ultra and
+// Persistent on the models that take them), with the model's own level marked Default
+// (nothing is sent to the CLI there). In the composer's + menu, and next to send once it is
+// off Default, as level bars that open it again.
+// The top level (Max, or Persistent on the models that take it) is a boost: a burst on reaching
+// it, then energy running through the track.
+import { EFFORTS, type Effort, USUAL_EFFORTS } from '@brigade/contracts'
 import { CircleHelp } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -16,18 +18,52 @@ export type EffortPick = {
   /** The model's own level: where the slider sits on Default. */
   fallback: Effort
   onPick: (effort: Effort | null) => void
+  /** The levels the slider offers (effortLevels): Low to Max unless the model takes more. */
+  levels?: readonly Effort[]
 }
 
-const MAX = EFFORTS.length - 1
-const level = (e: EffortPick) => EFFORTS.findIndex((x) => x.id === (e.value ?? e.fallback))
+type Level = (typeof EFFORTS)[number]
+const levelsOf = (e: EffortPick): Level[] => {
+  const ids: readonly Effort[] = e.levels ?? USUAL_EFFORTS
+  return EFFORTS.filter((x) => ids.includes(x.id))
+}
+/** Where the thread's effort sits; one the model no longer takes (Ultra after a switch) at the top. */
+const level = (e: EffortPick, levels = levelsOf(e)) => {
+  const i = levels.findIndex((x) => x.id === (e.value ?? e.fallback))
+  return i < 0 ? levels.length - 1 : i
+}
+/** The level shown for the thread's effort, its place in EFFORTS (for EffortBars), and how many levels. */
+export const effortShown = (e: EffortPick) => {
+  const levels = levelsOf(e)
+  const at = levels[level(e, levels)]!
+  return { at, index: EFFORTS.indexOf(at), count: levels.length }
+}
+/** What Ultra and Persistent do, under the slider. */
+const BEYOND: Partial<Record<Effort, string>> = {
+  ultra: 'Max, and the model hands parts of the work to sub-agents.',
+  persistent:
+    'Keeps working until the task is done, which can take hours for one message and use much more of your plan.',
+}
 /** Off Default: shown next to send. */
 export const effortChanged = (e: EffortPick) => e.value !== null && e.value !== e.fallback
 
-/** One bar per level, lit up to this one; violet and moving at Max. */
-export function EffortBars({ index, className }: { index: number; className?: string }) {
+/**
+ * One bar per level, lit up to this one (its place in EFFORTS); violet and moving at the top one.
+ * `count`: how many bars, by default five, or up to this level's when it is beyond Max.
+ */
+export function EffortBars({
+  index,
+  count,
+  className,
+}: {
+  index: number
+  count?: number
+  className?: string
+}) {
+  const bars = count ?? Math.max(USUAL_EFFORTS.length, index + 1)
   return (
-    <span aria-hidden className={cn('effort-bars', index === MAX && 'effort-max', className)}>
-      {EFFORTS.map((e, i) => (
+    <span aria-hidden className={cn('effort-bars', index === bars - 1 && 'effort-max', className)}>
+      {EFFORTS.slice(0, bars).map((e, i) => (
         <i key={e.id} data-on={i <= index || undefined} style={{ height: 4 + i * 2 }} />
       ))}
     </span>
@@ -45,7 +81,10 @@ export function EffortSlider({
   /** Focus the track on mount, so the arrows move it at once (in the + menu). */
   autoFocus?: boolean
 }) {
-  const committed = level(effort)
+  const levels = levelsOf(effort)
+  const MAX = levels.length - 1
+  const committed = level(effort, levels)
+  const pos = (i: number) => `calc(12px + (100% - 24px) * ${i / MAX})`
   // Where the handle is while dragging; picked when it is let go.
   const [dragged, setDragged] = useState<number>()
   // The ? opens a line on what effort is.
@@ -57,11 +96,11 @@ export function EffortSlider({
   }, [autoFocus])
   const card = useRef<HTMLDivElement>(null)
   const max = index === MAX
-  const onDefault = EFFORTS[index]!.id === effort.fallback
+  const onDefault = levels[index]!.id === effort.fallback
 
   const pick = (i: number) => {
     setDragged(undefined)
-    const id = EFFORTS[i]!.id
+    const id = levels[i]!.id
     const value = id === effort.fallback ? null : id
     if (value !== effort.value) effort.onPick(value)
   }
@@ -71,7 +110,7 @@ export function EffortSlider({
     return Math.round(f * MAX)
   }
 
-  // Reaching Max: a flash, a shockwave and sparks from the handle, and the card jolts.
+  // Reaching the top: a flash, a shockwave and sparks from the handle, and the card jolts.
   // Then embers rise off the track for as long as it stays there.
   const was = useRef(index)
   useEffect(() => {
@@ -122,16 +161,16 @@ export function EffortSlider({
       clearInterval(embers)
       timers.forEach(clearTimeout)
     }
-  }, [index, max])
+  }, [index, max, MAX])
 
-  const pos = (i: number) => `calc(12px + (100% - 24px) * ${i / MAX})`
-  const fallbackAt = EFFORTS.findIndex((e) => e.id === effort.fallback)
+  const fallbackAt = levels.findIndex((e) => e.id === effort.fallback)
+  const beyond = BEYOND[levels[index]!.id]
   return (
     <div ref={card} className={cn('effort-card w-64 select-none', max && 'effort-max')}>
       <div className="flex h-5 items-center gap-1.5 text-sm">
         <span className="text-muted-foreground">Effort</span>
         <span key={index} className={cn('effort-name font-medium', max && 'effort-name-max')}>
-          {EFFORTS[index]!.label}
+          {levels[index]!.label}
           {/* Inside the name, right after its text: Safari can keep the box at the width
               of the level shown before, which pushed what came after it far off. */}
           {onDefault && (
@@ -167,6 +206,8 @@ export function EffortSlider({
           How hard teammates think before they answer. Higher is slower and uses more of your plan;
           lower is faster. Default is the model’s own level. It applies to every teammate in this
           thread, from its next turn.
+          {levels.length > USUAL_EFFORTS.length &&
+            ' Beyond Max, Ultra hands parts of the work to sub-agents and Persistent keeps going until the task is done.'}
         </p>
       )}
       <div className="mt-3 mb-1.5 flex justify-between text-xs text-muted-foreground">
@@ -181,7 +222,7 @@ export function EffortSlider({
         aria-valuemin={0}
         aria-valuemax={MAX}
         aria-valuenow={index}
-        aria-valuetext={`${EFFORTS[index]!.label}${onDefault ? ' (default)' : ''}`}
+        aria-valuetext={`${levels[index]!.label}${onDefault ? ' (default)' : ''}`}
         className="effort-track"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -204,7 +245,7 @@ export function EffortSlider({
         }}
       >
         <div className="effort-fill" style={{ width: `calc(${pos(index)} + 10px)` }} />
-        {EFFORTS.map((e, i) => (
+        {levels.map((e, i) => (
           <div
             key={e.id}
             className="effort-notch"
@@ -225,6 +266,7 @@ export function EffortSlider({
           Default
         </span>
       </div>
+      {beyond && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{beyond}</p>}
       {later && <p className="mt-2 text-xs text-muted-foreground">From the next turn</p>}
     </div>
   )
@@ -243,21 +285,21 @@ export function EffortButton({
   // Open, it stays while the slider goes back to Default; closed there, it goes.
   const [open, setOpen] = useState(false)
   if (!effortChanged(effort) && !open) return null
-  const index = level(effort)
+  const { at, index, count } = effortShown(effort)
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Hint label={`${EFFORTS[index]!.label} effort${later ? ', from the next turn' : ''}`}>
+      <Hint label={`${at.label} effort${later ? ', from the next turn' : ''}`}>
         <Popover.Trigger asChild>
           <button
             type="button"
             className={cn(
               'flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent',
-              index === MAX && 'bg-primary/10 text-primary hover:bg-primary/15',
+              index === count - 1 && 'bg-primary/10 text-primary hover:bg-primary/15',
               className,
             )}
           >
-            <EffortBars index={index} />
-            {EFFORTS[index]!.label}
+            <EffortBars index={index} count={count} />
+            {at.label}
           </button>
         </Popover.Trigger>
       </Hint>

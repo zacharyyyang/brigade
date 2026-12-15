@@ -21,7 +21,15 @@
 // exec, BuildKit's session) included. Only the requests on a connection are
 // read, never the responses, which are relayed as they come.
 import { execFile } from 'node:child_process'
-import { chmodSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import {
+  chmodSync,
+  chownSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs'
 import { request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { userInfo } from 'node:os'
@@ -30,6 +38,7 @@ import { pathToFileURL } from 'node:url'
 
 export const THREAD_LABEL = 'brigade.thread'
 const THREAD = /^[A-Za-z0-9_-]{1,64}$/
+const USER = /^bt-[a-z0-9]{1,28}$/
 const LOOPBACK = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/
 const CREATE = /^(?:\/v[\d.]+)?\/containers\/create(?:\?|$)/
 const STARTS = /^(?:\/v[\d.]+)?\/containers\/[^/?]+\/(?:start|restart)(?:\?|$)/
@@ -336,6 +345,21 @@ export type ProxyOptions = {
   onEmpty?(): void
   /** How long to wait for Docker to answer once started. */
   startTimeoutMs?: number
+  /** File mode applied to each thread socket (default 0o600). */
+  socketMode?: number
+  /** Called once a thread socket is created (e.g. chown to the teammate in shared mode). */
+  onListen?(path: string): void
+  /**
+   * Optional gate checked before touching a thread's socket directory (used by SharedDockerProxy
+   * to skip legacy teammate-writable directories still owned by per-user proxies).
+   */
+  filterDir?(thread: string, dir: string): boolean
+  /**
+   * Connect to the upstream Docker Unix socket (default `net.connect`). SharedDockerProxy uses
+   * this to perform the synchronous `connect(2)` syscall under the teammate's OS credentials so
+   * symlinks inside `/run/user/<uid>` can never reach root-only or other users' sockets.
+   */
+  connectUpstream?(path: string): Socket
 }
 
 /** A thread's socket: the file it bound, once bound. */
@@ -372,8 +396,9 @@ export class DockerProxy {
       } catch {
         continue
       }
-      if (!LOOPBACK.test(address) || !statSync(dir, { throwIfNoEntry: false })?.isDirectory())
+      if (!LOOPBACK.test(address) || !lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())
         continue
+      if (this.options.filterDir && !this.options.filterDir(thread, dir)) continue
       seen.add(thread)
       const current = this.servers.get(thread)
       // Kept while its socket is the file it bound (bound as it listens, known once it
@@ -424,7 +449,8 @@ export class DockerProxy {
     server.listen(path, () => {
       try {
         listener.inode = statSync(path).ino
-        chmodSync(path, 0o600)
+        chmodSync(path, this.options.socketMode ?? 0o600)
+        this.options.onListen?.(path)
       } catch {
         // Gone already: bound again at the next scan.
         listener.failed = true
@@ -454,8 +480,9 @@ export class DockerProxy {
 
   /** A connection to the teammate's Docker, started first if it is not running. */
   private async connect(): Promise<Socket> {
+    const connector = this.options.connectUpstream ?? defaultConnect
     try {
-      return await open(this.options.upstream)
+      return await open(this.options.upstream, connector)
     } catch (error) {
       if (!down(error)) throw error
     }
@@ -463,16 +490,17 @@ export class DockerProxy {
       this.starting = null
     })
     await this.starting
-    return open(this.options.upstream)
+    return open(this.options.upstream, connector)
   }
 
   private async start() {
+    const connector = this.options.connectUpstream ?? defaultConnect
     await this.options.startDocker()
     const until = Date.now() + (this.options.startTimeoutMs ?? 60_000)
     for (;;) {
       try {
         // Answering, not only listening: its socket comes before its API.
-        await ping(this.options.upstream)
+        await ping(this.options.upstream, connector)
         return
       } catch (error) {
         if (Date.now() > until) throw error
@@ -494,6 +522,7 @@ export class DockerProxy {
     return getJson<{ Config?: { ExposedPorts?: Record<string, object> | null } }>(
       this.options.upstream,
       `/images/${image}/json`,
+      this.options.connectUpstream ?? defaultConnect,
     ).then((inspected) => Object.keys(inspected.Config?.ExposedPorts ?? {}))
   }
 
@@ -548,8 +577,12 @@ export class DockerProxy {
       this.watching = false
       for (const thread of this.threads()) this.publishSoon(thread)
     }
+    const connector = this.options.connectUpstream ?? defaultConnect
     const req = request(
-      { socketPath: this.options.upstream, path: `/events?filters=${encodeURIComponent(filters)}` },
+      {
+        createConnection: () => connector(this.options.upstream),
+        path: `/events?filters=${encodeURIComponent(filters)}`,
+      },
       (res) => {
         // What changed while nobody watched (containers Docker started again as it started).
         for (const thread of this.threads()) this.publishSoon(thread)
@@ -584,9 +617,38 @@ export class DockerProxy {
 const down = (error: unknown) =>
   ['ENOENT', 'ECONNREFUSED'].includes((error as NodeJS.ErrnoException).code ?? '')
 
-function open(path: string) {
+const defaultConnect = (path: string) => connect({ path, allowHalfOpen: true })
+
+/**
+ * Run a synchronous AF_UNIX `connect()` under the teammate's OS credentials (uid, gid, and
+ * supplementary groups = [gid]), then restore root. Because libuv invokes `connect(2)`
+ * synchronously inside `net.connect({ path })`, the kernel enforces the teammate's exact
+ * filesystem and socket permissions with zero TOCTOU race — a teammate symlinking its runtime
+ * socket to `/var/run/docker.sock` or another teammate's socket receives EACCES.
+ */
+export function withUserCreds<T>(uid: number, gid: number, fn: () => T): T {
+  const prevGroups = process.getgroups?.()
+  process.setgroups?.([gid])
+  process.setegid!(gid)
+  process.seteuid!(uid)
+  try {
+    return fn()
+  } finally {
+    process.seteuid!(0)
+    process.setegid!(0)
+    if (prevGroups) process.setgroups?.(prevGroups)
+  }
+}
+
+function open(path: string, connector: (path: string) => Socket = defaultConnect) {
   return new Promise<Socket>((resolve, reject) => {
-    const socket = connect({ path, allowHalfOpen: true })
+    let socket: Socket
+    try {
+      socket = connector(path)
+    } catch (error) {
+      reject(error as Error)
+      return
+    }
     socket.once('connect', () => {
       socket.off('error', reject)
       resolve(socket)
@@ -595,34 +657,48 @@ function open(path: string) {
   })
 }
 
-function getJson<T>(socketPath: string, path: string) {
+function getJson<T>(
+  socketPath: string,
+  path: string,
+  connector: (path: string) => Socket = defaultConnect,
+) {
   return new Promise<T>((resolve, reject) => {
-    const req = request({ socketPath, path, timeout: 10_000 }, (res) => {
-      let body = ''
-      res.setEncoding('utf8')
-      res.on('data', (chunk: string) => (body += chunk))
-      res.on('end', () => {
-        if ((res.statusCode ?? 500) >= 300) return reject(new Error(`${res.statusCode}`))
-        try {
-          resolve(JSON.parse(body) as T)
-        } catch (error) {
-          reject(error as Error)
-        }
-      })
-    })
+    const req = request(
+      { createConnection: () => connector(socketPath), path, timeout: 10_000 },
+      (res) => {
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => (body += chunk))
+        res.on('end', () => {
+          if ((res.statusCode ?? 500) >= 300) return reject(new Error(`${res.statusCode}`))
+          try {
+            resolve(JSON.parse(body) as T)
+          } catch (error) {
+            reject(error as Error)
+          }
+        })
+      },
+    )
     req.on('timeout', () => req.destroy(new Error('timeout')))
     req.on('error', reject)
     req.end()
   })
 }
 
-const ping = (socketPath: string) =>
+const ping = (socketPath: string, connector: (path: string) => Socket = defaultConnect) =>
   new Promise<void>((resolve, reject) => {
-    const req = request({ socketPath, path: '/_ping', timeout: 5_000 }, (res) => {
-      res.resume()
-      if (res.statusCode === 200) resolve()
-      else reject(new Error(`ping ${res.statusCode}`))
-    })
+    const req = request(
+      {
+        createConnection: () => connector(socketPath),
+        path: '/_ping',
+        timeout: 5_000,
+      },
+      (res) => {
+        res.resume()
+        if (res.statusCode === 200) resolve()
+        else reject(new Error(`ping ${res.statusCode}`))
+      },
+    )
     req.on('timeout', () => req.destroy(new Error('timeout')))
     req.on('error', reject)
     req.end()
@@ -635,8 +711,191 @@ const run = (file: string, args: string[]) =>
     ),
   )
 
+export type SharedProxyOptions = {
+  /** Where the thread helper makes threads' folders (/run/brigade-docker). */
+  root: string
+  /** Resolve a teammate username to its Linux uid/gid and upstream Docker socket, or null. */
+  userInfo(user: string): { uid: number; gid: number; upstream: string } | null
+  /** Start that teammate's rootless Docker on first use. */
+  startDocker(user: string): Promise<void>
+  /** Make a thread's published ports its own (the thread helper's docker-ports). */
+  publish(thread: string, user: string): Promise<void>
+  /** No thread left for any teammate: the shared proxy has nothing to do. */
+  onEmpty?(): void
+  /** How long to wait for Docker to answer once started. */
+  startTimeoutMs?: number
+  /** Custom socket ownership setter (default fs.chownSync; injectable for tests). */
+  chown?: (path: string, uid: number, gid: number) => void
+  /**
+   * Custom directory eligibility check (default requires a `.shared` marker and, when
+   * `requireRootDirs` is true, verifies both the marker and directory are root-owned and not
+   * group/world writable so legacy per-user directories are never touched).
+   */
+  isSharedDir?: (thread: string, user: string, dir: string, marker: string) => boolean
+  /** Require root ownership and non-teammate-writable mode on shared dirs (default true in mainShared). */
+  requireRootDirs?: boolean
+  /** Connect to a teammate's upstream Docker socket (defaults to `withUserCreds` in mainShared). */
+  connectUpstream?: (user: string, info: { uid: number; gid: number; upstream: string }) => Socket
+}
+
+/** Default safety gate for shared mode: only root-owned non-writable dirs marked with `.shared`. */
+export function isSafeSharedDir(dir: string, marker: string, requireRoot: boolean): boolean {
+  const dirStat = lstatSync(dir, { throwIfNoEntry: false })
+  if (!dirStat?.isDirectory()) return false
+  const markerStat = lstatSync(marker, { throwIfNoEntry: false })
+  if (!markerStat?.isFile()) return false
+  if (requireRoot) {
+    if (dirStat.uid !== 0 || (dirStat.mode & 0o022) !== 0) return false
+    if (markerStat.uid !== 0) return false
+  }
+  return true
+}
+
+/**
+ * One Docker proxy shared by every teammate on a cloud computer (`--shared`): avoids running one
+ * Node.js process per teammate 24/7. Each teammate still keeps its own rootless Docker daemon,
+ * event stream and per-thread sockets (chowned to `<user>:<user>` 0600 inside root:<user> 0750
+ * directories marked with `.shared`, so legacy per-user proxies are never disturbed during
+ * upgrades and teammates can never reach or replace each other's sockets). Upstream connections
+ * drop to the teammate's OS credentials so symlinks in `/run/user/<uid>` cannot bypass access
+ * restrictions.
+ */
+export class SharedDockerProxy {
+  private readonly proxies = new Map<string, DockerProxy>()
+
+  constructor(private readonly options: SharedProxyOptions) {}
+
+  private eligible(thread: string, user: string) {
+    const dir = join(this.options.root, thread, user)
+    const marker = join(this.options.root, thread, `${user}.shared`)
+    if (this.options.isSharedDir) return this.options.isSharedDir(thread, user, dir, marker)
+    return isSafeSharedDir(dir, marker, this.options.requireRootDirs ?? false)
+  }
+
+  scan() {
+    const { root } = this.options
+    const seenUsers = new Set<string>()
+    let threads: string[] = []
+    try {
+      threads = readdirSync(root)
+    } catch {
+      // None yet.
+    }
+    for (const thread of threads) {
+      if (!THREAD.test(thread)) continue
+      let entries: string[] = []
+      try {
+        entries = readdirSync(join(root, thread))
+      } catch {
+        continue
+      }
+      for (const entry of entries) {
+        if (!entry.endsWith('.address')) continue
+        const user = entry.slice(0, -'.address'.length)
+        if (!USER.test(user)) continue
+        if (!this.eligible(thread, user)) continue
+        seenUsers.add(user)
+      }
+    }
+    const setOwner = this.options.chown ?? chownSync
+    for (const user of seenUsers) {
+      let proxy = this.proxies.get(user)
+      if (!proxy) {
+        const info = this.options.userInfo(user)
+        if (!info) continue
+        proxy = new DockerProxy({
+          user,
+          root,
+          upstream: info.upstream,
+          startDocker: () => this.options.startDocker(user),
+          publish: (thread) => this.options.publish(thread, user),
+          ...(this.options.startTimeoutMs !== undefined
+            ? { startTimeoutMs: this.options.startTimeoutMs }
+            : {}),
+          socketMode: 0o600,
+          onListen: (path) => setOwner(path, info.uid, info.gid),
+          filterDir: (thread) => this.eligible(thread, user),
+          ...(this.options.connectUpstream
+            ? { connectUpstream: () => this.options.connectUpstream!(user, info) }
+            : {}),
+        })
+        this.proxies.set(user, proxy)
+      }
+      proxy.scan()
+      if (proxy.threads().length === 0) {
+        proxy.close()
+        this.proxies.delete(user)
+      }
+    }
+    for (const [user, proxy] of this.proxies) {
+      if (!seenUsers.has(user)) {
+        proxy.close()
+        this.proxies.delete(user)
+      }
+    }
+    if (this.proxies.size === 0) this.options.onEmpty?.()
+  }
+
+  users() {
+    return [...this.proxies.keys()]
+  }
+
+  threads(user?: string) {
+    if (user !== undefined) return this.proxies.get(user)?.threads() ?? []
+    return [...this.proxies.values()].flatMap((p) => p.threads())
+  }
+
+  close() {
+    for (const proxy of this.proxies.values()) proxy.close()
+    this.proxies.clear()
+  }
+}
+
+/** Look up a Linux user's uid and gid from /etc/passwd without forking. */
+export function lookupPasswd(
+  user: string,
+  passwdPath = '/etc/passwd',
+): { uid: number; gid: number } | null {
+  try {
+    const text = readFileSync(passwdPath, 'utf8')
+    const prefix = `${user}:`
+    for (const line of text.split('\n')) {
+      if (!line.startsWith(prefix)) continue
+      const parts = line.split(':')
+      const uid = Number(parts[2])
+      const gid = Number(parts[3])
+      if (Number.isInteger(uid) && Number.isInteger(gid)) return { uid, gid }
+    }
+  } catch {
+    // Missing or unreadable passwd.
+  }
+  return null
+}
+
+/** One shared system unit (`brigade-docker-proxy.service`) serving all teammates until empty. */
+function mainShared() {
+  const shared = new SharedDockerProxy({
+    root: '/run/brigade-docker',
+    requireRootDirs: true,
+    userInfo: (user) => {
+      const ids = lookupPasswd(user)
+      return ids ? { ...ids, upstream: `/run/user/${ids.uid}/docker.sock` } : null
+    },
+    connectUpstream: (_user, info) =>
+      withUserCreds(info.uid, info.gid, () => defaultConnect(info.upstream)),
+    startDocker: (user) => run('/usr/local/sbin/brigade-thread', ['docker-start', user]),
+    publish: (thread, user) =>
+      run('/usr/local/sbin/brigade-thread', ['docker-ports', thread, user]),
+    onEmpty: () => process.exit(0),
+  })
+  process.on('SIGHUP', () => shared.scan())
+  setInterval(() => shared.scan(), 60_000).unref()
+  shared.scan()
+}
+
 /** As the teammate's user unit (the thread helper's `docker` starts it): until no thread is left. */
 function main() {
+  if (process.argv.includes('--shared')) return mainShared()
   const user = userInfo().username
   const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${userInfo().uid}`
   const path = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'

@@ -865,7 +865,8 @@ function Unavailable({ kind, hidden }: { kind: Kind; hidden: boolean }) {
     kind === 'google_sheets' ||
     kind === 'google_search_console' ||
     kind === 'google_analytics' ||
-    kind === 'google_ads'
+    kind === 'google_ads' ||
+    kind === 'google_play'
   )
     return (
       <p className="text-sm text-muted-foreground">

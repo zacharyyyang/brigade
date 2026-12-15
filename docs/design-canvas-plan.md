@@ -1,6 +1,6 @@
 # Design canvas: plan
 
-A design opens as a canvas: its boards laid out side by side, panned and zoomed
+A design opens as a canvas: its boards laid out in rows, panned and zoomed
 like Figma. A person selects an element on a board and changes its text, size,
 spacing, colours and links in a properties panel; each change is written into the
 design's HTML as a new version, credited to them. What cannot be changed by hand
@@ -15,7 +15,14 @@ presence come later (end of this file).
 ## What a person sees
 
 1. A design opens on a canvas: one board per screen the teammate made (sign-in,
-   home, settings…), each with its title above it. A design without boards shows
+   home, settings…), each with its title above it. Boards without a place of
+   their own sit in rows: a few (a desktop and a phone, up to three desktops) in
+   one, more wrapped into a grid wider than tall, each `section` on rows of its
+   own under its name. A board's title is as wide as the board on screen, so
+   titles never run into each other: narrow, it shows the board's number
+   (`8b · Share` → `8b`), narrower still nothing. Clicking it opens the board
+   alone; while the pointer is on it, it offers the board's actions (copy a link
+   to it, export it as a PNG, open it in a new tab). A design without boards shows
    its `index.html` once per viewport in its manifest (desktop and mobile side by
    side), a deck as one board. An options set shows each option as a row with its
    name above it, instead of tabs. The title's menu lists the set's options (by
@@ -23,11 +30,72 @@ presence come later (end of this file).
    too, where an option opens alone; ← and → go to the previous and next option
    while the panel has the focus.
 2. Trackpad or wheel pans; pinch or Ctrl/⌘ + wheel zooms; space + drag pans;
-   `⇧1` fits everything, `⇧2` the selection, `⌘0` is 100 %. A zoom menu shows the
-   percentage. Over a board whose page scrolls, the wheel scrolls the page.
+   `⇧1` fits everything, `⇧2` the selection, `⌘0` is 100 %. The zoom menu in the
+   bottom right corner shows the percentage and does the same, plus 50 / 100 /
+   200 %. Above it, once part of the boards is out of view, a map shows where the
+   view is: click or drag in it to move there. Over a board whose page scrolls,
+   the wheel scrolls the page.
+   - Around the canvas, three places. Top left, where you are: all the screens,
+     or one opened alone (the two-button switch), the list of screens (by
+     section, and by option for an options set) to go to one, and in a board
+     opened alone ← and → (or the arrows beside the list) for the previous and
+     next; Escape goes back to all of them. Top right, how it shows: Fit (the
+     board whole) or Fill (as wide as the canvas, scrolled) for a board opened
+     alone, and Knobs. At the bottom, what you do: Select, Comment (with the
+     number of comments waiting in the composer), Hand, Play, undo and redo; in
+     Comment a line above it says what to do. At its end, Ask <teammate> (with their avatar) opens
+     the thread that made the design, on a wide screen with the design
+     beside it; without one the member may write to, the
+     new-thread box, with the teammate who made it and the design's project;
+     beside its own thread, once expanded over it, it goes back to it; on a phone, where the design covers the thread, it puts the design away to a round button at the right, as a minimized document, which brings it back. The bar above the canvas holds only
+     the design's title and its menu, Share, expand and close.
+   - A link to one board (`/app/library?design=<folder>&board=<file>`, or a
+     page's path in a message, `acme/pricing.design/signin.html`) opens the design
+     on that board alone.
+   - When someone else saves (a teammate working on the design), a canvas that
+     still fits everything by itself follows: new boards come into view. Once the
+     person moved the view, or opened a board alone, a note at the top says what
+     is new or updated, with Show to go to it.
 3. In **Select** (the default) the boards do not get clicks: hovering outlines an
    element, a click selects it, ⇧-click adds to the selection, Escape selects the
    parent, then nothing. In **Play** the boards work as pages.
+   - A drag on the canvas itself draws a marquee: the boards it meets are
+     selected (⇧ adds to them), outlined. A click on a board's title selects it,
+     a double-click retypes it (Enter keeps it, Escape leaves it), Enter or the
+     title's Open it alone opens it alone. The arrow keys move the selected
+     boards by 10 px, ⇧ by 100, saved once they rest. Dragging a selected board's title moves the
+     selected boards: their edges and centres snap to the other boards' (Alt
+     drag: no snapping), with a red line where they align and the gap to the
+     nearest board on each side, in px. Escape while dragging puts them back.
+   - One board selected shows handles on its four corners and edges: dragged,
+     they set its width (200 to
+     4000 px) and height (200 to 8000, the page then scrolls
+     inside), its opposite side staying put, with the size shown as it moves;
+     ⇧ keeps its shape. ⌘D duplicates
+     the selected boards (each a copy of its page, `name-copy.html`, beside it),
+     ⌫ deletes them (their pages stay in the folder; a design keeps one board).
+     The title's ⋯ menu does both, and copies a link, exports a PNG or opens the
+     page in a new tab.
+   - Each of these saves the design's whole `boards` list into `design.json`
+     (`PUT /api/designs/boards`; fields the canvas does not know stay with their
+     board; a duplicate's copies are listed in `copies`, and the API makes their
+     pages as it writes the list, none when it is refused). A move gives
+     every board its place, so the rows they sat in stay as drawn; a section's
+     name then sits above its top board. Each is a step of undo (⌘Z, ⇧⌘Z) among
+     the pages' changes: undo saves the list as it was (a first move undone puts
+     the boards back in rows; a duplicate undone sends its copy's page to the
+     trash). Boards of an options set shown side by side do not change.
+   - The canvas makes these one after the other, each on the list the last one
+     wrote, on the version of `design.json` it was shown (`base`: a save by
+     someone else in between is refused, 409). A board is named by its place in
+     the list, so after a delete or a duplicate the next change waits for the
+     canvas to show the new order. Undo and redo apply only on the version the
+     step left, and the history waits while one is on its way. A copy's page is
+     made only where no file is, so two duplicates at once never share one, and
+     a copy whose list was not written goes to the trash before anyone shows it.
+   - A stacked comment keeps its board's page: a board deleted or duplicated
+     before it, its pin stays on that page's board (none if the page went).
+   - Space + drag, the Hand, the middle button or the trackpad pan.
 4. With an element selected, the properties panel on the right shows its
    computed values and edits them: text (the words, size, weight, line height,
    letter spacing, colour, align), size (width, height: px, auto, fill), layout
@@ -40,11 +108,13 @@ presence come later (end of this file).
    minutes, like any library save). If someone saved the file meanwhile, the panel
    says so and reloads the board. The gallery's picture follows.
 6. An element a script made or changes says "Made by the page's script: ask
-   <teammate> to change it" and offers the Ask box. The Ask box (today's comment
-   box) is at the top of the panel for any selection; its message names the board,
-   the element (`data-id`, else a CSS path) and its line in the file.
-7. Knobs stay as they are, in the panel's Knobs tab. Export, hand-off, reload and
-   open-in-a-tab stay in the toolbar.
+   <teammate> to change it"; its Ask opens a comment bubble on it (see 10). A
+   comment names the board, the element (`data-id`, else a CSS path) and its
+   line in the file. The panel's tabs are Properties and Knobs.
+7. Knobs stay in the panel's Knobs tab. A knob may name the boards it is about
+   (`"boards": ["signin.html"]` in `knobs.json`): with a board opened alone or
+   selected, the tab shows that board's knobs, and "Show all" the rest. Export,
+   hand-off, reload and open-in-a-tab stay in the title's menu.
 8. In the narrow panel beside a thread the canvas pans, zooms, selects and asks;
    Edit expands the design over the page, where the properties panel has room.
 9. In Select, dragging a selected element moves it (dragging one not selected
@@ -52,10 +122,15 @@ presence come later (end of this file).
    element's inline `translate` (the property, apart from `transform`, so it adds
    to the page's own), saved like any other style and undone the same way.
    Escape while dragging puts it back.
-10. **Comment** (C, or Comment in the bar beside a thread) picks elements to say
-    what should change on each. Beside its thread, a pick goes straight to the
-    composer's pending edits, its note focused there, as a preview's element does;
-    expanded over the page, or away from a thread, the Ask box opens on it.
+10. **Comment** (C) picks elements to say what should change on each. A click
+    opens a bubble beside the element: write, Enter adds it (Escape closes it).
+    Beside its thread, it waits in the composer's pending edits, as a preview's
+    element does, and leaves a numbered bubble on its element; clicking that
+    bubble opens the comment again, to change or remove it. The Comments button
+    at the top right lists them (a click goes to one) and sends them all. Away
+    from a thread (or one the member may not write to), comments stack on the
+    canvas, kept for the design, and Send all sends them in one message to the
+    thread that made the design, else a new one.
 11. A save by anyone else shows at once: on `library.updated` the view is fetched
     again and only boards whose page has another version (not one this canvas
     saved) load it; what was selected on them goes. While the person's own
@@ -75,15 +150,24 @@ presence come later (end of this file).
   - `height` px, 200–8000. Absent: the page's own height when it does not depend
     on the frame's (no `vh` sizing), else the viewport's usual height (800 for
     a width over 1000, 1180 over 600, else 844) with the page scrolling inside.
-  - `x`, `y` canvas px, ±200 000; absent = laid out in a row after the previous
-    board, 80 px apart.
+  - `x`, `y` canvas px, ±200 000. Absent on every board: laid out in rows (see
+    `designBoards`); given on one: each board without a place goes after the
+    previous board, 80 px apart.
+  - `section`: up to 80 characters; a section's boards sit together, on rows of
+    their own, under its name.
 - `DesignManifest.boards`: entries parsed one by one, a bad one dropped
   (`DesignBoard.nullable().catch(null)`, then filtered), max 60. The field itself
   falls back to absent, so a bad `boards` never loses the title, kind or viewports.
 - `designBoards(manifest)`: the boards to draw. With `boards`, those; without, one
   board of `index.html` per viewport in `viewports` (desktop 1280, tablet 820,
   mobile 390; desktop alone when none), a deck one 1280-wide board. Then places
-  filled in (`x`, `y`). Shared by the web and the runner's renderer.
+  filled in (`x`, `y`). Without any place given, the boards are put in rows,
+  each with its `row`: sections in the order they first appear, each starting a
+  row; one row while it is at most 4 200 px wide and there is one section, else
+  rows wrapped at the width that makes the whole about 1.6 times wider than
+  tall (from the boards' sizes, a screen's height when unknown), 160 px between
+  rows. The canvas sets each row's top from the heights its pages measure.
+  Shared by the web and the runner's renderer.
 - `DesignView` gains `files: Record<string, string>`: every HTML file of the
   design, by its path in the folder, to its sha256. The view's `url` stays the
   entry; a board's page is that url with its file in place of `index.html`.

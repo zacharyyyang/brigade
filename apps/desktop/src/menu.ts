@@ -12,13 +12,16 @@ import {
   webContents,
   type MenuItemConstructorOptions,
 } from 'electron'
+import * as appWindows from './app-windows.js'
 import * as autostart from './autostart.js'
+import { focusedBrowser } from './browser.js'
 import * as capture from './capture.js'
 import { ctx } from './context.js'
 import { confirm } from './dialogs.js'
 import { findAgain, openFind } from './find.js'
 import { showLogs } from './logs.js'
 import { label, runnerSupported } from './runner.js'
+import * as installedApps from './installed-apps.js'
 import { dashboard, loadSettings, updateSettings } from './settings.js'
 import * as setup from './setup.js'
 import * as shortcuts from './shortcuts.js'
@@ -170,6 +173,26 @@ function items() {
         else updates.check(true)
       },
     }),
+    installedApps: (title = 'Installed apps'): MenuItemConstructorOptions[] => {
+      // The apps installed on this computer (app-windows.ts): each opens, or uninstalls, from
+      // here too, even once it is gone from the library.
+      const list = installedApps.list()
+      if (!list.length) return []
+      const workspaces = new Set(list.map((a) => a.workspaceId)).size > 1
+      return [
+        {
+          label: title,
+          submenu: list.map((a) => ({
+            label: a.name,
+            ...(workspaces && a.workspaceName && { sublabel: a.workspaceName }),
+            submenu: [
+              { label: 'Open', click: () => void appWindows.openInstall(a.installId) },
+              { label: 'Uninstall…', click: () => void appWindows.uninstall(a.installId) },
+            ],
+          })),
+        },
+      ]
+    },
     restartRunner: (title = 'Restart runner'): MenuItemConstructorOptions => ({
       label: title,
       click: () => void ctx.supervisor.start(),
@@ -193,6 +216,7 @@ function trayMenu() {
     { type: 'separator' },
     it.openDashboard(),
     it.openInBrowser(),
+    ...it.installedApps(),
     ...it.setUp(),
     { type: 'separator' },
     it.keepAwake(),
@@ -264,11 +288,12 @@ export function setAppMenu() {
   const it = items()
   const front = () => BrowserWindow.getFocusedWindow()
   // The page in front: the dashboard's page when its window is in front, even with the keyboard in
-  // the find bar over it (find.ts), else the focused page, else the window's own.
+  // the find bar over it (find.ts), or the browser tab over it that has the keyboard (browser.ts);
+  // else the focused page, else the window's own.
   const page = () => {
     const window = front()
     const shown = dashboardContents()
-    if (window && window === dashboardWindow() && shown) return shown
+    if (window && window === dashboardWindow() && shown) return focusedBrowser() ?? shown
     return webContents.getFocusedWebContents() ?? window?.webContents
   }
   const runner: MenuItemConstructorOptions[] = it.runs
@@ -302,6 +327,7 @@ export function setAppMenu() {
           { type: 'separator' },
           it.openDashboard('Open Dashboard'),
           it.openInBrowser('Open in Browser'),
+          ...it.installedApps('Installed Apps'),
         ],
       },
       {
@@ -322,19 +348,19 @@ export function setAppMenu() {
             label: 'Find…',
             accelerator: 'Command+F',
             registerAccelerator: false,
-            click: () => void openFind(),
+            click: () => void openFind(focusedBrowser()),
           },
           {
             label: 'Find Next',
             accelerator: 'Command+G',
             registerAccelerator: false,
-            click: () => void findAgain(true),
+            click: () => void findAgain(true, focusedBrowser()),
           },
           {
             label: 'Find Previous',
             accelerator: 'Shift+Command+G',
             registerAccelerator: false,
-            click: () => void findAgain(false),
+            click: () => void findAgain(false, focusedBrowser()),
           },
         ],
       },
@@ -372,7 +398,25 @@ export function setAppMenu() {
           },
         ],
       },
-      { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close' }] },
+      {
+        label: 'Window',
+        submenu: [
+          { role: 'minimize' },
+          // ⌘W closes the tab in front beside a thread, not the dashboard's window (the page
+          // knows which, if any: apps/web, thread-conversation.tsx); other windows close.
+          {
+            label: 'Close Tab',
+            accelerator: 'Command+W',
+            click: () => {
+              const window = front()
+              if (window && window === dashboardWindow())
+                dashboardContents()?.send('brigade:close-tab')
+              else window?.close()
+            },
+          },
+          { label: 'Close Window', accelerator: 'Shift+Command+W', click: () => front()?.close() },
+        ],
+      },
     ]),
   )
 }

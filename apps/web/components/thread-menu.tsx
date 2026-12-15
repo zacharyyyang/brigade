@@ -19,7 +19,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useDashboard, isAdmin } from '@/components/dashboard'
 import {
   DropdownMenu,
@@ -32,11 +32,21 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Hint } from '@/components/ui/tooltip'
 import { renamedHere } from '@/components/streamed-title'
 import { useThreadPanel } from '@/components/thread-panel'
 import { api, type Thread, type ThreadSummary } from '@/lib/api'
 import { changeThread, setPinned, useShownThreads } from '@/lib/optimistic-threads'
+import { pageAfterDeletingThread } from '@/lib/sidebar-filter'
 import { wakeLabel } from '@/lib/snooze'
 
 type Action = 'preview' | 'pin' | 'later' | 'rename' | 'done' | 'archive' | 'delete'
@@ -256,7 +266,7 @@ export function useThreadMenu({
   return { title, open, setOpen, busy, onMenuKey, content, mayRename: mayChange }
 }
 
-/** A new title for it, from the sidebar row's field or the panel's prompt. */
+/** A new title for it, from the sidebar row's field or the panel's dialog. */
 export async function renameThread(id: string, current: string, next: string) {
   const value = next.trim()
   if (!value || value === current) return false
@@ -278,6 +288,9 @@ export function ThreadMenu({ thread, onChanged }: { thread: Thread; onChanged: (
   const { me } = useDashboard()
   const { reloadThreads } = useThreadPanel()
   const router = useRouter()
+  const [renaming, setRenaming] = useState(false)
+  // The dialog has no trigger of its own: closed, it gives the focus back to this ⋮.
+  const more = useRef<HTMLButtonElement>(null)
   function changed() {
     return Promise.all([onChanged(), reloadThreads()])
   }
@@ -285,18 +298,43 @@ export function ThreadMenu({ thread, onChanged }: { thread: Thread; onChanged: (
     thread,
     memberId: me.memberId,
     admin: isAdmin(me),
-    onRename: () => {
-      const next = prompt('Rename the thread', thread.title)
-      if (next !== null)
-        void renameThread(thread.id, thread.title, next).then((ok) => void (ok && changed()))
-    },
+    // A dialog of the app's own: Electron has no window.prompt, so Brigade.app could not rename.
+    onRename: () => setRenaming(true),
     onChanged: changed,
-    onDeleted: () => router.push('/app'),
+    onDeleted: () => router.push(pageAfterDeletingThread()),
   })
+  return (
+    <>
+      {renaming && (
+        <RenameDialog
+          title={thread.title}
+          returnFocus={() => more.current?.focus()}
+          onClose={() => setRenaming(false)}
+          onSave={async (next) => {
+            // Refused (renameThread said why): stays open with what was typed, to try again.
+            if (!(await renameThread(thread.id, thread.title, next))) return
+            setRenaming(false)
+            void changed()
+          }}
+        />
+      )}
+      <ThreadMenuButton menu={menu} triggerRef={more} />
+    </>
+  )
+}
+
+function ThreadMenuButton({
+  menu,
+  triggerRef,
+}: {
+  menu: ReturnType<typeof useThreadMenu>
+  triggerRef: Ref<HTMLButtonElement>
+}) {
   return (
     <DropdownMenu open={menu.open} onOpenChange={menu.setOpen}>
       <Hint label="More">
         <DropdownMenuTrigger
+          ref={triggerRef}
           aria-label={`${menu.title}: more`}
           disabled={menu.busy}
           className="-my-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 data-[state=open]:bg-accent data-[state=open]:text-foreground [&>svg]:size-4"
@@ -308,6 +346,65 @@ export function ThreadMenu({ thread, onChanged }: { thread: Thread; onChanged: (
         {menu.content}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** The thread's new title, typed in a dialog of the app's own (works in Brigade.app too). */
+function RenameDialog({
+  title,
+  onSave,
+  onClose,
+  returnFocus,
+}: {
+  title: string
+  returnFocus: () => void
+  onSave: (next: string) => Promise<void>
+  onClose: () => void
+}) {
+  const [value, setValue] = useState(title)
+  const [busy, setBusy] = useState(false)
+  const unchanged = !value.trim() || value.trim() === title
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="sm:max-w-md"
+        onCloseAutoFocus={(e) => {
+          e.preventDefault()
+          returnFocus()
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>Rename the thread</DialogTitle>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (unchanged) return onClose()
+            setBusy(true)
+            void onSave(value).finally(() => setBusy(false))
+          }}
+        >
+          <Input
+            autoFocus
+            aria-label="Thread title"
+            maxLength={200}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+          <DialogFooter className="mt-2">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || unchanged}>
+              Rename
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

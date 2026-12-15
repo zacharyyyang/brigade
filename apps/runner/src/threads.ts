@@ -8,11 +8,13 @@
 // edited when a person wrote it.
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises'
+import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   ANSWER_MESSAGE_TOOL,
-  loginOf,
+  modelEffort,
+  parseEndpointModel,
   runModel,
   ASIDE_TOOLS,
   attachmentLines,
@@ -25,13 +27,17 @@ import {
   mentionedIds,
   MessageAttachment,
   parseSideReply,
-  PASSING_ERROR,
-  RETRY_AFTER_MS as RETRY_DEFAULTS,
+  RATE_LIMITED,
+  RATE_LIMITED_ERROR,
+  retriedOnItsOwn,
+  retryWaits,
+  USAGE_LIMIT_RESUMED,
   SIDE_REPLY_TIMEOUT_MS,
   sideNote,
   sidePrompt,
   STEER_DELAY_MS,
   withSideContext,
+  type AccountRef,
   type SideExchange,
   type SideRoute,
   THREAD_NOTE_SOURCE,
@@ -59,12 +65,13 @@ import type { Attachments, Folder } from './attachments.js'
 import type { Folders } from './folders.js'
 import type { HandedOver } from './hand-over.js'
 import type { MachineRuns } from './machine-runs.js'
+import type { DeviceManager } from './devices/index.js'
 import type { Previews } from './previews.js'
 import { memoryRun } from './memory.js'
 import { memoryNews, threadMemory } from './memory-layers.js'
 import { tidyRun, type TidyFile } from './memory-tidy.js'
 import { MARKS_RULE, missedLines, ownReports, type Indexed, type LogEntry } from './said.js'
-import { parseTitle, TITLE_MODEL, titlePrompt } from './title.js'
+import { parseTitle, titleModel, titlePrompt } from './title.js'
 import { keepReplyImages, type StoreImage } from './reply-images.js'
 import { backgroundTasks, backgroundWait } from './harness/background.js'
 import { CLOUD, paths } from './config.js'
@@ -77,6 +84,8 @@ import {
   type ThreadContext,
   type ThreadInput,
 } from './harness/index.js'
+import { forgetHeldIn } from './harness/held.js'
+import { NotTaken } from './connection.js'
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -117,14 +126,23 @@ export const steeredText = (text: string, fromPerson: boolean) =>
 const AUTO_STEER_WAIT_MS = Number(process.env.BRIGADE_AUTO_STEER_WAIT_MS) || 60_000
 /** Park an idle harness session after this long; the next message resumes it. */
 const PARK_AFTER_MS = 5 * 60_000
+const GB = 1024 ** 3
 /**
  * Idle harness sessions kept running at most, the latest to have answered: the others park now.
  * A kept Claude Code session holds its process (250 to 430 MB) besides its bridge, for its next
- * turn to start at once; a computer short of memory parks them all (coolDown).
+ * turn to start at once; scaled to the computer's total memory so 8 GB cloud computers do not hold
+ * three idle harnesses (~1 GB) at once, and a computer short of memory parks them all (coolDown).
  */
-const WARM_SEATS = Number.isFinite(Number(process.env.BRIGADE_WARM_SEATS))
-  ? Number(process.env.BRIGADE_WARM_SEATS || 3)
-  : 3
+export function warmSeats(memory = totalmem(), override = process.env.BRIGADE_WARM_SEATS): number {
+  if (override !== undefined && override !== '') {
+    const parsed = Number(override)
+    if (Number.isFinite(parsed)) return Math.max(0, Math.floor(parsed))
+  }
+  if (memory <= 4.5 * GB) return 0
+  if (memory <= 10 * GB) return 1
+  if (memory <= 20 * GB) return 2
+  return 3
+}
 /** A background thread's idle session parks this soon: nobody waits on its next turn. */
 const BACKGROUND_PARK_MS = Number(process.env.BRIGADE_BACKGROUND_PARK_MS) || 10_000
 /**
@@ -177,14 +195,20 @@ const OUT_OF_TURN = new Set<AgentEvent['type']>([
 // Errors that pass (PASSING_ERROR, in @brigade/contracts with the waits between tries, which the
 // API reads too): a turn that failed on one is tried again on its own, after RETRY_AFTER_MS.
 // Out of usage is not one of them: that turn moves to another account, or pauses
-// (HarnessThread.run).
+// (HarnessThread.run). But a limit that says not when it ends (RATE_LIMITED) fails the turn, to
+// be tried again further apart (RATE_LIMIT_RETRY_AFTER_MS) before it pauses.
 /** A full disk: tried again only once this much is free on it. */
 const DISK_ERROR = /ENOSPC|no space left/i
 const FREE_BYTES = 1024 ** 3
-/** How long before each try of a turn that failed on a passing error; then a person tries again. */
-const RETRY_AFTER_MS = Number(process.env.BRIGADE_RETRY_MS)
-  ? Array<number>(RETRY_DEFAULTS.length).fill(Number(process.env.BRIGADE_RETRY_MS))
-  : RETRY_DEFAULTS
+/**
+ * How long before each try of a turn that failed on this error (retryWaits: a rate limit's are
+ * further apart); then a person tries again, or the rate-limited thread pauses.
+ */
+const retryAfter = (error: string) => {
+  const waits = retryWaits(error)
+  const every = Number(process.env.BRIGADE_RETRY_MS)
+  return every ? Array<number>(waits.length).fill(every) : waits
+}
 /** What a turn's error says once the memory guard stopped it (stoppedForMemory): MEMORY_STOPPED. */
 const memoryStopped = (why: string) => `Stopped to give the computer memory back: ${why}.`
 /**
@@ -211,9 +235,11 @@ const TURNS_ALWAYS = 4
 const SETTLE_MS = Number(process.env.BRIGADE_TURN_SETTLE_MS) || 3_000
 /** After the memory guard stopped a turn, one more turn at once each time this goes by without another stop. */
 const RAISE_MS = Number(process.env.BRIGADE_TURN_RAISE_MS) || 5 * 60_000
-/** What a teammate is told when its turn is tried again after it failed. */
+/** What a teammate is told when its turn is tried again after it failed or paused on a usage limit. */
 const retried = (error: string, background: BackgroundWork[] = []) =>
-  `Your last turn in this thread stopped on an error: ${error.slice(0, 2_000)}\n\n` +
+  (error === USAGE_LIMIT_RESUMED
+    ? 'Your last turn in this thread paused because all accounts had reached their usage limit. Usage is available again.\n\n'
+    : `Your last turn in this thread stopped on an error: ${error.slice(0, 2_000)}\n\n`) +
   (MEMORY_STOPPED.test(error)
     ? 'Run heavy commands (tests, typechecks, builds) one at a time, and only those you need.\n\n'
     : '') +
@@ -278,6 +304,8 @@ type Seat = {
    */
   files?: Map<string, ThreadAttachmentRef>
   parkTimer: NodeJS.Timeout | undefined
+  /** True while park() and backup() are in flight, so the thread is not evicted before they finish. */
+  parking?: boolean
   /** When its last turn ended idle, while its session stays running for the next (coolDown). */
   idleSince?: number
   /** The running turn's messages and steps: its answer is what hands it on (handOn). */
@@ -380,8 +408,11 @@ type Thread = {
   harnesses: Map<string, Seat>
   queue: Promise<void>
   controller: AbortController | undefined
-  /** The turn running now, and whose. */
-  running?: { teammateId: string; turnId: string }
+  /**
+   * The turn running now, and whose; `started` once it said so (turn.started), past getting
+   * its folder and files ready.
+   */
+  running?: { teammateId: string; turnId: string; started?: true }
   /** Whose turn waits for a free slot on this computer, all its turns being taken. */
   slotWait?: TurnWaiting
   /** Messages not yet read: queued, held or being steered, by id. */
@@ -441,6 +472,11 @@ type Thread = {
     timer?: NodeJS.Timeout
     /** Its next try waits for the computer to have memory, said in the thread (tryAgain). */
     shortOfMemory?: boolean
+    /**
+     * The turn never started (its files could not be put back): its try is what it was to be
+     * given, a person's answer or approval included, not a note that a turn stopped.
+     */
+    unstarted?: ThreadInput | 'prompt' | Lost | Retry
   }
   /** The memory guard stopped its running turn, and why (stoppedForMemory). */
   memoryStop?: string
@@ -448,6 +484,8 @@ type Thread = {
 
 export class Threads {
   private threads = new Map<string, Thread>()
+  /** Each thread's held-call decisions being written (forgetHeld), one at a time. */
+  private readonly forgetting = new Map<string, Promise<void>>()
   /** Threads whose memory run waits for the computer to have memory (memorize). */
   private readonly memoryRunWaits = new Set<string>()
   /** Slots taken, by turns (waiting for memory or running) and memory runs. */
@@ -481,6 +519,8 @@ export class Threads {
       emit: (sessionId: string, event: AgentEvent) => void
       /** A teammate's stream in a thread ended: what it spent is in its harness's log (usage-logs.ts). */
       streamEnded?: (teammateId: string, sessionId: string, workDir: string) => void
+      /** A turn on this account is over: who it is signed in as is told now and then. */
+      accountUsed?: (account: AccountRef) => void
       callConnector: (
         sessionId: string,
         teammateId: string,
@@ -496,9 +536,14 @@ export class Threads {
       /** A teammate's reply mentioned others in the thread: ask the API to have them answer next. */
       handoff: (sessionId: string, fromTeammateId: string, teammateIds: string[]) => void
       /** The library and memory threads reach. */
-      context: Omit<ThreadContext, 'callLibrary' | 'callSchedule' | 'preview' | 'machine'>
+      context: Omit<
+        ThreadContext,
+        'callLibrary' | 'callSchedule' | 'preview' | 'devices' | 'machine'
+      >
       /** Apps teammates run for people to try, one per thread. */
       previews: Previews
+      /** Mobile device simulators on the member's computer (devices/index.ts). */
+      devices?: DeviceManager
       /** Commands teammates run on their thread's machine (machine-runs.ts), on a cloud computer. */
       machineRuns?: MachineRuns
       /** Put an image a reply shows in its thread's bucket folder (reply-images.ts). */
@@ -792,6 +837,11 @@ export class Threads {
     return new Set([...this.threads.values()].flatMap((t) => t.takeover?.teammateId ?? []))
   }
 
+  /** Whether a person has control of the thread now (a takeover). */
+  inControl(sessionId: string) {
+    return Boolean(this.threads.get(sessionId)?.takeover)
+  }
+
   /** A person takes control: the teammate stops now, or after its current turn. */
   takeover(spec: ThreadSpec, memberId: string, interrupt: boolean) {
     const thread = this.thread(spec.sessionId)
@@ -927,7 +977,21 @@ export class Threads {
     return [...(this.threads.get(sessionId)?.harnesses.get(teammateId)?.files?.values() ?? [])]
   }
 
-  inUse(sessionId: string) {
+  /**
+   * Whether the thread, or a side chat working in its folder (ThreadSpec.side), is at work: its
+   * folder must stay where it is (Folders' tidying and archiving ask this by the folder's thread).
+   */
+  inUse(sessionId: string): boolean {
+    if (this.ownInUse(sessionId)) return true
+    for (const [chat, parent] of this.sideParents)
+      if (parent === sessionId && this.ownInUse(chat)) return true
+    return false
+  }
+
+  /** Side chats seen here, each with the thread whose folder it works in (sideFolder). */
+  private sideParents = new Map<string, string>()
+
+  private ownInUse(sessionId: string) {
     const thread = this.threads.get(sessionId)
     if (!thread) return false
     return (
@@ -935,6 +999,44 @@ export class Threads {
       [...thread.waiting.values()].some((n) => n > 0) ||
       [...thread.harnesses.values()].some((seat) => seat.harness.active)
     )
+  }
+
+  /** Number of threads currently tracked in memory (for diagnostics and tests). */
+  get trackedCount() {
+    return this.threads.size
+  }
+
+  /**
+   * Drop a thread's in-memory record once it is completely idle, all its seats are parked and its
+   * quiet memory pass is done. Durable state (team log and harness resume state) lives on disk and
+   * is reloaded on the next message.
+   */
+  private evictIfIdle(sessionId: string) {
+    const thread = this.threads.get(sessionId)
+    if (!thread) return
+    if (
+      thread.running ||
+      thread.controller ||
+      thread.slotWait ||
+      thread.memorizing ||
+      this.memoryRunWaits.has(sessionId) ||
+      thread.quietTimer !== undefined ||
+      thread.takeover ||
+      thread.failed ||
+      thread.messages.size > 0 ||
+      thread.sideLog.size > 0 ||
+      thread.next.length > 0 ||
+      [...thread.waiting.values()].some((n) => n > 0) ||
+      [...thread.harnesses.values()].some(
+        (seat) => seat.parkTimer !== undefined || seat.parking || seat.harness.active,
+      )
+    )
+      return
+    for (const parent of this.sideParents.values()) if (parent === sessionId) return
+    this.threads.delete(sessionId)
+    const parent = this.sideParents.get(sessionId)
+    this.sideParents.delete(sessionId)
+    if (parent) this.evictIfIdle(parent)
   }
 
   /**
@@ -975,6 +1077,13 @@ export class Threads {
       }
       this.threads.delete(sessionId)
     }
+    // A side chat working in its folder (ThreadSpec.side), taken in before the move began (the
+    // API sends it no new turn once the move is on): the folder goes once its turns end.
+    await Promise.all(
+      [...this.sideParents]
+        .filter(([, parent]) => parent === sessionId)
+        .map(([chat]) => this.threads.get(chat)?.queue.catch(() => undefined)),
+    )
     await this.options.previews
       .stop(sessionId, 'The thread moved to another computer.')
       .catch(() => undefined)
@@ -1006,6 +1115,7 @@ export class Threads {
    * may run for hours and every thread here would wait with it.
    */
   async stop() {
+    this.pauseLimitRetries()
     this.stopping = true
     this.stopped.abort()
     await this.parkAll()
@@ -1022,6 +1132,7 @@ export class Threads {
    * Resolves to those harnesses' process groups, for the next runner to keep (hand-over.ts).
    */
   async handOverTurns(): Promise<HandedOver[]> {
+    this.pauseLimitRetries()
     this.stopping = true
     this.stopped.abort()
     const handed = await Promise.all(
@@ -1039,6 +1150,38 @@ export class Threads {
     await Promise.race([this.settle(), sleep(STOP_GRACE_MS)])
     await this.parkAll()
     return handed.flat()
+  }
+
+  /**
+   * The runner stops with tries of rate-limited turns to come (RATE_LIMITED): their timers, and
+   * a try queued for a slot or still getting its folder ready, go with it (none starts once the
+   * runner stops), and a failed thread is tried again by nobody. Each pauses instead, as its last
+   * try would have, so its usage ticket and its Resume come up. A try started already is handed
+   * over or frozen as any turn; a message waiting goes on instead.
+   */
+  private pauseLimitRetries() {
+    for (const thread of this.threads.values()) {
+      const failed = thread.failed
+      if (
+        !failed ||
+        !RATE_LIMITED.test(failed.error) ||
+        thread.running?.started ||
+        thread.messages.size > 0
+      )
+        continue
+      clearTimeout(failed.timer)
+      failed.timer = undefined
+      const said = failed.error.slice(RATE_LIMITED_ERROR.length).replace(/^[:.]\s*/, '')
+      this.options.emit(failed.spec.sessionId, {
+        at: new Date().toISOString(),
+        type: 'account.switched',
+        fromAccountId: failed.spec.account.id,
+        toAccountId: null,
+        reason: 'usage_limit',
+        resetsAt: null,
+        ...(said ? { message: said } : {}),
+      })
+    }
   }
 
   /** Wait until no turn is running or queued. */
@@ -1088,11 +1231,14 @@ export class Threads {
     follows = false,
   ) {
     const thread = this.thread(spec.sessionId)
+    // A side chat's folder is its parent's: while it works there, that folder is in use (inUse).
+    if (spec.side) this.sideParents.set(spec.sessionId, spec.side.parentId)
     const seat = this.harness(thread, spec)
     clearTimeout(seat.parkTimer)
     seat.parkTimer = undefined
     seat.idleSince = undefined
     clearTimeout(thread.quietTimer)
+    thread.quietTimer = undefined
     this.pending++
     const me = spec.teammate.id
     thread.waiting.set(me, (thread.waiting.get(me) ?? 0) + 1)
@@ -1157,6 +1303,8 @@ export class Threads {
         thread.sideLog.delete(me)
         seat.waiting = false
         const name = { sessionId: spec.sessionId, teammateId: me }
+        // Where it works: a side chat in its parent's folder (sideFolder), put back if put away.
+        const folderName = { sessionId: sideFolder(spec), teammateId: me }
         // Files to fetch before it starts (a move, a folder put away): the thread says so, once.
         const preparing = () => {
           if (told) return
@@ -1171,16 +1319,23 @@ export class Threads {
         try {
           await this.options.restored?.ready()
           if (spec.moved) await this.options.folders.arrive(name, spec.moved, preparing)
-          await this.options.folders.ready(name, preparing)
+          await this.options.folders.ready(folderName, preparing)
           // A frozen preview, and the containers it paused: the turn may use them.
           await this.options.previews.threadBusy(spec.sessionId)
         } catch (error) {
+          // The turn did not start: it fails, so the thread stops showing it running, and on a
+          // passing error (the network) it is tried again on its own. Said only as a note, the
+          // thread stayed running with nothing from its runner: on 2026-12-03 a scheduled run's
+          // restore hit "fetch failed" at 05:01 UTC, and its thread showed running for 4 hours.
+          const message = `Could not put ${spec.teammate.name}'s files for this thread back on this computer, so its turn did not start (${String(error)}).`
+          const retrying = this.retriesOnItsOwn(thread, message)
           this.options.emit(spec.sessionId, {
             at: new Date().toISOString(),
-            type: 'raw',
-            source: 'runner',
-            value: `Could not put ${spec.teammate.name}'s files for this thread back on this computer, so its turn did not start (${String(error)}). Send a message to try again.`,
+            type: 'error',
+            message: retrying ? message : `${message} Send a message to try again.`,
+            ...(retrying ? { retrying: true } : {}),
           })
+          this.failed(thread, spec, message, false, undefined, input)
           return
         }
         await this.placeFiles(spec, seat, preparing)
@@ -1226,6 +1381,7 @@ export class Threads {
         )
           return
         turnStarted = true
+        if (thread.running?.turnId === turnId) thread.running.started = true
         this.options.emit(spec.sessionId, {
           at: new Date().toISOString(),
           type: 'turn.started',
@@ -1235,11 +1391,21 @@ export class Threads {
           // What the harness benchmark compares turns by (docs/harnesses.md).
           harness: spec.teammate.harness,
           model: runModel(spec.teammate.harness, spec.teammate.model),
+          // An OpenAI-compatible endpoint's models take none (pi.ts, endpointProvider).
+          effort: parseEndpointModel(spec.teammate.model)
+            ? null
+            : modelEffort(spec.teammate.harness, spec.teammate.model, spec.effort),
         })
         seat.turn = []
         seat.spec = spec
         thread.memoryStop = undefined
-        const outcome = await seat.harness.run(turn, spec, controller.signal)
+        const outcome = await seat.harness.run(turn, spec, controller.signal, {
+          // Limited without a time it ends, the turn fails to be tried again (failed) while tries
+          // are left; then it pauses.
+          retryLimits: this.retriesOnItsOwn(thread, RATE_LIMITED_ERROR),
+        })
+        // Who its account is signed in as, now and then, once the turn is over (account-identity.ts).
+        this.options.accountUsed?.(spec.account)
         const memoryStop = thread.memoryStop
         thread.memoryStop = undefined
         // Its background work stopped with its process: the next try hears what it was.
@@ -1267,13 +1433,16 @@ export class Threads {
           // Kept warm for a person's next message; work in the background gives its memory back.
           const background = inBackground(spec)
           seat.parkTimer = setTimeout(
-            () => this.parkNow(seat),
+            () => this.parkNow(spec.sessionId, seat),
             background ? BACKGROUND_PARK_MS : PARK_AFTER_MS,
           )
           if (!background) seat.idleSince = Date.now()
           thread.lastSpec = spec
           clearTimeout(thread.quietTimer)
-          thread.quietTimer = setTimeout(() => this.memorize(spec.sessionId), QUIET_AFTER_MS)
+          thread.quietTimer = setTimeout(() => {
+            thread.quietTimer = undefined
+            this.memorize(spec.sessionId)
+          }, QUIET_AFTER_MS)
           if (!controller.signal.aborted && !thread.takeover)
             this.handOn(thread, spec, answerOf(seat.turn))
         }
@@ -1295,7 +1464,7 @@ export class Threads {
             source: TURN_PREPARING_SOURCE,
             value: { teammateId: me, done: true } satisfies TurnPreparing,
           })
-        this.options.folders.touch({ sessionId: spec.sessionId, teammateId: me })
+        this.options.folders.touch({ sessionId: sideFolder(spec), teammateId: me })
         if (thread.running?.turnId === turnId) {
           thread.running = undefined
           thread.controller = undefined
@@ -1336,14 +1505,21 @@ export class Threads {
     error: string,
     diskFull = false,
     background = thread.failed?.background ?? [],
+    unstarted?: NonNullable<Thread['failed']>['unstarted'],
   ) {
     const tries = thread.failed?.tries ?? 0
     clearTimeout(thread.failed?.timer)
-    thread.failed = { spec, error, tries, ...(background.length ? { background } : {}) }
+    thread.failed = {
+      spec,
+      error,
+      tries,
+      ...(background.length ? { background } : {}),
+      ...(unstarted ? { unstarted } : {}),
+    }
     const memory = MEMORY_STOPPED.test(error)
-    if (!(memory || PASSING_ERROR.test(error)) || this.stopping || thread.takeover) return
+    if (!retriedOnItsOwn(error) || this.stopping || thread.takeover) return
     const name = spec.teammate.name
-    const wait = RETRY_AFTER_MS[tries]
+    const wait = retryAfter(error)[tries]
     if (wait === undefined)
       return this.say(
         spec.sessionId,
@@ -1365,10 +1541,10 @@ export class Threads {
    */
   private retriesOnItsOwn(thread: Thread, error: string) {
     return (
-      (MEMORY_STOPPED.test(error) || PASSING_ERROR.test(error)) &&
+      retriedOnItsOwn(error) &&
       !this.stopping &&
       !thread.takeover &&
-      RETRY_AFTER_MS[thread.failed?.tries ?? 0] !== undefined
+      retryAfter(error)[thread.failed?.tries ?? 0] !== undefined
     )
   }
 
@@ -1403,12 +1579,22 @@ export class Threads {
           `The computer is still short of memory. ${failed.spec.teammate.name} goes on once it has some again.`,
         )
       failed.shortOfMemory = true
-      failed.timer = setTimeout(() => void this.tryAgain(thread, tries), RETRY_AFTER_MS[0])
+      failed.timer = setTimeout(
+        () => void this.tryAgain(thread, tries),
+        retryAfter(failed.error)[0],
+      )
       return
     }
     failed.tries = tries
     if (DISK_ERROR.test(failed.error) && !(await roomOnDisk()))
-      return this.failed(thread, failed.spec, failed.error, true)
+      return this.failed(
+        thread,
+        failed.spec,
+        failed.error,
+        true,
+        failed.background,
+        failed.unstarted,
+      )
     this.retryTurn(thread, failed)
   }
 
@@ -1416,12 +1602,13 @@ export class Threads {
   private retry(spec: ThreadSpec, error: string | undefined) {
     const thread = this.thread(spec.sessionId)
     clearTimeout(thread.failed?.timer)
-    const background = thread.failed?.background
+    const { background, unstarted } = thread.failed ?? {}
     thread.failed = {
       spec,
       error: error ?? thread.failed?.error ?? 'unknown error',
       tries: 0,
       ...(background ? { background } : {}),
+      ...(unstarted ? { unstarted } : {}),
     }
     this.retryTurn(thread, thread.failed)
   }
@@ -1434,11 +1621,14 @@ export class Threads {
       [...thread.waiting.values()].some((n) => n > 0)
     )
       return
-    this.enqueue(failed.spec, {
-      kind: 'retry',
-      error: failed.error,
-      ...(failed.background ? { background: failed.background } : {}),
-    })
+    this.enqueue(
+      failed.spec,
+      failed.unstarted ?? {
+        kind: 'retry',
+        error: failed.error,
+        ...(failed.background ? { background: failed.background } : {}),
+      },
+    )
   }
 
   /** No failed turn to try again any more: it went on, or someone wrote or stopped it. */
@@ -2102,8 +2292,11 @@ export class Threads {
     if (this.memoryRunWaits.has(sessionId)) return
     this.memoryRunWaits.add(sessionId)
     void this.backgroundRoom()
-      .then((room) => room && this.memorizeNow(sessionId))
-      .finally(() => this.memoryRunWaits.delete(sessionId))
+      .then((room) => (room ? this.memorizeNow(sessionId) : undefined))
+      .finally(() => {
+        this.memoryRunWaits.delete(sessionId)
+        this.evictIfIdle(sessionId)
+      })
   }
 
   private memorizeNow(sessionId: string) {
@@ -2158,6 +2351,7 @@ export class Threads {
       } finally {
         thread.memorizing = false
         this.pending--
+        this.evictIfIdle(sessionId)
       }
     })
   }
@@ -2223,11 +2417,12 @@ export class Threads {
   private async name(spec: ThreadSpec, text: string, from: string) {
     try {
       if (!(await this.backgroundRoom())) return
+      const model = titleModel(spec.teammate.harness, spec.teammate.model)
       const answer = await runOnce({
         spec,
         ...this.memoryWorkDir(spec, 'title-runs'),
         prompt: titlePrompt(text),
-        model: TITLE_MODEL[loginOf(spec.teammate.harness, spec.teammate.model)],
+        ...(model ? { model } : {}),
         purpose: 'title',
         usage: { kind: 'title', sessionId: spec.sessionId, teammateId: spec.teammate.id },
         signal: AbortSignal.timeout(TITLE_RUN_MS),
@@ -2337,8 +2532,17 @@ export class Threads {
    * A held call decided once no tool here waited on it: its approval shows decided. No turn
    * starts for it; the thread hears the result as a message of its own.
    */
-  settleApproval(command: Extract<ApiToRunner, { type: 'thread.settle' }>) {
+  async settleApproval(command: Extract<ApiToRunner, { type: 'thread.settle' }>) {
     if (!SAFE_ID.test(command.sessionId)) throw new Error('Invalid thread id')
+    // Its note gone for good before the command is acknowledged: a stop or a failed write
+    // leaves the command to be sent again (NotTaken), and the approval shows decided then.
+    await this.forgetHeld(command.sessionId, command.teammateId, command.approvalId).catch(
+      (error: unknown) => {
+        throw new NotTaken(
+          `could not forget the held call on ${command.approvalId}: ${String(error)}`,
+        )
+      },
+    )
     this.options.emit(command.sessionId, {
       at: new Date().toISOString(),
       type: 'approval.resolved',
@@ -2347,6 +2551,33 @@ export class Threads {
       approved: command.approved,
       memberId: command.memberId,
     })
+  }
+
+  /**
+   * A held call's ticket decided: a new session is no longer told it waits (held.ts). Through the
+   * teammate's session when it is loaded here, else in its saved state on disk, named as
+   * HarnessThread names it (the starter's by the thread alone). One thread's at a time, so two
+   * decisions do not write the same state over each other; and through a session loaded while
+   * the file was written too, which may have read the note before it went.
+   */
+  private forgetHeld(sessionId: string, teammateId: string, ticketId: string) {
+    if (!SAFE_ID.test(teammateId)) return Promise.resolve()
+    const run = async () => {
+      const seat = () => this.threads.get(sessionId)?.harnesses.get(teammateId)
+      const before = seat()
+      if (before) return before.harness.settleHeld(ticketId)
+      for (const key of [sessionId, `${sessionId}-${teammateId}`])
+        await forgetHeldIn(join(paths.state, `${key}.json`), ticketId)
+      await seat()?.harness.settleHeld(ticketId)
+    }
+    const previous = this.forgetting.get(sessionId) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    const tail = next.catch(() => undefined)
+    this.forgetting.set(sessionId, tail)
+    void tail.then(() => {
+      if (this.forgetting.get(sessionId) === tail) this.forgetting.delete(sessionId)
+    })
+    return next
   }
 
   async noteFromOutside(sessionId: string, text: string) {
@@ -2418,7 +2649,8 @@ export class Threads {
     const teammateId = spec.teammate.id
     let seat = thread.harnesses.get(teammateId)
     if (!seat) {
-      const where = threadFolder(teammateId, spec.sessionId)
+      // A side chat works in its parent's folder, with the parent's conversation (docs/side-panel.md).
+      const where = threadFolder(teammateId, sideFolder(spec))
       const user = where.runAs
       const folder: Folder = { key: `${spec.sessionId}-${teammateId}`, ...where }
       const harness = new HarnessThread(
@@ -2435,7 +2667,8 @@ export class Threads {
             event.type === 'turn.completed' ||
             event.type === 'error'
           )
-            this.options.streamEnded?.(teammateId, spec.sessionId, folder.workDir)
+            // Its folder's logs are the parent's for a side chat: they count there.
+            this.options.streamEnded?.(teammateId, sideFolder(spec), folder.workDir)
           if (event.type === 'message.done' && event.text.trim()) {
             this.note(spec, teammateId, spec.teammate.name, event.text)
             seat!.turn.push({ kind: 'message', chars: visibleChars(event.text), text: event.text })
@@ -2505,12 +2738,25 @@ export class Threads {
           ...this.options.context,
           callLibrary: (call) => this.options.callLibrary(spec.sessionId, teammateId, call),
           callSchedule: (call) => this.options.callSchedule(spec.sessionId, teammateId, call),
-          preview: this.options.previews.forSeat({
-            sessionId: spec.sessionId,
-            teammateId,
-            workDir: folder.workDir,
-            ...(user ? { runAs: user } : {}),
-          }),
+          preview: this.options.previews.forSeat(
+            {
+              sessionId: spec.sessionId,
+              teammateId,
+              workDir: folder.workDir,
+              ...(user ? { runAs: user } : {}),
+            },
+            // A mobile app's preview opens on a simulator where its starter has them.
+            { devices: spec.devices },
+          ),
+          ...(this.options.devices
+            ? {
+                devices: this.options.devices.forSeat({
+                  sessionId: spec.sessionId,
+                  teammateId,
+                  workDir: folder.workDir,
+                }),
+              }
+            : {}),
           ...(this.options.machineRuns
             ? {
                 machine: this.options.machineRuns.forSeat({
@@ -2589,27 +2835,34 @@ export class Threads {
   }
 
   /** Park an idle seat's session now, then put what it has not pushed on GitHub. */
-  private parkNow(seat: Seat) {
+  private parkNow(sessionId: string, seat: Seat) {
     clearTimeout(seat.parkTimer)
     seat.parkTimer = undefined
     seat.idleSince = undefined
+    seat.turn = []
+    seat.parking = true
     void seat.harness
       .park()
       .then(() => seat.harness.backup())
       .catch(console.error)
+      .finally(() => {
+        seat.parking = false
+        this.evictIfIdle(sessionId)
+      })
   }
 
   /**
-   * Idle sessions past the WARM_SEATS latest park now; all of them when the computer is short
+   * Idle sessions past warmSeats() latest park now; all of them when the computer is short
    * of memory (`short`), but those of the thread about to run (`keep`).
    */
   private coolDown(short = false, keep?: string) {
     const idle = [...this.threads.entries()]
       .filter(([sessionId, t]) => !t.running && sessionId !== keep)
-      .flatMap(([, t]) => [...t.harnesses.values()])
-      .filter((seat) => seat.parkTimer !== undefined && seat.idleSince !== undefined)
-      .sort((a, b) => b.idleSince! - a.idleSince!)
-    for (const seat of idle.slice(short ? 0 : Math.max(0, WARM_SEATS))) this.parkNow(seat)
+      .flatMap(([sessionId, t]) => [...t.harnesses.values()].map((seat) => ({ sessionId, seat })))
+      .filter(({ seat }) => seat.parkTimer !== undefined && seat.idleSince !== undefined)
+      .sort((a, b) => b.seat.idleSince! - a.seat.idleSince!)
+    const keepSeats = short ? 0 : Math.max(0, warmSeats())
+    for (const { sessionId, seat } of idle.slice(keepSeats)) this.parkNow(sessionId, seat)
   }
 
   /**
@@ -2743,6 +2996,13 @@ export class Threads {
     else this.running--
   }
 }
+
+/**
+ * The thread whose folder a thread works in: its own, but a side chat's is its parent's
+ * (ThreadSpec.side), whose conversation it starts from and whose files it sees.
+ */
+export const sideFolder = (spec: Pick<ThreadSpec, 'sessionId' | 'side'>) =>
+  spec.side?.parentId ?? spec.sessionId
 
 /** Where a teammate works in a thread: on a cloud computer as its own Linux user, in its own home. */
 export function threadFolder(teammateId: string, sessionId: string) {

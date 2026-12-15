@@ -129,7 +129,13 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
 - **Stacking and switching.** A thread runs on the starter's chosen or default account on its computer. When the
   harness reports the account is out of usage, the runner continues on the next usable account of the same member,
   in a new harness session in the same directory, whose first message is a summary of the thread so far. With none
-  left the thread pauses (`account.switched` with no target) and a `usage_limit` ticket is opened.
+  left the thread pauses (`account.switched` with no target) and a `usage_limit` ticket is opened, keeping what the
+  provider said (`message`), shown on the pause. A limit that says not when it ends (a third-party endpoint behind
+  Claude Code rate-limits so, and lets go within the hour) does not pause at once: the turn fails as
+  `RATE_LIMITED`, and the runner tries it again on its own after 1, 5, 15 and 30 minutes on the same account, as
+  after a passing error; only then does it pause. Claude's and Codex's own limits say when they reset, and pause at
+  once, as do credits spent (`EventMapper.outOfCredits`) and a limit on a fallback the turn moved to. A runner that
+  stops while such a try waits pauses the thread instead, since its timer goes with it.
 - **Codex** threads run with built-in tools allowed: the adapter cannot ask before them (spec known limit).
 - **Claude Code's own ways are off where Brigade has its own.** Its schedules (Cron, ScheduleWakeup), its memory,
   other sessions on the computer (ListAgents), workflows, cloud routines, phone notifications, worktrees and its design
@@ -278,7 +284,9 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
     same refusal said only "a tool for an inactive turn". Codex's sub-agents run inside its turn, which Codex ends
     itself: the bridge does not hold a Codex turn for background work, and the thread does not list it. Codex reports
     no background tasks, so the report gate never holds a Codex child. None of this was checked in a real Codex
-    session.
+    session. harness-codex 1.0.198 waits, before a turn ends, until the Codex thread has no background terminal left;
+    the Codex bridge patch takes that wait out: a dev server or watcher left running would hold the turn open for
+    good, with nothing coming, until the runner's stall check failed it (`codex-background.test.ts`).
 - **Codex's own memory is off** (`apps/runner/src/harness/codex-settings.ts`, in the config every Codex run starts
   with): off by default, but a member's own `config.toml` could turn it on, and Brigade's memory is its own.
 - **Cloud computer install.** The API creates the VM through `ComputerProvider` (no account secrets reach it), then
@@ -296,6 +304,21 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   desktop comes from the provider. The terminal runs as the teammate in the thread's directory, through `script`, and
   is relayed over the runner's existing socket. Each command run is logged as a `terminal.command` event under the
   member's name. Hand back sends the note and the files changed since takeover as the teammate's next message.
+- **Terminals** (from protocol 65, `TERMINAL_PROTOCOL`; `src/terminal-access.ts` in the API). Several per thread, each
+  its own `terminalId`, at most `TERMINALS_PER_THREAD` (8) open per member and thread. On the cloud computer, a terminal
+  needs no control: exactly the members who may take control (`controlRefusal`: not a viewer, nobody else in control)
+  open one, and the teammate keeps working; with an older runner, only in control, as before. On a member's own
+  computer, only its owner (`Computer.memberId`), never on Windows: the runner starts their login shell as them
+  (`$SHELL`, else their account's, else zsh on a Mac and bash on Linux) under `script` (BSD's on a Mac, util-linux's on
+  Linux) in the thread's folder, with startup files of Brigade's that run theirs and then record each command (zsh's
+  `preexec`, bash's `PROMPT_COMMAND`; other shells record nothing). The thread's `mayTerminal` says whether the
+  dashboard may offer one. `terminal.resize` sets the size the dashboard shows on the shell's own terminal: the shell
+  writes its name (`tty`) as it starts, and the runner runs `stty -F` (`-f` on a Mac) on it, as the shell's user, which
+  makes the kernel send SIGWINCH; the API sends no resize to an older runner. When a terminal ends (exit, close, the
+  dashboard gone) while nobody has control of the thread, its commands (clipped) and the files changed in its folder
+  since it opened go to the thread as Brigade's note (`thread.note`, `terminalNote`), which its teammates read with
+  their next turn; in control, the hand back tells, as before. Opening one is audited as `takeover.terminal_opened`
+  in control, else `thread.terminal_opened`.
 - **Idle stop.** Every minute the API stops cloud computers with no running thread and no activity for
   `IDLE_STOP_MINUTES` (default 30). Commands for a stopped computer start it and wait in memory (10 minutes) until its
   runner reconnects. boat trial accounts also impose a 2-hour auto-stop (`BOAT_AUTO_STOP_SECONDS`).
@@ -490,8 +513,10 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   prompted with the same instructions on a cron schedule (five fields plus an IANA timezone, runs at least 5 minutes
   apart), each firing in a fresh thread on the accounts of the member who owns it. A minute tick moves `nextRunAt`
   with a conditional update, which is the claim: a firing starts once, and missed firings collapse into one. A firing
-  is skipped while the previous run is still going; one that cannot start opens a ticket for the owner. Only the owner
-  edits a schedule; admins may pause, run or delete it. Teammates create, list and change schedules with their tools,
+  is skipped while the previous run is still going, or waits on a person (itself or a sub-thread it waits for) since
+  less than 20 hours, when the routine fires less than 20 hours apart (not on Run now, nor a playbook's;
+  docs/automations.md); one that cannot start opens a ticket for the owner. Only the owner edits a schedule; admins
+  may pause, run or delete it. Teammates create, list and change schedules with their tools,
   only from a member's thread (never a trigger's or a schedule's), owned by that thread's starter, and only that
   member's: never another member's, whose id reads as unknown, and none in a thread several people ask in
   (`shownAccounts()`), since a schedule's runs follow its instructions on its owner's accounts for good.
@@ -547,9 +572,14 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   window of that teammate's Chrome on the desktop, optionally at a URL, and shows the desktop. Whatever a person
   signs in to stays in that teammate's profile only.
 - **Questions.** When the harness asks a person something, the thread waits and a `question` ticket opens; the
-  answer goes back as the tool's result. Claude Code uses its built-in question tool. Codex's adapter has none, so
-  Codex threads get Brigade's `ask_user` tool, which opens the question without waiting: its answer comes as a
-  message, with option labels rather than ids (see Asks on Codex, below). A question asking for a secret takes options, a
+  answer goes back as the tool's result. Every harness asks with Brigade's `ask_user` tool. On Codex, Antigravity
+  and Claude Code it opens the question without waiting: its answer comes as a message, with option labels rather
+  than ids (see Asks on Codex, below); on Pi the turn waits for it. Claude Code's own question tool
+  (`AskUserQuestion`) is turned off (`claude-settings.ts`): it went through a hook Claude Code gives up on after 10
+  minutes, while Brigade still waited on the person. On Nov 28 a question left unanswered that long had Claude Code
+  go on alone, unseen, until its next call of a Brigade tool (`answer_message`), which nothing served, held the turn
+  53 minutes until the member stopped it (`asksOpenAtOnce` in `apps/runner/src/harness/codex-asks.ts`). Its tickets
+  still pause the turn: `open_ticket` is a call of Brigade's own tool, not a hook. A question asking for a secret takes options, a
   credential picked from the vault (sent as its mention, never its value) or a decline. A site that signed the
   teammate out shows up this way, as the teammate asking a person to sign it in again.
 - **Tickets from teammates.** Both harnesses get Brigade's `open_ticket` tool. On Claude Code it has no `execute`,
@@ -650,7 +680,9 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   downloads. A file can be up to 500 MB, from a member or a teammate (`LIBRARY_FILE_MAX`): its bytes go straight to
   the bucket and are copied inside it, never held whole by the API. Audio, video and files over 25 MB
   (`LIBRARY_READ_MAX`) are served from a signed bucket URL the API redirects to, which answers a player's ranges, as
-  are the files runners mirror; the runner writes them as they arrive, and stages a teammate's save on its disk to
+  are the files runners mirror. A file saved again at its path keeps its id and content URL, so the browser keeps that
+  redirect only on a URL naming its current version (`?v=`, `libraryContentVersion`); otherwise a replaced video
+  played its old bytes; the runner writes them as they arrive, and stages a teammate's save on its disk to
   send it as it streams. Past 25 MB a file is not previewed nor opened as text, and a restore copies its version
   inside the bucket. A library video or sound a teammate's reply mentions plays under the text that names it
   (`apps/web/lib/played-files.ts`). Word documents, spreadsheets and decks are read on the API
@@ -689,12 +721,18 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
 - **Library on computers** (`apps/runner/src/library.ts`). The runner keeps a read-only mirror per teammate, of
   only what it may read, at `<library>/bt-<teammate id>` under `/var/lib/brigade/library` on the workspace computer
   and `~/.brigade/library` on a member's machine: hard links into one store of the files' bytes (`.files`, by
-  SHA-256, the runner's alone). On the workspace computer the root helper makes each mirror for the teammate
+  SHA-256, the runner's alone). Each sync links again a mirror file that is a copy of its store file rather than
+  the file itself (a disk put back without its hard links: the computer replaced on Nov 18 kept one copy per
+  teammate, 20 GB of 25), and leaves it a copy where no link can be made. A mirror on disk that the runner's index
+  (`library-views.json`) no longer lists, for a teammate the manifest still names, is taken back on the next sync
+  rather than left unsynced until that teammate runs there again (Dec 4: a disk put back with two such mirrors, a
+  5.6 GB copy of their own): its files enter the index with unknown bytes, so each is linked again and those the
+  teammate may no longer read are removed. On the workspace computer the root helper makes each mirror for the teammate
   user's own group, so no other teammate opens it; on a member's machine every teammate runs as the member, so
   the split keeps teammates to their folders but is not a security boundary. A teammate's mirror is filled
   before its first thread there. The runner fetches a manifest from `GET /runner/library` (runner token) on
   every connect, when the API sends `library.changed`, and every 15 minutes; runners before protocol 13 get only
-  the files every teammate may read. A teammate's grant on the library is `read` (default) or `read_write`;
+  the files every teammate may read. A teammate's grant on the library is `read_write` (default) or `read`;
   folders override it: an admin sets a teammate's access to a folder (`LibraryFolderGrant`), and a restricted
   folder reaches only the teammates granted access to it or to a folder inside. The deepest folder with a rule
   wins (`libraryAccessFor` in `@brigade/contracts`). Search, `save_to_library` and the mirror all follow it, and
@@ -702,7 +740,14 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   files put in a library file's documents are in the manifest too, beside it at `<document>.files/<id>/<name>`
   (`mirroredAssets`): those read back after their upload, whose SHA-256 the runner checks, fetched by their id
   from the same route; a library file of the same path wins. An upload that lands tells the runners at once
-  (`library.changed`), so a line handed over right after finds its file (docs/lists.md).
+  (`library.changed`), so a line handed over right after finds its file (docs/lists.md). Videos, audio and files
+  over 100 MB (`onDemand`) are downloaded only when a teammate asks: until then the mirror holds
+  `<name>.not-downloaded`, a note saying to call `library_fetch`, which syncs at once with that file asked for and
+  gives its path. A fetched file is linked into every mirror that may read it and stays while its bytes were
+  fetched or read in the last 7 days (`library-fetched.json`, and the store file's access time); then it goes back
+  to its note and its bytes leave the store. Files in a `.design` or `.webapp` folder are always mirrored, since
+  their page loads them by path. Dec 8: media were 5.8 of the library's 5.9 GB, copied to every computer, while
+  teammates read text and images; search, the API and R2 are unchanged.
 - **Designs** (`apps/api/src/designs.ts`, `@brigade/contracts` `design.ts`). A design is a library folder named
   `<name>.design` with `index.html` and `design.json` (title, description, design system, viewports, `boards`; a
   deck sets `kind: "slides"` and marks slides with `data-slide` and `data-notes`) at its top, and optionally
@@ -821,10 +866,12 @@ fingerprint>"`, sending the page `no-store`, and adds a bridge script first in i
   fetch (`git_fetch`) and push (`git_push`) is a `ConnectionCall`. The runner passes git its settings as
   `GIT_CONFIG_*` environment, never a file: the token as an `extraHeader` for the proxy URL only, and on the workspace
   computer `github.com` URLs rewritten to the proxy and the teammate as commit author. Each teammate keeps a bare
-  cache per repository (`~/.repos/<owner>/<name>.git`, never pruned; `~/.brigade/repos` on a member's machine);
-  `checkout_repository` clones into the thread's directory with `--reference` to it, on
-  `brigade/<teammate>-<thread>`. When a thread goes quiet the runner backs up unpushed commits and changes to
-  tracked files (`git stash create`, so the teammate's branch and files are untouched) to
+  cache per repository (`~/.repos/<owner>/<name>.git`, never pruned and `gc.auto=0`; `~/.brigade/repos` on a
+  member's machine), cloned into a hidden sibling folder before moving into place and automatically rebuilt the same
+  way when a packfile goes missing (e.g. an incomplete disk restore) or git reports object corruption, cleaning up
+  leftover `tmp_pack_*` files on failed fetches; `checkout_repository` clones into the thread's directory with
+  `--reference` to it, on `brigade/<teammate>-<thread>`. When a thread goes quiet the runner backs up unpushed commits
+  and changes to tracked files (`git stash create`, so the teammate's branch and files are untouched) to
   `brigade/wip/<thread>/<teammate>/<folder>` (`git_backup`, not counted toward caps). Untracked files are not backed
   up, since they may hold secrets. When GitHub will not take the backup (a read-only grant, say), the runner sends a
   `git bundle` of what GitHub lacks to `PUT /runner/backups/...` (runner token, threads on its computer only), kept in
@@ -1036,3 +1083,13 @@ fingerprint>"`, sending the page `no-store`, and adds a bridge script first in i
   that send only their hash (`toolsHash`), until they change or a turn fails. On a thread with 1,247 tools (6.7 MB),
   this left 504 (0.6 MB): the tool names in each request went from 68k to 26k characters, Claude Code's process from
   about 380 to 260 MB, its bridge from about 230 to 150-180 MB.
+- **Side chats fork on Claude Code and Codex only.** A side chat ([side-panel.md](side-panel.md#side-chat)) starts
+  from a copy of its thread's conversation where the harness can fork one through what Brigade already uses for side
+  replies: Claude Code through the Agent SDK's session fork (unmodified binary), Codex through `thread/fork`, both
+  behind the bridge patches (`BRIGADE_FORK_SESSION`, and `BRIGADE_FORK_KEEP` to keep the fork). Pi and Antigravity,
+  and a thread whose saved conversation is on another account or harness, get a side chat anyway, told the thread's
+  conversation as written (its transcript) rather than none: the side question is still answerable, with less of the
+  thread's tool output. Every side chat's first turn also gets the framing note and the digest of what the thread did
+  since its last finished turn, both built by code, no model. It works in the thread's folder (not read-only, as in
+  t3code), so a side chat is a thread of its own (`Session.side`) under the thread rather than a sub-thread: no
+  report, out of the sidebar and the Tree.

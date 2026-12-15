@@ -363,8 +363,10 @@ test("where the browser drops the cookie (Safari's frame), a grant in the host l
     headers: { origin: at.origin, referer: `${at.origin}/app?tab=2` },
     body: '{}',
   })
-  // The app sees the preview's address, as it was told (the runner's proxy, BRIGADE_PREVIEW_URL).
-  assert.equal(seen[0]!.headers.get('origin'), origin)
+  // The provider sees its own origin, the only one it lets in; the runner's proxy gives the
+  // app the preview's address back (BRIGADE_PREVIEW_URL). The Referer, which the provider
+  // does not check, is that address's already.
+  assert.equal(seen[0]!.headers.get('origin'), UPSTREAM)
   assert.equal(seen[0]!.headers.get('referer'), `${origin}/app?tab=2`)
   // Its redirects to that address stay at the grant; its cookies are the grant host's own.
   assert.equal(response.headers.get('location'), `${at.origin}/done`)
@@ -394,15 +396,56 @@ test("a page at a grant may ask the preview's own address (CORS), as the same ap
   assert.equal(preflight.headers.get('access-control-allow-origin'), grant)
   assert.equal(preflight.headers.get('access-control-allow-methods'), 'PUT')
 
-  const seen: Request[] = []
-  globalThis.fetch = (async (input: URL, init: RequestInit) => {
-    seen.push(new Request(input, init))
+  // The headers only: Node wants a streamed body's duplex, which Workers do not.
+  const seen: { headers: Headers }[] = []
+  globalThis.fetch = (async (_input: URL, init: RequestInit) => {
+    seen.push({ headers: new Headers(init.headers) })
     return Response.json([])
   }) as typeof fetch
   const response = await call(env, `${origin}/__ports/3001/items`, { headers: { origin: grant } })
   assert.equal(response.status, 200)
-  assert.equal(seen[0]!.headers.get('origin'), origin)
+  assert.equal(seen[0]!.headers.get('origin'), UPSTREAM)
   assert.equal(response.headers.get('access-control-allow-origin'), grant)
+  // Signed in here as well (the cookie, or an access token), a write from the grant's page
+  // is still the preview's own: the provider gets its own origin, not the grant's, which it
+  // refuses ("cross-origin request denied").
+  const cookie = await signIn(env, origin)
+  const signedIn = await call(env, `${origin}/api/save`, {
+    method: 'POST',
+    headers: { origin: grant, cookie },
+    body: '{}',
+  })
+  assert.equal(signedIn.status, 200)
+  assert.equal(seen[1]!.headers.get('origin'), UPSTREAM)
+  assert.equal(signedIn.headers.get('access-control-allow-origin'), grant)
+  await call(env, await withAccess(origin, '/api/save'), {
+    method: 'POST',
+    headers: { origin: grant },
+    body: '{}',
+  })
+  assert.equal(seen[2]!.headers.get('origin'), UPSTREAM)
+  // Its preflight, to the same address with its token (or with the cookie), is answered
+  // here: the app may not answer OPTIONS.
+  for (const [to, headers] of [
+    [await withAccess(origin, '/api/save'), {}],
+    [`${origin}/api/save`, { cookie }],
+  ] as const) {
+    const asked = await call(env, to, {
+      method: 'OPTIONS',
+      headers: { ...headers, origin: grant, 'access-control-request-method': 'POST' },
+    })
+    assert.equal(asked.status, 204)
+    assert.equal(asked.headers.get('access-control-allow-origin'), grant)
+  }
+  assert.equal(seen.length, 3)
+  // Signed in, the preview's own page is not a grant: no CORS.
+  const own = await call(env, `${origin}/api/save`, {
+    method: 'POST',
+    headers: { origin, cookie },
+    body: '{}',
+  })
+  assert.equal(seen[3]!.headers.get('origin'), UPSTREAM)
+  assert.equal(own.headers.get('access-control-allow-origin'), null)
   // Another preview's grant, or a grant made up, is not this one.
   const elsewhere = `https://${await grantLabel('s3cret', 'a'.repeat(26), 'n')}.brigade.surf`
   assert.equal((await call(env, `${origin}/x`, { headers: { origin: elsewhere } })).status, 403)
@@ -558,14 +601,45 @@ test("a WebSocket from the preview's own page goes with the provider's origin; a
   })
   assert.equal(refused.status, 403)
   assert.equal(seen.length, 1)
+})
 
-  // Not a WebSocket: its origin as it came (the provider checks none).
-  await call(env, `${origin}/api`, {
-    method: 'POST',
-    headers: { origin, cookie },
-    body: '{}',
-  })
-  assert.equal(seen[1]!.headers.get('origin'), origin)
+test("a write from the preview's own page goes with the provider's origin; another site's as it came", async () => {
+  const { db } = fakeDb()
+  const env = envWith(db)
+  const { origin } = await registered(env)
+  const cookie = await signIn(env, origin)
+  const seen: { method: string; headers: Headers }[] = []
+  globalThis.fetch = (async (_input: URL, init: RequestInit) => {
+    seen.push({ method: init.method!, headers: new Headers(init.headers) })
+    return new Response('ok')
+  }) as typeof fetch
+  // The provider answers 403 "cross-origin request denied" to a POST or a DELETE whose Origin
+  // is not its own address's, before the app.
+  for (const method of ['POST', 'DELETE', 'PUT', 'PATCH'])
+    await call(env, `${origin}/api/library/1/pin`, {
+      method,
+      headers: { origin, cookie, referer: `${origin}/app/library` },
+      ...(method === 'DELETE' ? {} : { body: '{}' }),
+    })
+  assert.deepEqual(
+    seen.map((s) => [s.method, s.headers.get('origin'), s.headers.get('referer')]),
+    ['POST', 'DELETE', 'PUT', 'PATCH'].map((m) => [m, UPSTREAM, `${origin}/app/library`]),
+  )
+  // A request without an Origin goes without one.
+  await call(env, `${origin}/api/x`, { method: 'POST', headers: { cookie }, body: '{}' })
+  assert.equal(seen[4]!.headers.get('origin'), null)
+  // Another site's page, or an opaque one, is not the preview's: its Origin as it came, for
+  // the provider (and the app) to refuse.
+  for (const other of ['https://evil.example', 'null', origin.replace('https:', 'http:')])
+    await call(env, `${origin}/api/x`, {
+      method: 'POST',
+      headers: { origin: other, cookie },
+      body: '{}',
+    })
+  assert.deepEqual(
+    seen.slice(5).map((s) => s.headers.get('origin')),
+    ['https://evil.example', 'null', origin.replace('https:', 'http:')],
+  )
 })
 
 test('answers are asked for again before use, whatever the provider made of their cache time', async () => {

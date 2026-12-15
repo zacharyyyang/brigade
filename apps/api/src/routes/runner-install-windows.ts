@@ -192,7 +192,8 @@ if ($Step -ne 'swap') {
   $Links = @(Get-Content -LiteralPath (Join-Path $T 'runner\\.symlinks') | Where-Object { $_ })
   $Exclude = Join-Path $T 'exclude'
   [IO.File]::WriteAllLines($Exclude, [string[]]@($Links | ForEach-Object { 'runner/' + $_.Split("\`t")[0] }))
-  & $Tar -xzf $Bundle -C $Staged --strip-components=1 -X $Exclude
+  # -m: files get the time they were unpacked, not the bundle's fixed 1970 one (see install.sh).
+  & $Tar -xmzf $Bundle -C $Staged --strip-components=1 -X $Exclude
   if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the runner' }
   # The bundle a runner was installed from: it updates when the API serves another.
   [IO.File]::WriteAllText((Join-Path $Staged '.bundle-sha256'), "$Actual\`n")

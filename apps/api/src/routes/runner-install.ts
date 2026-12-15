@@ -91,7 +91,11 @@ if [ "$STEP" != swap ]; then
   ACTUAL=$( (sha256sum "$T/runner.tgz" 2>/dev/null || shasum -a 256 "$T/runner.tgz") | cut -d' ' -f1)
   [ -z "$EXPECTED" ] || [ "$EXPECTED" = "$ACTUAL" ] || { echo "Runner bundle checksum mismatch" >&2; exit 1; }
   rm -rf "$DIR/runner.new" && mkdir -p "$DIR/runner.new"
-  tar -xzf "$T/runner.tgz" -C "$DIR/runner.new" --strip-components=1
+  # -m: each file gets the time it was unpacked, not the bundle's fixed 1970 one. Boat's restore
+  # after a cloud computer restarts (ascii-lazyfs) took a file of the same size and time for
+  # unchanged, and brought back an older runner's copy: Pi's manifest from one release beside the
+  # lockfile of another, which pnpm refused (ERR_PNPM_OUTDATED_LOCKFILE).
+  tar -xmzf "$T/runner.tgz" -C "$DIR/runner.new" --strip-components=1
   # The bundle a runner was installed from: it updates when the API serves another.
   echo "$ACTUAL" > "$DIR/runner.new/.bundle-sha256"
   rm -rf "$T"

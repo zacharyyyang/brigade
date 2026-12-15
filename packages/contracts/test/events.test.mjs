@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AgentEvent, Ask, Widget, WIDGET_HTML_MAX } from '../dist/events.js'
+import { AgentEvent, Ask, AskReply, Widget, WIDGET_HTML_MAX } from '../dist/events.js'
 
 const at = '2026-10-13T08:00:00.000Z'
 
@@ -57,4 +57,48 @@ test('a GitHub access ask may name the repository it needs, as owner/name', () =
     Ask.safeParse(ask({ kind: 'linear', scope: 'read', repository: 'acme/web' })).success,
     false,
   )
+})
+
+test('a library access ask normalizes folder paths and validates libraryScope replies', () => {
+  const folder = Ask.parse({
+    id: 'a1',
+    type: 'access',
+    kind: 'library',
+    what: 'Projects/Website',
+    library: { path: '/Projects/Website/' },
+  })
+  assert.deepEqual(folder.library, { path: 'Projects/Website', scope: 'read_write' })
+
+  const whole = Ask.parse({
+    id: 'a2',
+    type: 'access',
+    kind: 'library',
+    what: 'Document library',
+    library: { path: ' / ', scope: 'read' },
+  })
+  assert.deepEqual(whole.library, { path: undefined, scope: 'read' })
+
+  for (const bad of ['../secret', 'Projects/.hidden'])
+    assert.equal(
+      Ask.safeParse({
+        id: 'a3',
+        type: 'access',
+        kind: 'library',
+        what: 'Library',
+        library: { path: bad },
+      }).success,
+      false,
+      bad,
+    )
+
+  assert.deepEqual(AskReply.parse({ type: 'access', granted: true, libraryScope: 'folder' }), {
+    type: 'access',
+    granted: true,
+    libraryScope: 'folder',
+  })
+  assert.deepEqual(AskReply.parse({ type: 'access', granted: true, libraryScope: 'library' }), {
+    type: 'access',
+    granted: true,
+    libraryScope: 'library',
+  })
 })

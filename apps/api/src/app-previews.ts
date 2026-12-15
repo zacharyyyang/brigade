@@ -135,6 +135,8 @@ export async function startPreview(
   db: ScopedDb,
   thread: LoadedThread,
   repository?: string,
+  /** Whoever starts it has Device simulators (the devices feature): a mobile app opens on one. */
+  { devices = false }: { devices?: boolean } = {},
 ): Promise<PreviewStartOutcome> {
   const hub = hubs.get(thread.workspaceId)
   const protocol = await hub.runnerProtocol(thread.computer.id)
@@ -169,6 +171,8 @@ export async function startPreview(
       sessionId: thread.id,
       teammateIds,
       ...(repository ? { repository: repository.toLowerCase() } : {}),
+      // Simulators run on a member's own computer only (docs/devices.md).
+      ...(devices && thread.computer.kind === 'member_machine' ? { devices: true } : {}),
     },
     60_000,
   )

@@ -41,6 +41,19 @@ test('after an error its runner tries again on its own, it waits only once those
   assert.equal(RETRY_GRACE_MS, 16 * 60_000)
 })
 
+test('a rate limit with no end is tried further apart: it waits once its own tries are over', () => {
+  // Rate limited without a time it ends (RATE_LIMITED): the longest wait is 30 minutes.
+  assert.equal(
+    failure(
+      updatedAt,
+      error("Rate limited by the account's provider: API Error: 429"),
+    ).at.getTime(),
+    at.getTime() + 31 * 60_000,
+  )
+  // A provider's own words alone are no such error: they pause the thread instead.
+  assert.equal(failure(updatedAt, error('API Error: 429 Too many requests')).at, at)
+})
+
 test('an error line is cut short', () => {
   assert.equal(errorLine({ message: 'x'.repeat(2_000) })?.length, 500)
   assert.equal(errorLine({}), null)

@@ -52,10 +52,17 @@ export function PullMergeButton({
     )
   }
   return (
-    <span className="flex items-center gap-2">
-      <Button type="button" size="sm" className="rounded-full" disabled={busy} onClick={merge}>
+    <span className="flex min-w-0 max-w-full items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        className="max-w-full min-w-0 rounded-full"
+        tooltip={busy ? undefined : label}
+        disabled={busy}
+        onClick={merge}
+      >
         <GitMerge />
-        {busy ? 'Merging…' : label}
+        <span className="truncate">{busy ? 'Merging…' : label}</span>
       </Button>
       {error && <span className="text-xs text-destructive-text">{error}</span>}
     </span>

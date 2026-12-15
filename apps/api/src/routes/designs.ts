@@ -5,6 +5,7 @@ import {
   DesignEdit,
   LibraryPath,
   OpenDesignView,
+  SaveBoards,
   SaveDesignSystem,
   SaveDesignThumbnail,
   SaveKnobs,
@@ -19,6 +20,7 @@ import {
   listDesignOptions,
   listDesignSystems,
   openDesignView,
+  saveBoards,
   saveDesignSystem,
   saveDesignThumbnail,
   saveKnobs,
@@ -83,6 +85,13 @@ export const designs = new Hono<AppEnv>()
     const { scope, db } = c.var
     const { path } = await parseBody(c.req.raw, OpenDesignView)
     return c.json(await listDesignOptions(db, scope, path))
+  })
+
+  /** The boards as a person arranged them on the canvas, saved into the design's design.json. */
+  .put('/boards', async (c) => {
+    const { scope, db } = c.var
+    const input = await parseBody(c.req.raw, SaveBoards)
+    return c.json(await saveBoards(db, scope, { type: 'member', id: scope.memberId }, input))
   })
 
   /** The values chosen in the viewer, saved into the design's knobs.json. */

@@ -25,7 +25,13 @@ function repositoryParam(owner: string, name: string) {
 
 export const repositories = new Hono<AppEnv>()
   .use(requireUser, requireWorkspace)
-  .get('/', async (c) => c.json(await workspaceRepositories(c.var.db, c.var.scope).catch(() => [])))
+  .get('/', async (c) => {
+    try {
+      return c.json(await workspaceRepositories(c.var.db, c.var.scope))
+    } catch {
+      throw new HTTPException(502, { message: 'GitHub did not answer. Try again.' })
+    }
+  })
 
   /**
    * The GitHub connections that reach a repository, for a ticket asking for it. fresh: listed

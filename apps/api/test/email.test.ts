@@ -886,6 +886,191 @@ describe('receiving', { skip }, () => {
     assert.equal(testMail!.route, 'test')
   })
 
+  test('a Google Group at the mailbox’s address: what it relays for others is theirs, not an own copy nor list mail', async () => {
+    const db = scoped(a)
+    const inbox = await addresses.createInbox(db, ws(a), { projectId, label: 'Help' })
+    const own = `help-${id}@lovarank.test`
+    await prisma.mailAddress.update({ where: { id: inbox.id }, data: { publicAddress: own } })
+    // As Google Groups relays mail (headers read on a real one): From the group, in the sender's
+    // name when their domain has a strict DMARC policy, who it relays for in X-Original-Sender
+    // and X-Original-From, with the group's Precedence and List-* (Resend folds those into its
+    // list header).
+    const group = (
+      address: string,
+      input: { from: string; original: string; to?: string; cc?: string },
+    ) => ({
+      from: input.from,
+      to: input.to ?? address,
+      ...(input.cc ? { cc: input.cc } : {}),
+      precedence: 'list',
+      'x-original-sender': input.original,
+      'x-original-from': input.original,
+      list: JSON.stringify({
+        id: { id: address.replace('@', '.') },
+        post: { url: 'https://groups.google.com/a/x.test/group/help/post', mail: address },
+        unsubscribe: { mail: 'googlegroups-manage+1+unsubscribe@googlegroups.com' },
+      }),
+    })
+    const [relayed] = await arrive(
+      mail({
+        to: [to(inbox.name)],
+        from: own,
+        subject: 'Feedback: it works',
+        headers: group(own, { from: `"'Jane' via Help" <${own}>`, original: 'jane@client.test' }),
+      }),
+    )
+    assert.equal(relayed!.route, 'box')
+    assert.equal(relayed!.noise, null)
+    assert.equal(relayed!.automatic, false)
+    // The group's headers are kept as they came.
+    assert.equal(
+      (relayed!.headers as Record<string, string>)['list-id'],
+      `<${own.replace('@', '.')}>`,
+    )
+
+    // Another list's mail through the group is still list mail.
+    const [other] = await arrive(
+      mail({
+        to: [to(inbox.name)],
+        from: `digest-${id}@news.test`,
+        headers: { to: own, list: JSON.stringify({ id: { id: 'digest.news.test' } }) },
+      }),
+    )
+    assert.equal(other!.noise, 'automatic')
+
+    // The address's own mail the group relays back is its own, whoever it went to and before
+    // Brigade knows the Message-ID of what it sent: a reply sent from it with the group in Cc,
+    // mail sent to the group itself.
+    for (const recipients of [
+      { to: 'jane@client.test', cc: own },
+      { to: own },
+      { to: 'jane@client.test' },
+    ]) {
+      const [back] = await arrive(
+        mail({
+          to: [to(inbox.name)],
+          from: own,
+          subject: 'Re: Feedback',
+          headers: group(own, { from: `Help <${own}>`, original: own, ...recipients }),
+        }),
+      )
+      assert.equal(back!.route, 'own_copy', JSON.stringify(recipients))
+    }
+    // A reply copied here by a Gmail rule, with no list's headers: its own, as before.
+    const [copy] = await arrive(
+      mail({
+        to: [to(inbox.name)],
+        from: own,
+        headers: { from: `Help <${own}>`, to: 'jane@client.test', cc: own },
+      }),
+    )
+    assert.equal(copy!.route, 'own_copy')
+    // List headers that are not the address's own list's: its own.
+    const [elsewhere] = await arrive(
+      mail({
+        to: [to(inbox.name)],
+        from: own,
+        headers: {
+          from: `Help <${own}>`,
+          to: own,
+          'x-original-sender': 'jane@client.test',
+          list: JSON.stringify({ id: { id: 'other.list.test' } }),
+        },
+      }),
+    )
+    assert.equal(elsewhere!.route, 'own_copy')
+  })
+
+  test('a Google Group at the mailbox’s address: everyone it relays shares its From, never one contact', async () => {
+    const db = scoped(a)
+    const inbox = await addresses.createInbox(db, ws(a), { projectId, label: 'Desk' })
+    const own = `desk-${id}@lovarank.test`
+    await prisma.mailAddress.update({ where: { id: inbox.id }, data: { publicAddress: own } })
+    const relay = (original: string, extra: Record<string, string> = {}) => ({
+      from: `"'${original}' via Desk" <${own}>`,
+      to: own,
+      precedence: 'list',
+      'x-original-sender': original,
+      list: JSON.stringify({ id: { id: own.replace('@', '.') } }),
+      ...extra,
+    })
+    // A thread waits on a reply in a conversation the box sent: Alice's reply reaches it.
+    const session = await thread('member')
+    await prisma.mailMessage.create({
+      data: {
+        ...a,
+        addressId: inbox.id,
+        box: `${inbox.id}:-`,
+        direction: 'out',
+        status: 'sent',
+        conversationId: `conv-desk-${id}`,
+        fromAddress: own,
+        messageId: `<asked-${id}@lovarank.test>`,
+        subject: 'Your order',
+      },
+    })
+    await prisma.replyWatch.create({
+      data: {
+        ...a,
+        sessionId: session.id,
+        teammateId: riley.id,
+        connectionId: inbox.connectionId!,
+        conversationKey: `conv-desk-${id}`,
+        to: 'x',
+        subject: 'x',
+        until: new Date(Date.now() + 3600_000),
+      },
+    })
+    const [alice] = await arrive(
+      mail({
+        to: [to(inbox.name)],
+        from: own,
+        subject: 'Re: Your order',
+        headers: relay(`alice-${id}@client.test`, {
+          'in-reply-to': `<asked-${id}@lovarank.test>`,
+        }),
+      }),
+    )
+    assert.equal(alice!.sessionId, session.id)
+    assert.equal(alice!.contactId, null)
+    assert.equal(await db.contactHandle.count({ where: { kind: 'email', value: own } }), 0)
+    // Bob's mail, relayed the same way, is no known contact's and carries none of Alice's: even
+    // when the address is a contact already (made before, or by mail written to it).
+    const known = await db.contact.create({ data: { name: 'Desk' } as never })
+    await db.contactHandle.create({
+      data: { contactId: known.id, kind: 'email', value: own } as never,
+    })
+    const [bob] = await arrive(
+      mail({ to: [to(inbox.name)], from: own, headers: relay(`bob-${id}@client.test`) }),
+    )
+    assert.equal(bob!.sender, 'unknown')
+    assert.equal(bob!.contactId, null)
+  })
+
+  test('a Google Group at a member’s address: what it relays for others is never that member’s', async () => {
+    const db = scoped(a)
+    const inbox = await addresses.createInbox(db, ws(a), { projectId, label: 'Ada desk' })
+    await prisma.mailAddress.update({ where: { id: inbox.id }, data: { publicAddress: adaEmail } })
+    const [relayed] = await arrive(
+      mail({
+        to: [to(inbox.name)],
+        from: adaEmail,
+        // The mail server proved the group's domain: not who wrote it.
+        dkim: 'pass',
+        headers: {
+          from: `"'Mallory' via Ada" <${adaEmail}>`,
+          to: adaEmail,
+          precedence: 'list',
+          'x-original-sender': `mallory-${id}@outside.test`,
+          list: JSON.stringify({ id: { id: adaEmail.replace('@', '.') } }),
+        },
+      }),
+    )
+    assert.notEqual(relayed!.route, 'own_copy')
+    assert.notEqual(relayed!.sender, 'member')
+    assert.equal(relayed!.memberId, null)
+  })
+
   test('a conversation that keeps waking threads is a loop: the next mail stays in the box', async () => {
     const session = await thread('member')
     const db = scoped(a)

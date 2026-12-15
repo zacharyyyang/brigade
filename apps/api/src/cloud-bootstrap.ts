@@ -14,6 +14,8 @@ GROUP=brigade-teammates
 ACCOUNTS=/var/lib/brigade/accounts
 fail() { echo "brigade-teammate: $1" >&2; exit 2; }
 user_ok() { echo "$1" | grep -Eq '^bt-[a-z0-9]{1,28}$' || fail "bad user"; }
+profile_user_ok() { echo "$1" | grep -Eq '^bp-[a-z0-9]{1,28}$' || fail "bad user"; }
+browser_user_ok() { echo "$1" | grep -Eq '^b[tp]-[a-z0-9]{1,28}$' || fail "bad user"; }
 id_ok() { echo "$1" | grep -Eq '^[A-Za-z0-9_-]{1,64}$' || fail "bad id"; }
 cred() { case "$1" in claude_code) echo .credentials.json ;; codex) echo auth.json ;; *) fail "bad provider" ;; esac; }
 # <Chrome's Preferences file>: its colors dark, unless its profile chose already. Run as the teammate.
@@ -99,6 +101,50 @@ case "\${1:-}" in
     user_ok "$2"
     id "$2" >/dev/null 2>&1 || useradd -m -s /bin/bash -U -G "$GROUP" "$2"
     chmod 700 "/home/$2"
+    # Headless teammate users never play audio: mask PipeWire/WirePlumber before linger starts them.
+    # Run as the teammate itself so symlinks inside its home can never redirect root writes.
+    if [ -d "/home/$2" ]; then
+      runuser -u "$2" -- env -i HOME="/home/$2" PATH=/usr/bin:/bin sh -c '
+        D="$HOME/.config/systemd/user"
+        mkdir -p "$D"
+        for U in pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service; do
+          [ -e "$D/$U" ] || [ -L "$D/$U" ] || ln -sf /dev/null "$D/$U"
+        done
+      ' 2>/dev/null || true
+    fi
+    ;;
+  ensure-profile-user) # <bp-user>: a Linux user for a shared browser profile, private home
+    profile_user_ok "$2"
+    id "$2" >/dev/null 2>&1 || useradd -m -s /bin/bash -U -G "$GROUP" "$2"
+    chmod 700 "/home/$2"
+    ;;
+  browser-socket-dir) # <sessionId> <teammateUser> <profileUser>: dir for a thread's filtered CDP socket
+    id_ok "$2"
+    user_ok "$3"
+    profile_user_ok "$4"
+    id "$3" >/dev/null 2>&1 || fail "no such user"
+    id "$4" >/dev/null 2>&1 || fail "no such user"
+    install -d -m 755 /run/brigade-browser "/run/brigade-browser/$2"
+    install -d -o "$4" -g "$3" -m 2750 "/run/brigade-browser/$2/$3"
+    chmod 2750 "/run/brigade-browser/$2/$3"
+    ;;
+  browser-socket-drop) # <sessionId> [teammateUser]: remove a thread's filtered CDP socket dir
+    id_ok "$2"
+    if [ -n "\${3:-}" ]; then
+      user_ok "$3"
+      rm -rf "/run/brigade-browser/$2/$3"
+      rmdir "/run/brigade-browser/$2" 2>/dev/null || true
+    else
+      rm -rf "/run/brigade-browser/$2"
+    fi
+    ;;
+  remove-profile-user) # <bp-user>: stop its Chrome and remove its browser profile data
+    profile_user_ok "$2"
+    id "$2" >/dev/null 2>&1 || exit 0
+    pkill -TERM -u "$2" 2>/dev/null || true
+    sleep 1
+    pkill -KILL -u "$2" 2>/dev/null || true
+    rm -rf "/home/$2/.browser" "/home/$2/.browser-tabs" "/home/$2/.browser.log"
     ;;
   share-account) # <accountId>: after a sign-in, let teammate users use the login
     id_ok "$2"
@@ -131,8 +177,8 @@ case "\${1:-}" in
     id "$2" >/dev/null 2>&1 || fail "no such user"
     install -d -o brigade -g "$2" -m 2750 "/var/lib/brigade/library/$2"
     ;;
-  browser) # <user> <port> <title> [url]: the teammate's Chrome on the desktop, its own profile
-    user_ok "$2"
+  browser) # <user> <port> <title> [url]: Chrome on the desktop, its own profile (bt-* or bp-*)
+    browser_user_ok "$2"
     echo "$3" | grep -Eq '^[0-9]{4,5}$' || fail "bad port"
     echo "$4" | grep -Eq '^[A-Za-z0-9 ._-]{1,60}$' || fail "bad title"
     URL="\${5:-}"
@@ -291,6 +337,7 @@ lock() { install -d -m 755 "$STATE"; exec 9>"$STATE/.lock"; flock 9; }
 # own systemd, brigade-docker), behind a proxy of its own (brigade-docker-proxy, the runner's
 # docker-proxy.js) with a socket in each of its threads' folders here.
 DOCKER_RUN=/run/brigade-docker
+DOCKER_PROXY=/opt/brigade/runner/dist/docker-proxy.js
 RUNNER=/opt/brigade/bin/brigade-runner
 # The Node.js the runner runs on, from its wrapper (its installer's choice: the computer's own
 # when recent enough, else a copy in /opt/brigade/node).
@@ -312,8 +359,25 @@ as_user() {
     PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin XDG_RUNTIME_DIR="/run/user/$AUI" \\
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUI/bus" "$@")
 }
-# <user>: its systemd, which outlives any login: it runs the teammate's Docker and its proxy.
+# <user>: mask desktop audio daemons (PipeWire/WirePlumber) so linger does not start them per teammate.
+# Runs as the teammate itself so symlinks inside its home can never redirect root writes.
+mask_audio() {
+  [ -d "/home/$1" ] || return 0
+  as_user "$1" sh -c '
+    D="$HOME/.config/systemd/user"
+    mkdir -p "$D"
+    for U in pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service; do
+      [ -e "$D/$U" ] || [ -L "$D/$U" ] || ln -sf /dev/null "$D/$U"
+    done
+  ' 2>/dev/null || true
+  if [ -S "/run/user/$(id -u "$1")/bus" ]; then
+    as_user "$1" systemctl --user daemon-reload 2>/dev/null || true
+    as_user "$1" systemctl --user stop pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service 2>/dev/null || true
+  fi
+}
+# <user>: its systemd, which outlives any login: it runs the teammate's Docker and (legacy) proxy.
 user_session() {
+  mask_audio "$1"
   loginctl enable-linger "$1"
   SI=0
   while [ ! -S "/run/user/$(id -u "$1")/bus" ] && [ $SI -lt 60 ]; do sleep 0.25; SI=$((SI + 1)); done
@@ -385,8 +449,31 @@ docker_rules_drop() {
       ip netns exec "bt-$1" iptables -t nat -X "$DNC" 2>/dev/null || true
   fi
 }
-# <user> <folder>: the teammate's proxy listening in that thread folder: started if needed, told
-# otherwise (it reads its threads' folders again on SIGHUP). Waits for its socket.
+# Whether the installed docker-proxy supports --shared (one daemon for all teammates).
+shared_proxy() {
+  grep -q -- '--shared' "$DOCKER_PROXY" 2>/dev/null
+}
+# <folder>: the shared system Docker proxy listening in that thread folder: started if needed,
+# told otherwise (it scans /run/brigade-docker again on SIGHUP). Waits for its socket.
+docker_proxy_shared() {
+  DPU=brigade-docker-proxy.service
+  systemctl is-active --quiet $DPU || rm -f "$1/docker.sock"
+  PI=0
+  while [ ! -S "$1/docker.sock" ]; do
+    [ $PI -lt 100 ] || fail "the shared Docker proxy did not start (journalctl -u $DPU)"
+    if systemctl is-active --quiet $DPU; then
+      [ $((PI % 20)) -ne 0 ] || systemctl kill -s HUP $DPU 2>/dev/null || true
+    else
+      systemctl reset-failed $DPU 2>/dev/null || true
+      systemd-run --quiet --collect --unit=$DPU -p Restart=on-failure \\
+        -p Environment=MALLOC_ARENA_MAX=2 \\
+        "$(runner_node)" "$DOCKER_PROXY" --shared 2>/dev/null || true
+    fi
+    sleep 0.1
+    PI=$((PI + 1))
+  done
+}
+# <user> <folder>: the teammate's legacy per-user proxy (when an older runner lacks --shared).
 docker_proxy() {
   DPU=brigade-docker-proxy.service
   # A stopped proxy's socket answers nobody.
@@ -400,7 +487,7 @@ docker_proxy() {
       as_user "$1" systemctl --user reset-failed $DPU 2>/dev/null || true
       # Started again if it fails: a thread's docker commands would fail until its next turn.
       as_user "$1" systemd-run --user --quiet --collect --unit=$DPU -p Restart=on-failure \\
-        "$(runner_node)" /opt/brigade/runner/dist/docker-proxy.js 2>/dev/null || true
+        "$(runner_node)" "$DOCKER_PROXY" 2>/dev/null || true
     fi
     sleep 0.1
     PI=$((PI + 1))
@@ -735,7 +822,7 @@ case "\${1:-}" in
       rm -rf "\${TMPS:?}/$2"
     fi
     ;;
-  docker) # <thread> <user>: the teammate's Docker, for the thread: a socket of its proxy in the
+  docker) # <thread> <user>: the teammate's Docker, for the thread: a socket of the proxy in the
     # thread's folder, which starts that Docker on first use (docker-proxy.js), and what the
     # thread's containers publish its own (docker_rules). Prints that socket. Nothing without Docker.
     thread_ok "$2"
@@ -744,20 +831,71 @@ case "\${1:-}" in
     command -v dockerd-rootless.sh >/dev/null && command -v newuidmap >/dev/null || exit 0
     grep -q "^$3:" /etc/subuid || fail "no subordinate ids for $3"
     docker_lock "$3"
-    user_session "$3"
-    # The teammate helper's containers enables Docker with the teammate's systemd (a computer
-    # without threads' networks): here it starts on first use only.
-    as_user "$3" systemctl --user disable --quiet docker.service 2>/dev/null || true
     R="$DOCKER_RUN/$2/$3"
     install -d -m 755 "$DOCKER_RUN" "$DOCKER_RUN/$2"
-    install -d -o "$3" -g "$3" -m 700 "$R"
-    # Beside the teammate's folder, never in it: root writes no file the teammate could have
-    # made a link to another.
-    loop_addr "$(index "$2")" >"$DOCKER_RUN/$2/$3.address"
-    docker_proxy "$3" "$R"
+    if shared_proxy; then
+      # Stop any legacy per-user proxy of this teammate first so it cannot unlink the shared
+      # proxy's sockets, then migrate this teammate's own legacy folders to root-owned 0750 dirs
+      # marked .shared. Other teammates' legacy folders have no .shared marker and stay untouched.
+      if [ -S "/run/user/$(id -u "$3")/bus" ]; then
+        as_user "$3" systemctl --user stop brigade-docker-proxy.service 2>/dev/null || true
+      fi
+      for AF in "$DOCKER_RUN"/*/"$3".address; do
+        [ -f "$AF" ] || continue
+        MT=\${AF#"$DOCKER_RUN/"}
+        MT=\${MT%%/*}
+        MD="$DOCKER_RUN/$MT/$3"
+        [ -d "$MD" ] && [ ! -L "$MD" ] || continue
+        [ -f "$DOCKER_RUN/$MT/$3.shared" ] && continue
+        chown root:"$3" "$MD" 2>/dev/null || true
+        chmod 750 "$MD"
+        rm -f "$MD/docker.sock"
+        : >"$DOCKER_RUN/$MT/$3.shared"
+      done
+      # Owned by root:<user> (0750): the teammate reaches its socket inside, never replaces it.
+      install -d -o root -g "$3" -m 750 "$R"
+      chown root:"$3" "$R" 2>/dev/null || true
+      chmod 750 "$R"
+      # Beside the teammate's folder, never in it: root writes no file the teammate could have
+      # made a link to another.
+      loop_addr "$(index "$2")" >"$DOCKER_RUN/$2/$3.address"
+      : >"$DOCKER_RUN/$2/$3.shared"
+      docker_proxy_shared "$R"
+    else
+      user_session "$3"
+      # The teammate helper's containers enables Docker with the teammate's systemd (a computer
+      # without threads' networks): here it starts on first use only.
+      as_user "$3" systemctl --user disable --quiet docker.service 2>/dev/null || true
+      install -d -o "$3" -g "$3" -m 700 "$R"
+      # Beside the teammate's folder, never in it: root writes no file the teammate could have
+      # made a link to another.
+      loop_addr "$(index "$2")" >"$DOCKER_RUN/$2/$3.address"
+      docker_proxy "$3" "$R"
+    fi
     lock
     docker_rules "$2" "$3"
     echo "$R/docker.sock"
+    ;;
+  docker-start) # <user>: start the teammate's rootless Docker on first use (called by the shared proxy)
+    user_ok "$2"
+    [ -z "\${SUDO_USER:-}" ] || [ "$SUDO_USER" = brigade ] || fail "not allowed"
+    command -v dockerd-rootless.sh >/dev/null && command -v newuidmap >/dev/null || fail "no rootless Docker"
+    grep -q "^$2:" /etc/subuid || fail "no subordinate ids for $2"
+    docker_lock "$2"
+    user_session "$2"
+    as_user "$2" systemctl --user disable --quiet docker.service 2>/dev/null || true
+    if ! as_user "$2" systemctl --user is-active --quiet brigade-docker.service; then
+      U=$(id -u "$2")
+      as_user "$2" systemctl --user reset-failed brigade-docker.service 2>/dev/null || true
+      ERR=$(as_user "$2" systemd-run --user --quiet --collect --no-block --unit=brigade-docker \\
+        -p Type=notify -p NotifyAccess=all -p Delegate=yes -p KillMode=mixed \\
+        -E PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \\
+        -E "XDG_RUNTIME_DIR=/run/user/$U" \\
+        -E "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$U/bus" \\
+        dockerd-rootless.sh --ip=127.0.0.1 2>&1) || {
+          echo "$ERR" | grep -Eqi 'already (exists|loaded)' || fail "$ERR"
+        }
+    fi
     ;;
   docker-ports) # <thread> <user>: docker_rules, as the teammate's containers start and stop. Its
     # proxy calls it too (sudo), for itself only.
@@ -773,8 +911,9 @@ case "\${1:-}" in
     thread_ok "$2"
     user_ok "$3"
     docker_lock "$3"
-    rm -rf "\${DOCKER_RUN:?}/$2/$3" "$DOCKER_RUN/$2/$3.address"
+    rm -rf "\${DOCKER_RUN:?}/$2/$3" "$DOCKER_RUN/$2/$3.address" "$DOCKER_RUN/$2/$3.shared"
     rmdir "$DOCKER_RUN/$2" 2>/dev/null || true
+    systemctl kill -s HUP brigade-docker-proxy.service 2>/dev/null || true
     if [ -S "/run/user/$(id -u "$3")/bus" ]; then
       as_user "$3" systemctl --user kill -s HUP brigade-docker-proxy.service 2>/dev/null || true
     fi
@@ -811,6 +950,25 @@ case "\${1:-}" in
     H=$(addr "$I" 1)
     N="bt-$2"
     P=$((20000 + $(id -u "$3")))
+    T() { ip netns exec "$N" iptables "$@"; }
+    T -t nat -C OUTPUT -d 127.0.0.1 -p tcp --dport "$P" -m owner --uid-owner "$3" -j DNAT --to-destination "$H" 2>/dev/null ||
+      T -t nat -A OUTPUT -d 127.0.0.1 -p tcp --dport "$P" -m owner --uid-owner "$3" -j DNAT --to-destination "$H"
+    T -C OUTPUT -d "$H" -p tcp --dport "$P" -m owner ! --uid-owner "$3" -j REJECT 2>/dev/null ||
+      T -A OUTPUT -d "$H" -p tcp --dport "$P" -m owner ! --uid-owner "$3" -j REJECT
+    iptables -t nat -C PREROUTING -i "btn$I" -d "$H" -p tcp --dport "$P" -j DNAT --to-destination 127.0.0.1 2>/dev/null ||
+      iptables -t nat -A PREROUTING -i "btn$I" -d "$H" -p tcp --dport "$P" -j DNAT --to-destination 127.0.0.1
+    iptables -C INPUT -i "btn$I" -d 127.0.0.1 -p tcp --dport "$P" -j ACCEPT 2>/dev/null ||
+      iptables -I INPUT 1 -i "btn$I" -d 127.0.0.1 -p tcp --dport "$P" -j ACCEPT
+    ;;
+  browser-mcp) # <thread> <user> <port>: in the thread's namespace, the runner's shared browser MCP
+    # hub port reaches the host's loopback, for the teammate's user only
+    thread_ok "$2"
+    user_ok "$3"
+    echo "\${4:-}" | grep -Eq '^[0-9]{4,5}$' && [ "$4" -ge 1024 ] && [ "$4" -le 65535 ] || fail "bad port"
+    I=$(index "$2")
+    H=$(addr "$I" 1)
+    N="bt-$2"
+    P="$4"
     T() { ip netns exec "$N" iptables "$@"; }
     T -t nat -C OUTPUT -d 127.0.0.1 -p tcp --dport "$P" -m owner --uid-owner "$3" -j DNAT --to-destination "$H" 2>/dev/null ||
       T -t nat -A OUTPUT -d 127.0.0.1 -p tcp --dport "$P" -m owner --uid-owner "$3" -j DNAT --to-destination "$H"
@@ -1093,6 +1251,34 @@ DelegateSubgroup=runner
 OOMScoreAdjust=-500
 OOMPolicy=continue
 UNIT
+# Bound the runner daemon's own V8 heap and glibc malloc arenas without affecting its children
+# (index.ts strips these from process.env right after startup).
+sudo tee /etc/systemd/system/brigade-runner.service.d/memory.conf >/dev/null <<'UNIT'
+[Service]
+Environment=MALLOC_ARENA_MAX=2
+Environment=NODE_OPTIONS=--max-old-space-size=384
+Environment=BRIGADE_RUNNER_MEMORY_ENV=1
+UNIT
+# Mask PipeWire/WirePlumber on existing teammate users and stop any running audio daemons.
+# Runs as each teammate so symlinks inside its home can never redirect root writes.
+for H in /home/bt-*; do
+  [ -d "$H" ] || continue
+  TU=\${H#/home/}
+  id "$TU" >/dev/null 2>&1 || continue
+  sudo runuser -u "$TU" -- env -i HOME="$H" PATH=/usr/bin:/bin sh -c '
+    D="$HOME/.config/systemd/user"
+    mkdir -p "$D"
+    for U in pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service; do
+      [ -e "$D/$U" ] || [ -L "$D/$U" ] || ln -sf /dev/null "$D/$U"
+    done
+  ' 2>/dev/null || true
+  TUID=$(id -u "$TU")
+  if [ -S "/run/user/$TUID/bus" ]; then
+    sudo runuser -u "$TU" -- env -i HOME="$H" USER="$TU" LOGNAME="$TU" PATH=/usr/bin:/bin \\
+      XDG_RUNTIME_DIR="/run/user/$TUID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TUID/bus" \\
+      sh -c 'systemctl --user daemon-reload; systemctl --user stop pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service' 2>/dev/null || true
+  fi
+done
 # Swap for frozen previews (the runner's previews.ts gives their memory back to it): as much as
 # the memory, at most 8 GiB, a tenth of the disk and a quarter of its free space. The rest is for
 # thread folders and the caches of teammates' tools, which the runner frees as the disk fills
@@ -1204,6 +1390,60 @@ sudo -u brigade -H env BRIGADE_INSTALL_DIR=${install} sh -c 'curl -fsSL ${apiUrl
 sudo systemctl restart brigade-runner
 `
 
+/** Where startRunnerScript keeps its lock: a folder only root can enter. */
+const LOCK_DIR = '/run/brigade-runner-install'
+
+/** Whether the runner's install is whole, as a shell function (startRunnerScript). */
+const WHOLE = `R=${runner}
+# The wrapper, the runner's code and the Node.js the wrapper runs it with, which runs: as the
+# brigade user, who can write it, never as the provider's user or root.
+whole() {
+  [ -x "$R" ] && [ -f ${install}/runner/dist/index.js ] || return 1
+  N=$(awk -F'"' '/dist\\/index\\.js/ { print $2; exit }' "$R")
+  [ -n "$N" ] && sudo -u brigade -H "$N" -e 0 >/dev/null 2>&1
+}`
+
+/**
+ * For a runner away from its running computer (cloud.ts's startRunnerService): its service
+ * started, or, with `reinstall`, its install made whole again first when it is not. On Dec 4, a
+ * resume's disk restore came back without 2,896 files, the runner's wrapper among them: systemd
+ * tried to start it every 3 seconds (status 203/EXEC) for close to two hours, boat went on saving
+ * the disk and answering commands, so nothing else stepped in, and threads stayed "starting up".
+ * Only an install shown broken is installed again: a runner that crashes over and over with its
+ * files all there may be one that just came back up, which the script cannot tell from here (a
+ * restart count still going up can be its last retry, the one that connected). Installed as
+ * bootstrapScript does it (the installer swaps the runner in last, so a failed one changes
+ * nothing), and restarted only once the install is whole. One install at a time on the computer:
+ * a lock in a folder only root can enter (in /run, where only root writes: /run/lock is anyone's,
+ * and a lock file anyone can read, anyone can hold), which the kernel lets go of when the command
+ * ends, however it ends. Prints "reinstalling" before it tries, "reinstalled" once it did;
+ * "reinstall under way" when another one holds the lock.
+ */
+export const startRunnerScript = (apiUrl: string, reinstall: boolean) => `set -u
+${WHOLE}
+if [ ${reinstall ? 1 : 0} = 0 ] || whole; then
+  exec sudo systemctl start brigade-runner
+fi
+# As root under the lock: 75 when another install holds it; a lock that cannot be taken for
+# another reason fails as any install does.
+sudo install -d -o root -g root -m 700 ${LOCK_DIR} || exit 1
+sudo flock -n -E 75 ${LOCK_DIR}/lock sh -s <<'INSTALL'
+set -u
+${WHOLE}
+echo reinstalling
+install -d -o brigade -g brigade -m 755 ${install}
+# The installer downloaded whole before it runs: piped into sh, a failed download ran nothing
+# and succeeded.
+sudo -u brigade -H env BRIGADE_INSTALL_DIR=${install} sh -c 'T=$(mktemp) && curl -fsSL ${apiUrl}/runner/install.sh -o "$T" && sh "$T"; S=$?; rm -f "$T"; exit $S' >&2 || exit 1
+whole || { echo "the runner's install is still not whole" >&2; exit 1; }
+systemctl restart brigade-runner || exit 1
+echo reinstalled
+INSTALL
+S=$?
+[ "$S" != 75 ] || { echo "reinstall under way"; exit 0; }
+exit "$S"
+`
+
 /**
  * Every teammate's home given back to it (the helper's ensure-user), through the provider
  * once a resumed computer's disk is all there (cloud.ts). Only users that exist: ensure-user
@@ -1211,9 +1451,16 @@ sudo systemctl restart brigade-runner
  */
 export const GIVE_HOMES_BACK = `F=0
 for H in /home/bt-*; do
+  [ -d "$H" ] || continue
   U=\${H#/home/}
   id "$U" >/dev/null 2>&1 || continue
   sudo /usr/local/sbin/brigade-teammate ensure-user "$U" || F=1
+done
+for H in /home/bp-*; do
+  [ -d "$H" ] || continue
+  U=\${H#/home/}
+  id "$U" >/dev/null 2>&1 || continue
+  sudo /usr/local/sbin/brigade-teammate ensure-profile-user "$U" || F=1
 done
 exit $F
 `

@@ -1102,12 +1102,27 @@ export class Folders {
   }
 
   /** Put a folder back from an archive or a backup: never backed up half-way. */
+  /**
+   * Unpacks into a folder not there before (ready, arrive), whole or not at all: into a hidden
+   * folder beside it, renamed to it once tar is done. One cut off midway (a full disk, a
+   * truncated archive) never takes the folder's name: the turn's next try would find it and work
+   * in half its files. Removing it in place is not enough, since tar may have left a read-only
+   * folder that rm cannot empty. Its hidden name is no thread's (SAFE_ID), never archived.
+   */
   private async unpack(file: string, workDir: string, runAs?: string) {
     this.unpacking.add(workDir)
+    const staging = join(dirname(workDir), `.unpacking-${basename(workDir)}-${randomUUID()}`)
     try {
       // A computer that replaced another has no teammate user before its first turn.
       if (runAs) await ensureUser(runAs)
-      await unpack(file, workDir, runAs)
+      try {
+        await unpack(file, staging, runAs)
+      } catch (error) {
+        await removeHalf(staging, runAs)
+        throw error
+      }
+      if (runAs) await run('mv', ['--', staging, workDir], { runAs })
+      else await rename(staging, workDir)
     } finally {
       this.unpacking.delete(workDir)
     }
@@ -1218,6 +1233,15 @@ export async function changedSince(workDir: string, since: number, runAs?: strin
     { runAs },
   ).catch(() => Buffer.from('?'))
   return found.length > 0
+}
+
+/** A folder unpacked only in part: removed as far as it can be, read-only parts made writable first. */
+async function removeHalf(dir: string, runAs?: string) {
+  if (process.platform !== 'win32')
+    await run('chmod', ['-R', 'u+w', '--', dir], { runAs }).catch(() => undefined)
+  await run('rm', ['-rf', '--', dir], { runAs }).catch((error: unknown) =>
+    console.warn(`could not remove ${dir}, half unpacked: ${String(error)}`),
+  )
 }
 
 const exists = (dir: string, runAs?: string) =>

@@ -133,11 +133,41 @@ model BillingSubscription {
   cancelAt             DateTime?
   canceledAt           DateTime?
   endedAt              DateTime?
+  /// On AI included: the period whose AI was given (src/included-ai.ts ensureIncludedAI), so a
+  /// renewal gives it once, and again if that failed (src/billing.ts grantIncludedAI).
+  includedAiPeriodStart DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
   @@index([workspaceId])
   @@index([stripeSubscriptionId])
+}
+
+/// A workspace's free trial of the cloud computer, without a card (src/trial.ts): reserved
+/// (`createdAt`), started when a Claude or ChatGPT account is first connected on its cloud
+/// computer (`startedAt`), over at `endedAt`. One per workspace, organization, person, email and
+/// AI account, ever: rows outlive their workspace (no link), so deleting one gives no new trial.
+/// Emails are kept only as hashes.
+model BillingTrial {
+  id             String    @id @default(cuid())
+  workspaceId    String    @unique
+  organizationId String
+  /// Who reserved it.
+  userId         String
+  /// sha256 of their normalized email (src/trial.ts emailKey).
+  emailHash      String
+  /// sha256 of the AI account that started it (its email, else its vendor organization).
+  aiHash         String?
+  createdAt      DateTime  @default(now())
+  startedAt      DateTime?
+  endedAt        DateTime?
+  /// Why it ended: time, hours, pending (never started in time), ai_reused, subscribed.
+  endReason      String?
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([emailHash])
+  @@index([aiHash])
 }
 
 /// A signed-in browser session (better-auth "session"). Not a thread.
@@ -279,6 +309,12 @@ model Member {
   chiefRulesRefused     String[]               @default([])
   /// Their timezone (IANA), as their browser said it: their pass runs in their morning.
   timezone              String?
+  /// They reached onboarding's computer step on a phone (src/finish-on-computer.ts): when the one
+  /// reminder to finish on a computer is due, unless their teammates can run by then. Cleared once
+  /// sent or no longer needed.
+  computerReminderAt    DateTime?
+  /// When that reminder went (or was no longer needed): never another.
+  computerRemindedAt    DateTime?
   chiefDecisions        ChiefDecision[]
   chiefPasses           ChiefPass[]
   pushNotices           PushNotice[]
@@ -290,6 +326,7 @@ model Member {
 
   @@unique([organizationId, userId])
   @@index([userId])
+  @@index([computerReminderAt])
 }
 
 model Invitation {
@@ -359,12 +396,17 @@ model Workspace {
   tokenUsage            TokenUsage[]
   threadSeats           ThreadTeammate[]
   accounts              Account[]
+  includedAiPeriods     IncludedAiPeriod[]
+  includedAiCalls       IncludedAiCall[]
   comments              Comment[]
   connections           Connection[]
   apps                  App[]
   vaultSecrets          VaultSecret[]
   credentials           Credential[]
   credentialGrants      CredentialGrant[]
+  browserProfiles       BrowserProfile[]
+  browserProfileGrants  BrowserProfileGrant[]
+  browserProfileBackups BrowserProfileBackup[]
   grants                Grant[]
   connectionCalls       ConnectionCall[]
   triggers              Trigger[]
@@ -384,6 +426,7 @@ model Workspace {
   chiefDecisions        ChiefDecision[]
   chiefPasses           ChiefPass[]
   goals                 Goal[]
+  connectorLeases       ConnectorLease[]
   replyWatches          ReplyWatch[]
   heldCalls             HeldCall[]
   runnerCommands        RunnerCommand[]
@@ -514,14 +557,18 @@ model Runner {
   @@index([workspaceId])
 }
 
-/// What runs a teammate (Teammate.harness), and a login's CLI (Account.provider: claude_code, codex
-/// or antigravity). pi: Pi, on the login of its model's vendor (loginOf), behind the pi_harness
-/// feature. antigravity: Google's Antigravity CLI on a Google account, behind antigravity_harness.
+/// What runs a teammate (Teammate.harness), and a login's CLI (Account.provider: claude_code, codex,
+/// antigravity or openrouter). pi: Pi, on the login of its model's vendor (loginOf), behind the
+/// pi_harness feature. antigravity: Google's Antigravity CLI on a Google account, behind
+/// antigravity_harness. openrouter: an OpenRouter API key; endpoint: an OpenAI-compatible
+/// endpoint's (Account.endpoint): only an account's, which Pi runs on.
 enum Harness {
   claude_code
   codex
   pi
   antigravity
+  openrouter
+  endpoint
 }
 
 /// chief: the teammate every workspace has one of. It sets up the team and routes work.
@@ -550,15 +597,19 @@ model Teammate {
   /// Per kind of action: allow, ask or deny.
   permissionPolicy      Json                   @default("{}")
   /// Its grant on the workspace library: read and search it, or also save to it.
-  libraryAccess         LibraryAccess          @default(read)
-  archivedAt            DateTime?
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
-  sessions              Session[]
-  threadSeats           ThreadTeammate[]
-  grants                Grant[]
-  credentialGrants      CredentialGrant[]
-  savedCredentials      Credential[]
+  libraryAccess           LibraryAccess          @default(read_write)
+  /// Shared browser profile used by default for this teammate's threads; null uses its private browser.
+  defaultBrowserProfileId String?
+  defaultBrowserProfile   BrowserProfile?        @relation("DefaultBrowserProfile", fields: [defaultBrowserProfileId], references: [id], onDelete: SetNull)
+  archivedAt              DateTime?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+  sessions                Session[]
+  threadSeats             ThreadTeammate[]
+  grants                  Grant[]
+  credentialGrants        CredentialGrant[]
+  browserProfileGrants    BrowserProfileGrant[]
+  savedCredentials        Credential[]
   triggers              Trigger[]
   connectionCalls       ConnectionCall[]
   documents             Document[]
@@ -725,10 +776,20 @@ model Session {
   /// child: a teammate started it from its parent thread (start_child).
   origin               SessionOrigin      @default(member)
   /// The thread it was started from (start_child, or a schedule's run that reports there): out of the
-  /// sidebar, shown in its parent, which its report wakes (src/children.ts). One level only.
+  /// sidebar, shown in its parent, which its report wakes (src/children.ts). Two levels at most
+  /// (SUBTHREAD_DEPTH, docs/sub-threads.md).
   parentId             String?
   parent               Session?           @relation("SessionChildren", fields: [parentId], references: [id], onDelete: Cascade)
   children             Session[]          @relation("SessionChildren")
+  /// The thread at the top of its tree, set on every sub-thread at its start; null at the top, and on
+  /// sub-threads started before it (their parent is the top then). The tree's cap counts by it.
+  rootId               String?
+  /// Every report of it wakes its parent (start_child's wake `each`), not only with the others.
+  wakeEach             Boolean            @default(false)
+  /// A side chat (docs/side-panel.md): a member's conversation beside its parent (parentId), in a tab
+  /// of the parent's panel, on its teammate and computer, in its folder. Out of the sidebar and of
+  /// the sub-thread tree; it never reports.
+  side                 Boolean            @default(false)
   /// The parent's teammate that started it, the one its report wakes.
   parentTeammateId     String?
   /// Its parent waits for its report, with the others it waits for; false for a schedule's run.
@@ -761,6 +822,12 @@ model Session {
   /// The choices card a person dismissed without picking (its tool.started seq): it and those
   /// before it wait on nobody; choices offered after it do (src/choices-waiting.ts).
   choicesDismissedSeq  Int?
+  /// The choices card its events end on with no message after it (its tool.started seq), worked
+  /// out as they are stored, up to choicesThrough (src/choices-waiting.ts). Null: none.
+  choicesSeq           Int?
+  /// The lastSeq choicesSeq is true at. When it is not lastSeq (a thread from before it, or one
+  /// an older API wrote to), the card is looked for in its events, and noted here then.
+  choicesThrough       Int?               @default(0)
   /// Highest contiguous event sequence number stored.
   lastSeq              Int                @default(0)
   /// Its events up to this one are kept cold, in the bucket (src/cold-events.ts): the heavy ones
@@ -777,6 +844,18 @@ model Session {
   movedSeq             Int?
   /// How hard its teammates think (ThreadSpec.effort): low, medium, high, xhigh or max. Null: the harness's default.
   effort               String?
+  /// The harness and model its starting teammate runs on in it, instead of its own (threadRun).
+  /// Null: the teammate's own.
+  harness              String?
+  model                String?
+  /// The thread's lastSeq when its pick was saved (saveThreadRun): a turn started before it had
+  /// ended then, as a pick is saved only between turns. Null: never picked.
+  runSeq               Int?
+  /// Shared browser profile active for this thread; null inherits the teammate's default (unless browserPrivate is true).
+  browserProfileId     String?
+  browserProfile       BrowserProfile?    @relation(fields: [browserProfileId], references: [id], onDelete: SetNull)
+  /// Explicitly forces the teammate's private browser, overriding Teammate.defaultBrowserProfileId.
+  browserPrivate       Boolean            @default(false)
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
   events               SessionEvent[]
@@ -831,8 +910,9 @@ model Session {
   /// A run's thread stays out of the sidebar's Threads until a person first takes part in it
   /// (a message, a takeover, a pin): then this is set, and it stays there.
   surfacedAt           DateTime?
-  /// Started by a rule on a mailbox (an email trigger): out of the sidebar's Threads, like a
-  /// playbook's run, until a person takes part in it or it needs one (surfacedAt).
+  /// Started by a rule on a mailbox (an email trigger), or a silent routine's run (Schedule.quiet):
+  /// out of the sidebar's Threads, like a playbook's run, until a person takes part in it or it
+  /// needs one (surfacedAt).
   quiet                Boolean            @default(false)
   /// Emails it received or sent through Brigade's own addresses (the Email App).
   mailMessages         MailMessage[]
@@ -883,6 +963,7 @@ model Session {
   @@index([triggerId, conversationKey])
   @@index([scheduleId, createdAt])
   @@index([parentId, createdAt])
+  @@index([rootId])
   @@index([reportDueAt])
   @@index([playbookRunId])
   @@index([workspaceId, doneAt])
@@ -976,12 +1057,24 @@ model Schedule {
   nextRunAt              DateTime?
   /// Why the last firing could not start; cleared by the next one that does.
   lastError              String?
+  /// A firing its computer missed, being off (src/offline-runs.ts): the latest one's time and that
+  /// computer. It runs once the computer is back; cleared by the next run that starts.
+  missedAt               DateTime?
+  missedComputerId       String?
   /// Its runs start in this project. Reporting to a thread, it is that thread's project, kept in step when the thread moves.
   projectId              String?
   project                Project?              @relation(fields: [projectId], references: [id], onDelete: SetNull)
   /// Set when made from a thread to report there: each run is a child of that thread (src/children.ts).
   parentSessionId        String?
   parentSession          Session?              @relation("ScheduleParent", fields: [parentSessionId], references: [id], onDelete: SetNull)
+  /// The harness and model each run starts its teammate on (Session.harness, model). Null: the teammate's own.
+  harness                String?
+  model                  String?
+  /// How hard its runs think (Session.effort). Null: the harness's default.
+  effort                 String?
+  /// Silent: its runs start quiet (Session.quiet), out of the sidebar, Today and notifications
+  /// until a person takes part or one needs a person. Its failures still reach its owner.
+  quiet                  Boolean               @default(false)
   createdAt              DateTime              @default(now())
   updatedAt              DateTime              @updatedAt
   sessions               Session[]             @relation("ScheduleRuns")
@@ -1238,6 +1331,27 @@ model Wakeup {
   @@index([sessionId, status])
 }
 
+/// A connector's change in progress on one object at a provider (a Google Play app's edit), so
+/// two calls never overlap on it: one holds it until it is done, or until `until` if it died.
+model ConnectorLease {
+  id             String     @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  workspace      Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connectionId   String
+  connection     Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// What it guards at the provider, whichever connection or workspace reaches it, e.g.
+  /// google_play:com.example.app: the same Play app is one lease for every Brigade account.
+  key            String     @unique
+  /// The call holding it.
+  holder         String
+  /// Moved on while its call runs; a lease a dead call left goes after it.
+  until          DateTime
+
+  @@index([workspaceId])
+  @@index([connectionId])
+}
+
 /// An email a teammate sent from a thread: a reply in its conversation wakes that thread, until
 /// `until`. Another email in the conversation moves `until` on; cancelling sets it to now.
 model ReplyWatch {
@@ -1438,13 +1552,28 @@ model Account {
   label          String
   /// Reported by the harness after sign-in. Never the credential.
   email          String?
+  /// An OpenAI-compatible endpoint's (provider endpoint): { baseUrl, models }, its address and the
+  /// models its `/models` listed at its last sign-in. Never its key, which only its computer keeps.
+  endpoint       Json?
   plan           String?
+  /// Which subscription under that email (src/subscriptions.ts): Claude's organization id, the
+  /// ChatGPT account Codex's limits are counted on. Null until its CLI said (a Claude token can't tell).
+  vendorOrg      String?
   status         AccountStatus       @default(unverified)
   /// Out of usage until this time; another account of the member is used meanwhile.
   exhaustedUntil DateTime?
+  /// Its removal began (Change address): from then on a sign-in's outcome is not written to it,
+  /// nor does a new one start, and only its removal goes on (routes/accounts.ts).
+  removingAt     DateTime?
   isDefault      Boolean             @default(false)
   lastUsage      Json?
   lastUsageAt    DateTime?
+  /// The model Claude Code ran on this account when Brigade asked for none (its own default), as
+  /// its latest such turn named it (src/usage.ts). Null until one ran.
+  defaultModel   String?
+  /// AI included (src/included-ai.ts): an OpenRouter account that comes with the workspace's plan,
+  /// on its cloud computer, with no key of its own anywhere. Pi runs it through the API's proxy.
+  included       Boolean             @default(false)
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   sessions       Session[]
@@ -1657,6 +1786,8 @@ enum ConnectorKind {
   google_analytics
   /// Google Ads, on Brigade's Google client (no developer token), behind the google_ads feature.
   google_ads
+  /// Google Play (Play Console), on Brigade's Google client, behind the google_play feature.
+  google_play
   /// Brigade's own addresses on its mail domain (mails.brigade.lol), received and sent through
   /// Resend with Brigade's key: an agent's address, or a project's inbox. No credential.
   email
@@ -1759,6 +1890,7 @@ model Connection {
   grants            Grant[]
   calls             ConnectionCall[]
   toolAccounts      ToolAccount[]
+  leases            ConnectorLease[]
   replyWatches      ReplyWatch[]
   triggers          Trigger[]
   subscriptions     Subscription[]
@@ -2247,6 +2379,8 @@ model DocumentPin {
   documentId     String
   document       Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
   pinnedAt       DateTime  @default(now())
+  /// Where it sits under Pinned, in the same order as ThreadPin.position.
+  position       Int       @default(0)
 
   @@id([memberId, documentId])
   @@index([documentId])
@@ -2405,9 +2539,16 @@ model LibraryShare {
   document          Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// The address's secret: random, unguessable (src/library-shares.ts).
   token             String    @unique
-  /// The member who turned it on. No relation: kept once they leave.
+  /// The member who turned it on, or last chose what an app's link may call: an app's link acts
+  /// as them. No relation: kept once they leave.
   createdByMemberId String?
   createdAt         DateTime  @default(now())
+  /// An app's link (docs/apps.md, Public links): the read operations its page may call for anyone
+  /// with the link, as the sharer picked them, `[{ connectionId, operation }]`. Null: none.
+  appOperations     Json?
+  /// The app's files (codeHashOf) when they were picked: once the app changes, its public calls
+  /// are refused until a member picks them again.
+  appRevision       String?
 
   @@index([workspaceId])
 }
@@ -3321,6 +3462,12 @@ model ThreadFollow {
   follower       Session   @relation("ThreadFollower", fields: [followerId], references: [id], onDelete: Cascade)
   /// When the followed thread's report reached the follower; a new report clears it.
   deliveredAt    DateTime?
+  /// A thread at the top (it keeps no report): the followed thread's lastSeq when it was followed;
+  /// only a turn end after it is news (docs/sub-threads.md).
+  fromSeq        Int?
+  /// A thread at the top: the seq of the last turn end the follower heard, or that the sweep found
+  /// it up to date at. By sequence, never by a computer's clock.
+  deliveredSeq   Int?
   createdAt      DateTime  @default(now())
 
   @@unique([sessionId, followerId])
@@ -3848,6 +3995,64 @@ model TeammateBackup {
   @@index([workspaceId])
 }
 
+/// A shared Chrome browser profile on the workspace's cloud computer: one Chrome under its own
+/// Linux user (`bp-<id>`), shared by authorized teammates via a host-side filtered CDP relay so
+/// teammates never read the profile's cookies on disk or see each other's tabs.
+model BrowserProfile {
+  id               String                 @id @default(cuid())
+  organizationId   String
+  workspaceId      String
+  workspace        Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name             String
+  /// Optional guidance shown to teammates using this profile (e.g. account rules, rate limits).
+  notes            String?
+  /// `all`: every teammate may use it; `selected`: only teammates with a BrowserProfileGrant.
+  access           String                 @default("selected")
+  /// Only one thread at a time may drive this browser (e.g. anti-bot sensitive accounts like Reddit).
+  oneThreadAtATime Boolean                @default(false)
+  createdByMemberId String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  grants           BrowserProfileGrant[]
+  defaultFor       Teammate[]             @relation("DefaultBrowserProfile")
+  sessions         Session[]
+  backup           BrowserProfileBackup?
+
+  @@index([workspaceId])
+}
+
+/// Permission for one teammate to use one shared browser profile.
+model BrowserProfileGrant {
+  id             String         @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  profileId      String
+  profile        BrowserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  teammateId     String
+  teammate       Teammate       @relation(fields: [teammateId], references: [id], onDelete: Cascade)
+  createdAt      DateTime       @default(now())
+
+  @@unique([profileId, teammateId])
+  @@index([workspaceId])
+  @@index([teammateId])
+}
+
+/// A shared browser profile's encrypted sign-in backup in R2 (`profile-backups/<profileId>/browser.bin`).
+model BrowserProfileBackup {
+  id             String         @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  profileId      String         @unique
+  profile        BrowserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  computerId     String
+  size           BigInt
+  takenAt        DateTime       @default(now())
+
+  @@index([workspaceId])
+}
+
 /// An account's login files on its cloud computer (a Claude token, Codex's auth.json), encrypted
 /// with the vault's key, kept as they change so a computer that replaces this one is signed in.
 model AccountLoginBackup {
@@ -4062,4 +4267,56 @@ model InitiativeValue {
   at             DateTime   @default(now())
 
   @@index([initiativeId, at])
+}
+
+/// AI included (src/included-ai.ts, docs/included-ai.md): a workspace's credits for one billing
+/// period of its AI included plan, and what its calls spent of them. Calls under way hold what
+/// they may cost (IncludedAiCall), so that calls at once never spend more than is left.
+model IncludedAiPeriod {
+  id             String           @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The paid period, as Stripe says (billing.ts includedPeriod).
+  start          DateTime
+  end            DateTime
+  /// What the period includes, and what settled calls cost, in millionths of a USD.
+  creditMicros   Int
+  spentMicros    Int              @default(0)
+  /// Stop new reservations if a provider billed more than the call held.
+  blockedAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  calls          IncludedAiCall[]
+
+  @@unique([workspaceId, start])
+}
+
+/// One call through the AI included proxy: what it reserved before going out, then what it cost.
+/// One left unsettled (its Worker ended mid-answer) is charged what it reserved once stale.
+model IncludedAiCall {
+  id                 String           @id @default(cuid())
+  organizationId     String
+  workspaceId        String
+  workspace          Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  periodId           String
+  period             IncludedAiPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  computerId         String
+  /// OpenRouter's model id, and its generation id once its answer named it.
+  model              String
+  generationId       String?
+  reservedMicros     Int
+  /// Null until settled.
+  costMicros         Int?
+  /// Evidence for support. Provider spend can exceed the capped workspace debit.
+  settlement         String?
+  providerCostMicros BigInt?
+  upstreamStatus     Int?
+  inputTokens        Int?
+  outputTokens       Int?
+  createdAt          DateTime         @default(now())
+  settledAt          DateTime?
+
+  @@index([periodId, settledAt])
+  @@index([workspaceId, createdAt])
 }

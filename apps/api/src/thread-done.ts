@@ -12,6 +12,7 @@ import { audit } from './audit.js'
 import { reportOf } from './children.js'
 import { Prisma, scoped, type Scope, type ScopedDb } from './db.js'
 import { hubs, threadUpdated } from './hub.js'
+import { closeThreadMail } from './mail/outcomes.js'
 import { refreshOpenPulls } from './pull-requests.js'
 import type { WorkspaceScope } from './scope.js'
 import { rootIdOf } from './thread-root.js'
@@ -243,13 +244,15 @@ export async function completeThread(
     status: string
     origin: string
     parentId: string | null
+    /** A side chat (src/side-chats.ts) is declared done as a thread at the top is. */
+    side?: boolean
     playbookRunId: string | null
     updatedAt: Date
   },
   teammate: { id: string },
   op: DoneOperation,
 ): Promise<object | { error: string }> {
-  if (session.parentId || session.origin === 'child')
+  if ((session.parentId && !session.side) || session.origin === 'child')
     return {
       error: 'A child thread is not declared done: call `report` with what you found, once.',
     }
@@ -322,6 +325,8 @@ export async function completeThread(
     target: { type: 'thread', id: session.id },
     data: { summary: op.summary },
   })
+  // Its mail is done with it: the Inbox's In progress holds only work under way.
+  await closeThreadMail(scope, session.id)
   changed(scope, session)
   return {
     done: { summary: op.summary, at: at.toISOString() },
@@ -359,6 +364,7 @@ export async function markDone(
     target: { type: 'thread', id: thread.id },
     ...(summary ? { data: { summary } } : {}),
   })
+  await closeThreadMail(scope, thread.id)
   changed(scope, thread)
 }
 

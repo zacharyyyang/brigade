@@ -160,9 +160,47 @@ async function approvedInThread(
 
 /**
  * Replace a credential's secret, keeping the one before so it can be restored.
- * `value` is the kind's secret field; any other stored field stays.
+ * `value` is the kind's secret field, `fields` those of its more fields sent again (the others
+ * stay); unsent, each stays as stored.
  */
-export async function replaceCredentialSecret(db: ScopedDb, scope: Scope, row: Row, value: string) {
+export async function replaceCredentialSecret(
+  db: ScopedDb,
+  scope: Scope,
+  credential: Pick<Row, 'id'>,
+  value: string | undefined,
+  fields?: Record<string, string>,
+) {
+  await withCredentialLock(db, credential.id, (tx) =>
+    replaceLocked(tx, scope, credential.id, value, fields),
+  )
+}
+
+/**
+ * One change to a credential's secret at a time: each reads, merges and writes it (and the one
+ * kept to restore) whole, so two at once would put back what the other changed.
+ */
+export function withCredentialLock<T>(
+  db: ScopedDb,
+  credentialId: string,
+  work: (tx: ScopedDb) => Promise<T>,
+): Promise<T> {
+  return db.$transaction(async (raw) => {
+    const tx = raw as unknown as ScopedDb
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`credential:${credentialId}`}, 0))`
+    return work(tx)
+  })
+}
+
+/** replaceCredentialSecret, under the credential's lock: its row read again there. */
+export async function replaceLocked(
+  db: ScopedDb,
+  scope: Scope,
+  credentialId: string,
+  value: string | undefined,
+  fields?: Record<string, string>,
+) {
+  const row = await db.credential.findFirst({ where: { id: credentialId } })
+  if (!row) throw new Error('Credential not found')
   const stored = await openSecret<CredentialSecret>(db, scope, row.vaultSecretId)
   if (row.previousVaultSecretId) await replaceSecret(db, scope, row.previousVaultSecretId, stored)
   else {
@@ -171,7 +209,8 @@ export async function replaceCredentialSecret(db: ScopedDb, scope: Scope, row: R
   }
   await replaceSecret(db, scope, row.vaultSecretId, {
     ...stored,
-    [SECRET_FIELD[row.kind]]: value,
+    ...(value !== undefined ? { [SECRET_FIELD[row.kind]]: value } : {}),
+    ...(fields && Object.keys(fields).length ? { fields: { ...stored.fields, ...fields } } : {}),
   })
 }
 
@@ -391,7 +430,8 @@ export async function handleCredentialRequest(
             reason: `${teammate.name} asks to ${what}. ${
               chiefsWord && access.withoutAsking
                 ? "It acts on Chief's answer in your name: what it uses waits for you."
-                : 'Nobody mentioned it in this thread.'
+                : // A teammate's word (Chief passing it on from another thread) is no person's.
+                  'No person has given it in this thread yet.'
             }${request.purpose ? ` ${request.purpose}` : ''}`,
             always: true,
             payload: {

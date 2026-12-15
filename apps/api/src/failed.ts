@@ -7,16 +7,16 @@
 // one archived, nor a playbook's run nobody joined (out of the sidebar, as in GET /threads), nor
 // a routine's run (its routine waits instead, below). Not while the runner may still try it again
 // on its own either: after an error that passes (retriedOnItsOwn), it waits once that error is
-// RETRY_GRACE_MS old, so a turn that comes back on its own a minute later never made a sound.
+// retryGrace old, so a turn that comes back on its own a minute later never made a sound.
 // It waits on whoever started it, unless they put it away for later, and only while recent:
 // Home, the sidebar and pushes look back RECENT_FAILURES (failedThreadsOf). The boards, which
 // every member shares, take it whoever started it (failedWaitingAmong).
 //
 // A routine waits on its owner when its last firing could not start (its lastError), unless the
 // question ticket that firing opened is still open (schedules.ts, fire: that ticket waits
-// instead), or when its latest run failed, with the same grace, unless that run's thread was
+// instead; for a computer that was off, its computer's ticket, which names it: offline-runs.ts), or when its latest run failed, with the same grace, unless that run's thread was
 // archived or its owner put it away for later (failingRoutines).
-import { RETRY_GRACE_MS, retriedOnItsOwn } from '@brigade/contracts'
+import { retriedOnItsOwn, retryGrace } from '@brigade/contracts'
 import type { Prisma, ScopedDb } from './db.js'
 import { latestEvents } from './latest-events.js'
 
@@ -53,7 +53,7 @@ export function errorLine(data: unknown): string | null {
 
 /**
  * Since when a failed thread waits on a person, from its last error event: at once, unless the
- * runner tries it again on its own (a passing error), then RETRY_GRACE_MS later. A thread that
+ * runner tries it again on its own (a passing error), then retryGrace later. A thread that
  * never ran (its computer offline) has no error event: from its last change.
  */
 export function failure(
@@ -65,7 +65,7 @@ export function failure(
   const message = (lastError.data as { message?: unknown } | null)?.message
   const passes = typeof message === 'string' && retriedOnItsOwn(message)
   return {
-    at: passes ? new Date(lastError.at.getTime() + RETRY_GRACE_MS) : lastError.at,
+    at: passes ? new Date(lastError.at.getTime() + retryGrace(message)) : lastError.at,
     error,
   }
 }
@@ -155,38 +155,75 @@ export type FailingRoutine = Failure & {
   couldNotStart: boolean
 }
 
+/** A routine's run, as its failure is read: where it reports and who put it away, now. */
+const runSelect = (now = new Date()) =>
+  ({
+    id: true,
+    scheduleId: true,
+    createdAt: true,
+    status: true,
+    parentId: true,
+    archivedAt: true,
+    updatedAt: true,
+    laters: { where: { until: { gt: now } }, select: { memberId: true } },
+    parent: {
+      select: {
+        laters: { where: { until: { gt: now } }, select: { memberId: true } },
+      },
+    },
+  }) satisfies Prisma.SessionSelect
+
+/**
+ * Each of these routines' latest run, by routine. Two queries that each return a row per routine:
+ * a relation read with `take: 1` would load every run of every routine (Prisma cuts the list after
+ * reading it), a cost that grows with each firing.
+ */
+async function latestRuns(db: ScopedDb, scheduleIds: string[]) {
+  const runs = new Map<string, Prisma.SessionGetPayload<{ select: ReturnType<typeof runSelect> }>>()
+  if (!scheduleIds.length) return runs
+  const latest = await db.session.groupBy({
+    by: ['scheduleId'],
+    where: { scheduleId: { in: scheduleIds } },
+    _max: { createdAt: true },
+  })
+  const at = new Map(latest.map((l) => [l.scheduleId, l._max.createdAt?.getTime()]))
+  const pairs = latest.flatMap((l) =>
+    l.scheduleId && l._max.createdAt
+      ? [{ scheduleId: l.scheduleId, createdAt: l._max.createdAt }]
+      : [],
+  )
+  if (!pairs.length) return runs
+  const found = await db.session.findMany({
+    // Each routine's own latest time: a run of one at another's time is not read.
+    where: { OR: pairs },
+    // Two runs of a routine created in the same millisecond: one of them, always the same.
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+    select: runSelect(),
+  })
+  for (const run of found)
+    if (
+      run.scheduleId &&
+      !runs.has(run.scheduleId) &&
+      at.get(run.scheduleId) === run.createdAt.getTime()
+    )
+      runs.set(run.scheduleId, run)
+  return runs
+}
+
 /** Each routine's failure, waiting yet or not; `where` narrows to one owner's. */
 async function routineFailures(db: ScopedDb, where: { ownerMemberId?: string }) {
-  const schedules = await db.schedule.findMany({
+  const found = await db.schedule.findMany({
     where: {
       pausedAt: null,
       ...(where.ownerMemberId ? { ownerMemberId: where.ownerMemberId } : {}),
     },
-    select: {
-      id: true,
-      title: true,
-      ownerMemberId: true,
-      lastError: true,
-      updatedAt: true,
-      sessions: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-        select: {
-          id: true,
-          status: true,
-          parentId: true,
-          archivedAt: true,
-          updatedAt: true,
-          laters: { where: { until: { gt: new Date() } }, select: { memberId: true } },
-          parent: {
-            select: {
-              laters: { where: { until: { gt: new Date() } }, select: { memberId: true } },
-            },
-          },
-        },
-      },
-    },
+    select: { id: true, title: true, ownerMemberId: true, lastError: true, updatedAt: true },
   })
+  const latest = await latestRuns(
+    db,
+    found.map((s) => s.id),
+  )
+  const schedules = found.map((s) => ({ ...s, run: latest.get(s.id) }))
   const notStarted = schedules.filter((s) => s.lastError)
   // The question ticket a firing that could not start opened: while open, it waits instead.
   const [asked, runs] = await Promise.all([
@@ -195,7 +232,11 @@ async function routineFailures(db: ScopedDb, where: { ownerMemberId?: string }) 
           where: {
             type: 'question',
             status: 'open',
-            OR: notStarted.map((s) => ({ payload: { path: ['scheduleId'], equals: s.id } })),
+            // A routine's own, or its computer's when that was off (offline-runs.ts).
+            OR: notStarted.flatMap((s) => [
+              { payload: { path: ['scheduleId'], equals: s.id } },
+              { payload: { path: ['scheduleIds'], array_contains: [s.id] } },
+            ]),
           },
           select: { payload: true },
         })
@@ -203,7 +244,7 @@ async function routineFailures(db: ScopedDb, where: { ownerMemberId?: string }) 
     failuresOf(
       db,
       schedules.flatMap((s) => {
-        const run = s.sessions[0]
+        const run = s.run
         const putAway = (run?.laters ?? [])
           .concat(run?.parent?.laters ?? [])
           .some((l) => l.memberId === s.ownerMemberId)
@@ -211,9 +252,14 @@ async function routineFailures(db: ScopedDb, where: { ownerMemberId?: string }) 
       }),
     ),
   ])
-  const ticketed = new Set(asked.map((t) => (t.payload as { scheduleId?: string }).scheduleId))
+  const ticketed = new Set(
+    asked.flatMap((t) => {
+      const p = t.payload as { scheduleId?: string; scheduleIds?: string[] }
+      return [...(p.scheduleId ? [p.scheduleId] : []), ...(p.scheduleIds ?? [])]
+    }),
+  )
   return schedules.flatMap((s): FailingRoutine[] => {
-    const run = s.sessions[0]
+    const run = s.run
     const failed = run && runs.get(run.id)
     const of = {
       scheduleId: s.id,

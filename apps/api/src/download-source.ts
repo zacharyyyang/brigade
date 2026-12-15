@@ -1,9 +1,9 @@
 // Where a guest of Brigade.app came from (docs/analytics.md, "Downloads"). The site's download
 // button tells the API where the visit came from (POST /api/downloads, its utm_* and referrer as
 // for a sign-up); the API keeps it a few days under a keyed hash of the visitor's IP address. When
-// Brigade.app then makes a guest with nothing to say where they came from, a download from the
-// same address in those days gives it, marked `fromDownload` (a guess: one address can be several
-// people). The address itself is never kept.
+// a sign-up then has nothing to say where it came from (Brigade.app's: a guest, or the browser
+// tab the app opens to sign in), a download from the same address in those days gives it, marked
+// `fromDownload` (a guess: one address can be several people). The address itself is never kept.
 import { createHmac } from 'node:crypto'
 import { env } from './config.js'
 import { prisma } from './db.js'

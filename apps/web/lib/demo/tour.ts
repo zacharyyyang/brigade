@@ -258,18 +258,17 @@ const listLine = (text: string) =>
 const listLink = (title: string) => byText('a[href^="/app/lists/"]', title)
 
 /**
- * The `list` walkthrough (docs/demo.md): in Lists, the cursor adds a line to the launch checklist
+ * The `list` walkthrough (docs/demo.md): in the pinned list, the cursor adds a line to the launch checklist
  * and hands it to Riley; the line shows Riley's thread, then the pull request; the cursor merges
  * it from the thread, and back in the list the line is ticked, under Recently done too.
  */
 async function playList(stage: Stage, story: (typeof STORIES)['list']) {
   const { signal } = stage
-  // Lists, then the launch checklist.
-  const lists = await waitFor(() => last('a[href="/app/lists"]'), signal)
+  // The launch checklist, pinned in the sidebar (lib/demo/server.ts).
+  const list = await waitFor(() => listLink(story.list), signal)
   stage.cursor.hidden = false
   await sleep(900, signal)
-  await press(stage, lists)
-  await press(stage, await waitFor(() => listLink(story.list), signal))
+  await press(stage, list)
 
   // A line at its end, typed a word at a time. Through the editor itself: with the page's
   // selection, Safari typed into the line above.

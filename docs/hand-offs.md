@@ -20,6 +20,9 @@ hands out. It replaced the Tasks board (below).
 - **Where it came from stays.** `Session.startedFromId` names the thread that started it: its
   details link back there (From …), and that thread may write in it later.
 - **message_thread writes in a thread it started, a thread its teammate works in, or a child.**
+  A thread it started is one this thread started, or one its teammate started (start_thread) from
+  another of its threads for the same person: a setup that went on in a second thread still reaches
+  the threads the first one handed out.
   Headed with who wrote it and from where (`threadComment`, the words the Tasks board's comments
   used, so old ones read the same), under the starter's rights to write there; it reopens the
   thread if it was done. A thread its teammate works in is one at the top (not a child, not a
@@ -55,6 +58,14 @@ hands out. It replaced the Tasks board (below).
   work), and starts a child thread only for what must outlive its turn, is for another teammate or
   may need a person. The rules are in the session instructions (`bigGoals` in
   `apps/runner/src/instructions.ts`).
+- **A new goal that builds on undelivered work is a child.** A goal that comes up in a thread goes
+  to a thread of its own only when it stands alone (for code, from the default branch). When it
+  builds on the thread's work not yet delivered (its unmerged branch, a draft not yet approved) or
+  changes the same code, it is a child thread (`start_child`, with the branch in `repos`): the
+  parent brings its later changes over, decides which pull request merges first, and is done only
+  once the child reported. A side chat started from a side panel's unmerged branch went to a
+  thread of its own: nobody kept the two branches in step, and the panel's thread lost sight of
+  it. Neither kind sees the conversation, so sharing a context is never the reason to choose one.
 
 ## The Tasks board, and why it went
 

@@ -1,10 +1,12 @@
 'use client'
 // Billing: the workspace's plan. Brigade is free on members' own machines (Free); Brigade Cloud,
-// per workspace, adds the cloud computer: Max without a limit of hours, Starter for a number of
-// hours a month. Owners and admins subscribe through Stripe Checkout, move from Starter to Max
-// in Stripe's portal, and manage the subscription (card, invoices, cancel) there.
-import type { BillingResponse } from '@brigade/contracts'
-import { Check, Cloud, Gauge, Laptop } from 'lucide-react'
+// per workspace, adds the cloud computer: Your own AI (the `starter` tier) for a number of hours
+// a month on the members' own Claude or ChatGPT plan, with its free trial; AI included, the same
+// hours with monthly AI credits and no AI account needed; Max without a limit of hours
+// (lib/plans.ts). Owners and admins subscribe through Stripe Checkout, move from Your own AI to
+// Max in Stripe's portal, and manage the subscription (card, invoices, cancel) there.
+import type { BillingResponse, IncludedAiStatus } from '@brigade/contracts'
+import { Check, Cloud, Gauge, Laptop, Layers } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { isAdmin, useDashboard } from '@/components/dashboard'
 import { ActivityIndicator } from '@/components/ui/activity-indicator'
@@ -12,17 +14,24 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { hoursTone } from '@/components/cloud-hours-banner'
 import { Progress } from '@/components/ui/progress'
-import { api, openStripe, subscribeToCloud, upgradeToCloud, useApi } from '@/lib/api'
-import { useSettingsParams } from '@/lib/settings-dialog'
+import { api, openStripe, startTrial, subscribeToCloud, upgradeToCloud, useApi } from '@/lib/api'
+import {
+  INCLUDED_CREDITS,
+  PLAN_INFO as PLANS,
+  TRIAL_DAYS,
+  trialLeft,
+  trialLine,
+  trialOf,
+  type Tier,
+  type Trial,
+} from '@/lib/plans'
+import { openSettings, useSettingsParams } from '@/lib/settings-dialog'
 import { cn } from '@/lib/utils'
 
-type Tier = 'cloud' | 'starter'
-
-/** Each plan's name, where the page names the workspace's own plan. */
-const PLANS: Record<Tier, { name: string }> = {
-  starter: { name: 'Starter' },
-  // The tier's code name stays `cloud` (src/billing.ts PLANS): people see Max.
-  cloud: { name: 'Max' },
+const TIER_ICONS: Record<Tier, ReactNode> = {
+  starter: <Gauge />,
+  included: <Layers />,
+  cloud: <Cloud />,
 }
 
 /** Where Checkout charges in euros (Stripe picks by the customer's country): the euro zone. */
@@ -58,9 +67,9 @@ type Offer = {
 }
 
 /**
- * The three plans side by side: Free, where every workspace starts, then the two Cloud plans,
- * each opening with the plan below it and what it adds. Only what the product does: check a
- * line against the code before changing it.
+ * The plans side by side: Free, where every workspace starts, then the Cloud plans, each opening
+ * with the plan below it and what it adds (AI included, where the API offers it, stands beside
+ * Your own AI). Only what the product does: check a line against the code before changing it.
  */
 const OFFERS: Offer[] = [
   {
@@ -79,10 +88,10 @@ const OFFERS: Offer[] = [
   },
   {
     key: 'starter',
-    name: 'Starter',
-    icon: <Gauge />,
-    amount: 15,
-    audience: 'Always-on teammates at the lowest price',
+    name: PLANS.starter.name,
+    icon: TIER_ICONS.starter,
+    amount: PLANS.starter.amount,
+    audience: 'Always-on teammates on your Claude or ChatGPT plan',
     includes: 'Free',
     headline: 'A cloud computer for 100 hours a month',
     features: [
@@ -94,12 +103,26 @@ const OFFERS: Offer[] = [
     ],
   },
   {
+    key: 'included',
+    name: PLANS.included.name,
+    icon: TIER_ICONS.included,
+    amount: PLANS.included.amount,
+    audience: 'No Claude or ChatGPT account needed',
+    includes: 'Free',
+    headline: 'A cloud computer for 100 hours a month',
+    features: [
+      `$${INCLUDED_CREDITS} of AI credits every month`,
+      'No automatic overages: work pauses when credits run out',
+      'Teammates keep working with your laptop closed',
+    ],
+  },
+  {
     key: 'cloud',
-    name: 'Max',
-    icon: <Cloud />,
-    amount: 99,
+    name: PLANS.cloud.name,
+    icon: TIER_ICONS.cloud,
+    amount: PLANS.cloud.amount,
     audience: 'For a team that works around the clock',
-    includes: 'Starter',
+    includes: PLANS.starter.name,
     headline: 'A cloud computer with no hour limit, 24/7',
     features: ['Priority support'],
   },
@@ -111,9 +134,13 @@ const day = (iso: string) =>
 /** What the plan's status means for the workspace, in a line. */
 function standing(plan: NonNullable<BillingResponse['plan']>) {
   if (plan.complimentary) return 'Included by Brigade'
-  if (plan.status === 'past_due') return 'Payment failed: update your card to keep it'
-  if (plan.status === 'trialing' && plan.periodEnd) return `Trial until ${day(plan.periodEnd)}`
+  if (plan.status === 'past_due')
+    return plan.active
+      ? 'Payment failed. Update your card to keep Cloud running.'
+      : 'Cloud is paused. Update your card to complete your first payment.'
   if (plan.cancelAt) return `Ends on ${day(plan.cancelAt)}`
+  if (plan.status === 'trialing' && plan.periodEnd)
+    return `Trial ends and billing starts on ${day(plan.periodEnd)}`
   if (plan.active && plan.periodEnd) return `Renews on ${day(plan.periodEnd)}`
   if (plan.active) return 'Active'
   return 'Ended'
@@ -127,7 +154,7 @@ function PlanHead({ tier, line, dot }: { tier: Tier; line: ReactNode; dot?: bool
         aria-hidden
         className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary [&_svg]:size-5"
       >
-        {tier === 'starter' ? <Gauge /> : <Cloud />}
+        {TIER_ICONS[tier]}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-semibold">{PLANS[tier].name}</span>
@@ -148,8 +175,14 @@ function PlanHead({ tier, line, dot }: { tier: Tier; line: ReactNode; dot?: bool
   )
 }
 
-/** Starter's hours this period: how many the cloud computer ran, and when they start over. */
-function Hours({ hours }: { hours: NonNullable<NonNullable<BillingResponse['plan']>['hours']> }) {
+/** The plan's hours this period: how many the cloud computer ran, and when they start over. */
+function Hours({
+  hours,
+  tier,
+}: {
+  hours: NonNullable<NonNullable<BillingResponse['plan']>['hours']>
+  tier: Tier
+}) {
   const left = hours.used < hours.included
   const used = Math.min(hours.used, hours.included)
   const tone = hoursTone(hours.used, hours.included)
@@ -171,9 +204,62 @@ function Hours({ hours }: { hours: NonNullable<NonNullable<BillingResponse['plan
       <p className="text-[0.8125rem] leading-snug text-muted-foreground">
         {left
           ? 'Hours count while the cloud computer is on. It goes to sleep 30 minutes after teammates finish, and wakes when they have work.'
-          : 'This month’s hours are used up: the cloud computer sleeps, and teammates’ work waits for it, until they start over or you upgrade.'}
+          : tier === 'starter'
+            ? 'This month’s hours are used up: the cloud computer sleeps, and teammates’ work waits for it, until they start over or you upgrade.'
+            : 'This month’s hours are used up: the cloud computer sleeps, and teammates’ work waits for it, until they start over.'}
       </p>
     </div>
+  )
+}
+
+/**
+ * Your own AI's free trial, while no plan is active: waiting for Claude or ChatGPT on the cloud
+ * computer, under way (days and hours left), or ended, with cloud work paused.
+ */
+function TrialStatus({ trial, now }: { trial: Trial; now: number }) {
+  const active = trial.status === 'active'
+  const left = active ? trialLeft(trial, now) : null
+  return (
+    <Card className="max-w-xl gap-4 px-6 py-5">
+      <div className="flex items-start gap-4">
+        <span
+          aria-hidden
+          className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary [&_svg]:size-5"
+        >
+          <Gauge />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="font-semibold">{PLANS.starter.name} · free trial</span>
+          <span className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span
+              aria-hidden
+              className={cn(
+                'size-2 shrink-0 rounded-full',
+                trial.status === 'expired' ? 'bg-muted-foreground/40' : 'bg-primary',
+              )}
+            />
+            {trialLine(trial, now)}
+          </span>
+        </div>
+      </div>
+      {left && (
+        <Progress
+          value={left.share * 100}
+          aria-label="Free trial used"
+          className={left.share >= 1 ? 'bg-destructive/20' : undefined}
+          indicatorClassName={left.share >= 1 ? 'bg-destructive' : undefined}
+        />
+      )}
+      {trial.status === 'pending' && (
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => openSettings('/app/computers')}
+        >
+          Connect on the cloud computer
+        </Button>
+      )}
+    </Card>
   )
 }
 
@@ -224,7 +310,17 @@ export default function BillingPage() {
   const plan = data?.plan
   const active = !!plan?.active
   const tier: Tier = plan?.tier ?? 'cloud'
+  const credits = useApi<IncludedAiStatus>(
+    active && tier === 'included' ? '/included-ai' : null,
+  ).data
   const currency = useCurrency()
+  const trial = trialOf(data)
+  // The trial's days go by without an event: read the time on each load.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => setNow(Date.now()), [data])
+  // Your own AI's trial runs (or waits for its sign-in): Free is no longer all there is.
+  const onTrial = trial?.status === 'pending' || trial?.status === 'active'
+  const offers = OFFERS.filter((offer) => offer.key !== 'included' || data?.aiIncludedAvailable)
 
   return (
     <div className="flex flex-col gap-7">
@@ -254,13 +350,26 @@ export default function BillingPage() {
         <Card className="max-w-xl px-6 py-5 text-sm text-muted-foreground">
           Billing is off on this Brigade server: the cloud computer, when there is one, is included.
         </Card>
-      ) : active ? (
+      ) : plan && (active || plan.status === 'past_due') ? (
         <Card className="max-w-xl gap-5 px-6 py-5">
-          <PlanHead tier={tier} line={standing(plan)} dot />
-          {plan.hours && <Hours hours={plan.hours} />}
+          <PlanHead tier={tier} line={standing(plan)} dot={active} />
+          {plan.hours && <Hours hours={plan.hours} tier={tier} />}
+          {tier === 'included' && (
+            <p className="text-[0.8125rem] leading-snug text-muted-foreground">
+              {credits?.active ? (
+                <strong className="block text-foreground">
+                  ${Math.floor(credits.remainingUsd * 100) / 100} of ${credits.creditUsd} in AI
+                  credits left
+                </strong>
+              ) : (
+                <>Includes ${INCLUDED_CREDITS} of AI credits each month. </>
+              )}
+              When credits run out, work pauses until renewal. No automatic overages.
+            </p>
+          )}
           {admin && !plan.complimentary && (
             <div className="flex flex-wrap gap-2">
-              {tier === 'starter' && (
+              {active && tier === 'starter' && (
                 <Button disabled={busy} onClick={() => void go('upgrade', () => upgradeToCloud())}>
                   {opening === 'upgrade' && <ActivityIndicator label="Opening Stripe" />}
                   Upgrade to Max · $99
@@ -291,10 +400,17 @@ export default function BillingPage() {
               )}
             </p>
           )}
-          <div className="grid max-w-4xl gap-4 md:grid-cols-3">
-            {OFFERS.map((offer) => {
+          {trial && trial.status !== 'pending' && <TrialStatus trial={trial} now={now} />}
+          <div
+            className={cn(
+              'grid gap-4',
+              offers.length > 3 ? 'max-w-3xl sm:grid-cols-2' : 'max-w-4xl md:grid-cols-3',
+            )}
+          >
+            {offers.map((offer) => {
               const current = offer.key === 'free'
-              const featured = offer.key === 'cloud'
+              // AI included where offered, else Max.
+              const featured = offer.key === (offers.length > 3 ? 'included' : 'cloud')
               return (
                 <Card
                   key={offer.key}
@@ -340,9 +456,29 @@ export default function BillingPage() {
                     ))}
                   </ul>
                   {current ? (
-                    <Button variant="outline" className="mt-auto" disabled>
-                      Current plan
-                    </Button>
+                    !onTrial && (
+                      <Button variant="outline" className="mt-auto" disabled>
+                        Current plan
+                      </Button>
+                    )
+                  ) : offer.key === 'starter' &&
+                    admin &&
+                    (data.trialAvailable || trial?.status === 'pending') ? (
+                    <div className="mt-auto flex flex-col gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Card required. {currency}15/month after 7 days unless canceled. Includes 10
+                        trial hours.
+                      </p>
+                      <Button
+                        className="mt-auto"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void go('trial', () => startTrial('billing'))}
+                      >
+                        {opening === 'trial' && <ActivityIndicator />}
+                        Start {TRIAL_DAYS}-day free trial
+                      </Button>
+                    </div>
                   ) : (
                     admin && (
                       <Button
@@ -363,8 +499,10 @@ export default function BillingPage() {
             })}
           </div>
           <p className="max-w-4xl text-[0.8125rem] leading-snug text-muted-foreground">
-            Teammates run on your own Claude or ChatGPT plan, and your provider bills you for it. A
-            cloud hour counts while the cloud computer is on; it goes to sleep 30 minutes after
+            {offers.some((offer) => offer.key === 'included')
+              ? `Except on ${PLANS.included.name}, which comes with its AI credits, teammates run on your own Claude or ChatGPT plan, and your provider bills you for it.`
+              : 'Teammates run on your own Claude or ChatGPT plan, and your provider bills you for it.'}{' '}
+            A cloud hour counts while the cloud computer is on; it goes to sleep 30 minutes after
             teammates finish. Switch or cancel anytime.
           </p>
         </div>

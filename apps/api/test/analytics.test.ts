@@ -262,6 +262,11 @@ test('the funnel and feature events carry what the plan names', () => {
   )
   assert.equal(one('pull_request.merged', { method: 'squash' })[0]!.properties.by, 'button')
   assert.equal(one('project.created', { repositories: ['a', 'b'] })[0]!.properties.repo_count, 2)
+  assert.deepEqual(
+    one('account.added', { provider: 'claude_code' }),
+    [],
+    'adding an account in signing_in is not connected yet',
+  )
   assert.deepEqual(one('thread.renamed', { title: 'x' }), [], 'an action not mapped sends nothing')
 })
 
@@ -576,6 +581,45 @@ test(
 )
 
 test(
+  "a sign-up in the browser tab Brigade.app opens takes the download's source, not one that has its own",
+  { skip },
+  async () => {
+    const { rememberDownload, visitorOf } = await import('../src/download-source.js')
+    const ip = `192.0.2.${Math.floor(Math.random() * 200) + 1}`
+    await rememberDownload(ip, { utm_source: 'macaiapps', lp: '/' })
+    const headers = new Headers({ 'cf-connecting-ip': ip })
+
+    // A sign-up from its own campaign keeps it, and leaves the download for the next one.
+    const own = { id: randomUUID(), email: `own-${run}@example.com` }
+    emails.push(own.email)
+    await prisma.user.create({ data: { ...own, name: 'Own' } })
+    await analytics.recordSignup(own, {
+      path: '/sign-in/email-otp',
+      body: { signupSource: { utm_source: 'reddit', lp: '/' } },
+      headers,
+    })
+    const kept = await prisma.user.findUniqueOrThrow({ where: { id: own.id } })
+    assert.equal((kept.attribution as { source?: string }).source, 'reddit')
+    assert.equal(await prisma.downloadSource.count({ where: { visitor: visitorOf(ip)! } }), 1)
+
+    // One with nothing to say (the app's tab), with a code or Google, takes the download's.
+    const app = { id: randomUUID(), email: `app-${run}@example.com` }
+    emails.push(app.email)
+    await prisma.user.create({ data: { ...app, name: 'App' } })
+    await analytics.recordSignup(app, { path: '/callback/google', body: {}, headers })
+    const saved = await prisma.user.findUniqueOrThrow({ where: { id: app.id } })
+    assert.deepEqual(saved.attribution, {
+      channel: 'other',
+      source: 'macaiapps',
+      landingPage: '/',
+      fromDownload: true,
+      method: 'google',
+    })
+    assert.equal(await prisma.downloadSource.count({ where: { visitor: visitorOf(ip)! } }), 0)
+  },
+)
+
+test(
   'a direct download clears an earlier source, and two guests at once take a download once',
   { skip },
   async () => {
@@ -600,5 +644,363 @@ test(
     assert.equal(taken.filter(Boolean).length, 1)
     assert.equal(taken.find(Boolean)?.source, 'macaiapps')
     assert.equal(await count(), 0)
+  },
+)
+
+test(
+  'a failed sign-in says why, the step it reached, its computer and how long it ran, never its error',
+  { skip },
+  async () => {
+    withKey()
+    const organizationId = `org-signin-${run}`
+    const user = await prisma.user.create({
+      data: { id: `u-signin-${run}`, name: 'x', email: `signin-${run}@example.com` },
+    })
+    emails.push(user.email)
+    await prisma.organization.create({
+      data: { id: organizationId, name: organizationId, slug: organizationId },
+    })
+    try {
+      const workspace = await prisma.workspace.create({ data: { organizationId, name: 'w' } })
+      const member = await prisma.member.create({
+        data: { id: `m-signin-${run}`, organizationId, userId: user.id, role: 'owner' },
+      })
+      const computer = await prisma.computer.create({
+        data: {
+          organizationId,
+          workspaceId: workspace.id,
+          memberId: member.id,
+          kind: 'member_machine',
+          name: 'PC',
+          status: 'running',
+        },
+      })
+      await prisma.runner.create({
+        data: {
+          organizationId,
+          workspaceId: workspace.id,
+          computerId: computer.id,
+          tokenHash: `hash-${run}`,
+          platform: 'win32-x64',
+        },
+      })
+      analytics.trackSignInStarted({
+        memberId: member.id,
+        computerId: computer.id,
+        account: { provider: 'codex' },
+      })
+      analytics.trackSignInFailed(
+        {
+          memberId: member.id,
+          computerId: computer.id,
+          account: { provider: 'codex' },
+          last: { state: 'installing' },
+          startedAt: Date.now() - 42_000,
+        },
+        'removed',
+      )
+      analytics.trackAccountConnected(
+        {
+          memberId: member.id,
+          computerId: computer.id,
+          account: { provider: 'codex' },
+          startedAt: Date.now() - 15_000,
+        },
+        'sign_in',
+      )
+      await analytics.flushAnalytics()
+      const started = events().find((e) => e.event === 'ai_sign_in_started')!
+      assert.equal(started.distinct_id, user.id)
+      assert.equal(started.properties.provider, 'codex')
+      assert.equal(started.properties.kind, 'own_machine')
+      assert.equal(started.properties.os, 'windows')
+      assert.deepEqual(started.properties.$groups, { workspace: workspace.id })
+
+      const failed = events().find((e) => e.event === 'ai_sign_in_failed')!
+      assert.equal(failed.distinct_id, user.id)
+      assert.equal(failed.properties.provider, 'codex')
+      assert.equal(failed.properties.reason, 'removed')
+      assert.equal(failed.properties.step, 'installing')
+      assert.equal(failed.properties.kind, 'own_machine')
+      assert.equal(failed.properties.os, 'windows')
+      assert.ok(Math.abs(Number(failed.properties.duration_s) - 42) <= 2)
+      assert.deepEqual(failed.properties.$groups, { workspace: workspace.id })
+
+      const connected = events().find((e) => e.event === 'ai_account_connected')!
+      assert.equal(connected.distinct_id, user.id)
+      assert.equal(connected.properties.provider, 'codex')
+      assert.equal(connected.properties.method, 'sign_in')
+      assert.equal(connected.properties.kind, 'own_machine')
+      assert.equal(connected.properties.os, 'windows')
+      assert.equal(connected.properties.first, true)
+      assert.ok(Math.abs(Number(connected.properties.duration_s) - 15) <= 2)
+      assert.deepEqual(connected.properties.$groups, { workspace: workspace.id })
+
+      // Machine logins discovered by the runner emit ai_account_connected on creation and when
+      // returning from needs_sign_in, never on a routine reconnect while already ready.
+      sent.length = 0
+      const { inHub } = await import('../src/hub/context.js')
+      const { syncMachineLogins } = await import('../src/hub/thread-events.js')
+      const hubMaps = new Map<string, Map<string, unknown>>()
+      const hub = {
+        workspaceId: workspace.id,
+        durable: (key: string) => {
+          if (!hubMaps.has(key)) hubMaps.set(key, new Map())
+          return hubMaps.get(key)!
+        },
+      } as never
+      await inHub(hub, async () => {
+        await syncMachineLogins(computer, member.id, [{ provider: 'claude_code', loggedIn: true }])
+        await analytics.flushAnalytics()
+        const firstMachine = events().filter((e) => e.event === 'ai_account_connected')
+        assert.equal(firstMachine.length, 1)
+        assert.equal(firstMachine[0]!.properties.provider, 'claude_code')
+        assert.equal(firstMachine[0]!.properties.method, 'machine')
+        assert.equal(firstMachine[0]!.properties.first, false)
+        assert.equal(firstMachine[0]!.properties.duration_s, undefined)
+
+        sent.length = 0
+        await syncMachineLogins(computer, member.id, [{ provider: 'claude_code', loggedIn: true }])
+        await analytics.flushAnalytics()
+        assert.equal(
+          events().filter((e) => e.event === 'ai_account_connected').length,
+          0,
+          'routine reconnect emits nothing',
+        )
+
+        await syncMachineLogins(computer, member.id, [{ provider: 'claude_code', loggedIn: false }])
+        await syncMachineLogins(computer, member.id, [{ provider: 'claude_code', loggedIn: true }])
+        await analytics.flushAnalytics()
+        const back = events().filter((e) => e.event === 'ai_account_connected')
+        assert.equal(back.length, 1, 'signing back in on the machine emits once')
+        assert.equal(back[0]!.properties.method, 'machine')
+
+        // Dropped socket during a machine Claude sign-in: hello announces loggedIn: true alongside
+        // the kept sign-in, then the runner replays account.login.done. Coordinated to emit once
+        // as sign_in (never both machine and sign_in).
+        const { beginLogin, cancelLogin, loginsLost, startLogin } = await import('../src/logins.js')
+        const { noteLogin } = await import('../src/hub/runner-messages.js')
+        const { WorkspaceHub } = await import('../src/hub/workspace-hub.js')
+        const { PROTOCOL_VERSION } = await import('@brigade/contracts')
+        const machineClaude = await prisma.account.findFirstOrThrow({
+          where: { computerId: computer.id, provider: 'claude_code', source: 'machine' },
+        })
+        await prisma.account.update({
+          where: { id: machineClaude.id },
+          data: { status: 'signing_in' },
+        })
+        const replayMaps = new Map<string, Map<string, unknown>>()
+        const replayHub = {
+          workspaceId: workspace.id,
+          durable: (key: string) => {
+            if (!replayMaps.has(key)) replayMaps.set(key, new Map())
+            return replayMaps.get(key)!
+          },
+          sendToMember: () => undefined,
+          notifyList: () => undefined,
+        } as never
+        const replayConn = {
+          id: 'conn-replay',
+          computerId: computer.id,
+          organizationId,
+          workspaceId: workspace.id,
+        } as never
+        await inHub(replayHub, async () => {
+          const active = beginLogin({
+            accountId: machineClaude.id,
+            memberId: member.id,
+            computerId: computer.id,
+            account: { id: machineClaude.id, provider: 'claude_code', source: 'machine' } as never,
+          })
+          sent.length = 0
+          await syncMachineLogins(
+            computer,
+            member.id,
+            [{ provider: 'claude_code', loggedIn: true }],
+            new Set([active.loginId]),
+          )
+          await analytics.flushAnalytics()
+          assert.equal(
+            events().filter((e) => e.event === 'ai_account_connected').length,
+            0,
+            'hello with a kept sign-in leaves the transition to finishLogin',
+          )
+          await noteLogin(replayHub, replayConn, {
+            type: 'account.login.done',
+            loginId: active.loginId,
+            ok: true,
+          })
+          await analytics.flushAnalytics()
+          const replayed = events().filter((e) => e.event === 'ai_account_connected')
+          assert.equal(replayed.length, 1, 'replayed result counts once')
+          assert.equal(replayed[0]!.properties.method, 'sign_in')
+
+          // Even when syncMachineLogins wins without keptSignIns (e.g. machine.logins beats
+          // account.login.done), finishLogin still writes identity without emitting a second event.
+          await prisma.account.update({
+            where: { id: machineClaude.id },
+            data: { status: 'signing_in', email: null },
+          })
+          const raced = beginLogin({
+            accountId: machineClaude.id,
+            memberId: member.id,
+            computerId: computer.id,
+            account: { id: machineClaude.id, provider: 'claude_code', source: 'machine' } as never,
+          })
+          sent.length = 0
+          await syncMachineLogins(computer, member.id, [
+            { provider: 'claude_code', loggedIn: true },
+          ])
+          await noteLogin(replayHub, replayConn, {
+            type: 'account.login.done',
+            loginId: raced.loginId,
+            ok: true,
+            email: 'replayed@example.com',
+          })
+          await analytics.flushAnalytics()
+          const racedEvents = events().filter((e) => e.event === 'ai_account_connected')
+          assert.equal(racedEvents.length, 1, 'at most one event even when sync wins the race')
+          assert.equal(racedEvents[0]!.properties.method, 'machine')
+          assert.equal(
+            (await prisma.account.findUniqueOrThrow({ where: { id: machineClaude.id } })).email,
+            'replayed@example.com',
+          )
+        })
+
+        // Overlapping hellos discovering a new machine login create one row and emit once.
+        sent.length = 0
+        await Promise.all([
+          syncMachineLogins(computer, member.id, [{ provider: 'antigravity', loggedIn: true }]),
+          syncMachineLogins(computer, member.id, [{ provider: 'antigravity', loggedIn: true }]),
+        ])
+        await analytics.flushAnalytics()
+        assert.equal(
+          await prisma.account.count({
+            where: { computerId: computer.id, provider: 'antigravity', source: 'machine' },
+          }),
+          1,
+        )
+        assert.equal(events().filter((e) => e.event === 'ai_account_connected').length, 1)
+
+        // Queued cloud sign-in: emits ai_sign_in_started only when flushQueue actually sends it,
+        // never while merely queued or if cancelled before the runner connects.
+        const cloud = await prisma.computer.create({
+          data: {
+            organizationId,
+            workspaceId: workspace.id,
+            kind: 'cloud',
+            name: 'Cloud',
+            status: 'stopped',
+          },
+        })
+        await prisma.runner.create({
+          data: {
+            organizationId,
+            workspaceId: workspace.id,
+            computerId: cloud.id,
+            tokenHash: `hash-cloud-${run}`,
+            platform: 'linux x64',
+          },
+        })
+        const wsHub = new WorkspaceHub(workspace.id, {
+          hibernates: false,
+          schedule() {},
+          cancel() {},
+          load: () => undefined,
+          save() {},
+          persist() {},
+        })
+        wsHub.sendToMember = () => undefined
+        // Mark restarting so dispatch queues without waking a cloud provider in tests.
+        ;(wsHub as unknown as { restarting: Map<string, { until: number }> }).restarting.set(
+          cloud.id,
+          { until: Date.now() + 60_000 },
+        )
+        const sentToRunner: string[] = []
+        await inHub(wsHub, async () => {
+          sent.length = 0
+          await startLogin(
+            {
+              accountId: `acct-cloud-${run}`,
+              memberId: member.id,
+              computerId: cloud.id,
+              account: { id: `acct-cloud-${run}`, provider: 'claude_code', source: 'brigade' },
+            },
+            cloud,
+          )
+          await analytics.flushAnalytics()
+          assert.equal(
+            events().filter((e) => e.event === 'ai_sign_in_started').length,
+            0,
+            'queued cloud start emits nothing until delivered to a runner',
+          )
+          const queuedIds = wsHub.queuedLoginIds(cloud.id)
+          assert.equal(queuedIds.length, 1)
+          assert.equal(loginsLost(cloud.id, queuedIds).length, 0)
+
+          // A second login queued and cancelled before the runner arrives never emits or sends.
+          await startLogin(
+            {
+              accountId: `acct-cloud-cancel-${run}`,
+              memberId: member.id,
+              computerId: cloud.id,
+              account: {
+                id: `acct-cloud-cancel-${run}`,
+                provider: 'codex',
+                source: 'brigade',
+              },
+            },
+            cloud,
+          )
+          cancelLogin(`acct-cloud-cancel-${run}`)
+          await analytics.flushAnalytics()
+
+          ;(wsHub as unknown as { restarting: Map<string, unknown> }).restarting.delete(cloud.id)
+          const cloudConn = {
+            kind: 'runner' as const,
+            id: 'conn-cloud',
+            runnerId: 'runner-cloud',
+            computerId: cloud.id,
+            organizationId,
+            workspaceId: workspace.id,
+            connectedAt: Date.now(),
+            protocolVersion: PROTOCOL_VERSION,
+            socket: { send: (text: string) => void sentToRunner.push(text), close() {} } as never,
+            heardAt: Date.now(),
+            queue: Promise.resolve(),
+            retries: new Map(),
+            warnedInline: false,
+          }
+          wsHub.runners.set(cloud.id, cloudConn)
+          sent.length = 0
+          await wsHub.flushQueue(cloud.id, cloudConn)
+          await analytics.flushAnalytics()
+          const delivered = events().filter((e) => e.event === 'ai_sign_in_started')
+          assert.equal(delivered.length, 1, 'delivered queued start emits once')
+          assert.equal(delivered[0]!.properties.provider, 'claude_code')
+          assert.equal(delivered[0]!.properties.kind, 'cloud')
+          assert.equal(delivered[0]!.properties.os, 'linux')
+          assert.equal(
+            sentToRunner.filter((t) => t.includes('account.login.start')).length,
+            1,
+            'cancelled queued start was not sent',
+          )
+        })
+      })
+
+      // A first meeting shown: its kind alone.
+      analytics.trackLater(
+        analytics.personOfMember(member.id),
+        'first_meeting_viewed',
+        { organizationId, workspaceId: workspace.id },
+        { feature: 'onboarding', kind: 'setup' },
+      )
+      await analytics.flushAnalytics()
+      const viewed = events().find((e) => e.event === 'first_meeting_viewed')!
+      assert.equal(viewed.distinct_id, user.id)
+      assert.equal(viewed.properties.kind, 'setup')
+    } finally {
+      await prisma.organization.deleteMany({ where: { id: organizationId } })
+    }
   },
 )

@@ -6,6 +6,7 @@ import { gmail } from './gmail.js'
 import { github } from './github.js'
 import { googleCalendar } from './google-calendar.js'
 import { googleAds } from './google-ads.js'
+import { googlePlay } from './google-play.js'
 import { metaAds } from './meta-ads.js'
 import { googleAnalytics } from './google-analytics.js'
 import { googleCloud } from './google-cloud.js'
@@ -38,6 +39,7 @@ export const connectors: Partial<Record<ConnectorDefinition['kind'], ConnectorDe
   google_search_console: googleSearchConsole,
   google_analytics: googleAnalytics,
   google_ads: googleAds,
+  google_play: googlePlay,
   meta_ads: metaAds,
   stripe,
   github,
@@ -98,6 +100,7 @@ export const triggerCatalog = () =>
         'google_search_console',
         'google_analytics',
         'google_ads',
+        'google_play',
         'meta_ads',
         'stripe',
         'github',
@@ -138,7 +141,7 @@ export const triggerCatalog = () =>
 
 /**
  * The built-in Apps, as the dashboard shows them. One App asks for one consent:
- * Gmail, Google Calendar, Drive, Docs, Sheets, Search Console, Analytics and Ads are Apps of their
+ * Gmail, Google Calendar, Drive, Docs, Sheets, Search Console, Analytics, Ads and Play are Apps of their
  * own, each with its own Google sign-in.
  * personal: an account someone connects is theirs by default (reach mine).
  */
@@ -212,6 +215,16 @@ export const appCatalog: Record<
       'Campaign, ad group, keyword, search term and ad reports, and changes to budgets, statuses, keywords, negative keywords and ads.',
     developer: 'Google',
     category: 'Marketing',
+    personal: true,
+  },
+  // Behind the google_play feature until the androidpublisher and playdeveloperreporting scopes
+  // pass Google's verification.
+  google_play: {
+    name: 'Google Play',
+    description:
+      'Android releases and staged rollouts, store listings and screenshots, reviews and replies, in-app products and subscriptions, and crash and ANR rates, in Play Console.',
+    developer: 'Google',
+    category: 'Developer tools',
     personal: true,
   },
   // Behind the meta_ads feature until Brigade's Meta app passes business verification and App

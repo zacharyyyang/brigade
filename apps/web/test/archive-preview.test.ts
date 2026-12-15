@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TOOL_SUFFIX } from '@brigade/contracts'
 import { archiveBytes, archiveEntries } from '../lib/archive-preview'
 import { documentLink } from '../lib/document-link'
 import { zipFiles } from '../lib/zip'
@@ -33,11 +32,10 @@ test('archive lists names without extracting files and bounds output', async () 
   await assert.rejects(archiveBytes(new Response(new Uint8Array(8388609))))
 })
 
-// An app's folder ends in TOOL_SUFFIX: `.tool` on this branch, `.webapp` once Tools became Apps.
 test('app and design mentions keep the file panel route even with an entry ID', () => {
   for (const label of [
-    `Film/review${TOOL_SUFFIX}`,
-    `Film/review${TOOL_SUFFIX}/index.html`,
+    'Film/review.webapp',
+    'Film/review.webapp/index.html',
     'Film/demo.design/index.html',
   ]) {
     assert.equal(

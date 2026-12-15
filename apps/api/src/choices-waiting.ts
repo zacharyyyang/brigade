@@ -13,8 +13,11 @@
 // joined, nor once the thread is archived or done. It waits on whoever started the thread,
 // unless they put it away for later; the boards, which every member shares, take it whoever
 // started it.
+//
+// Suggested next-step replies (SUGGEST_REPLIES_TOOL, a `replies` block) wait on a person the same
+// way, at once (this fork; upstream leaves them to Home's loose ends): a teammate escalates with
+// them too. A thread note, or a pull request merged or closed, after them settles them.
 import {
-  bareToolName,
   type Choices,
   OFFER_CHOICES_TOOL,
   safeChoices,
@@ -23,11 +26,13 @@ import {
   SUGGEST_REPLIES_TOOL,
   THREAD_NOTE_SOURCE,
 } from '@brigade/contracts'
-import type { Prisma, ScopedDb } from './db.js'
+import { type Prisma, prisma, type ScopedDb } from './db.js'
 
 const DAY = 24 * 60 * 60_000
 /** A choice nobody made waits this long, then closes with its thread, as Stopped does. */
 export const CHOICE_DAYS = STOPPED_DAYS
+/** The highest seq a column holds (a PostgreSQL integer). */
+const LAST_INT = 2_147_483_647
 /** Threads whose events are read in one query: a few, so the query stays small. */
 const CHUNK = 200
 
@@ -51,31 +56,104 @@ export type ChoiceWaiting = {
   directReply?: boolean
 }
 
-/** A thread, with the choices card a person dismissed, if any: it and those before it are closed. */
-type Floor = { id: string; title?: string; choicesDismissedSeq: number | null }
+/**
+ * A thread, with the choices card a person dismissed, if any: it and those before it are closed.
+ * And the card its events end on as noted when they were stored (Session.choicesSeq), true while
+ * choicesThrough is its lastSeq.
+ */
+type Floor = {
+  id: string
+  /** A suggested-replies card asks under the thread's title. */
+  title?: string
+  choicesDismissedSeq: number | null
+  lastSeq: number
+  choicesSeq: number | null
+  choicesThrough: number | null
+}
+
+/** What choicesOf reads of a thread. */
+export const FLOOR = {
+  id: true,
+  title: true,
+  choicesDismissedSeq: true,
+  lastSeq: true,
+  choicesSeq: true,
+  choicesThrough: true,
+} satisfies Prisma.SessionSelect
+
+/** A card offered: a `tool.started` event of OFFER_CHOICES_TOOL or SUGGEST_REPLIES_TOOL. */
+const isOffer = (event: { type: string; toolName?: unknown }) =>
+  event.type === 'tool.started' &&
+  typeof event.toolName === 'string' &&
+  (event.toolName.endsWith(OFFER_CHOICES_TOOL) || event.toolName.endsWith(SUGGEST_REPLIES_TOOL))
+
+/** The labels a suggested-replies card shows, in order: its replies, else its actions' labels. */
+function replyLabels(input: unknown) {
+  const replies = safeReplies(input)
+  if (!replies) return []
+  return (
+    replies.replies.length ? replies.replies : (replies.actions ?? []).map((a) => a.label)
+  ).slice(0, 6)
+}
+
+/** Whether a card's event shows something to answer, as the thread's card reads it. */
+function shows(event: { toolName?: unknown; input?: unknown }) {
+  return String(event.toolName ?? '').endsWith(SUGGEST_REPLIES_TOOL)
+    ? replyLabels(event.input).length > 0
+    : safeChoices(event.input) !== null
+}
 
 /**
- * The choices or suggested-replies card each of these threads ended on that nobody answered:
- * the latest one after the last message, settling note, or dismissal, offered `since` then if given.
+ * The choices card a thread ends on (Session.choicesSeq) once these events of it, in order, come
+ * after `current`: a card it can show waits, until a message comes in. As the thread's card reads
+ * it: one it could not show leaves the one before it.
+ */
+export function choicesAfter(
+  current: number | null,
+  events: { seq: number; event: { type: string } }[],
+): number | null {
+  let seq = current
+  for (const { seq: at, event } of events) {
+    if (event.type === 'message.user') seq = null
+    else if (isOffer(event) && shows(event as { toolName?: unknown; input?: unknown })) seq = at
+  }
+  return seq
+}
+
+/** Its choicesSeq is true: noted as its events were stored. Not before its first event. */
+const noted = (t: Floor) => t.lastSeq > 0 && t.choicesThrough === t.lastSeq
+
+/**
+ * The choices card each of these threads ended on that nobody answered: the latest one after
+ * the last message in it and the card dismissed, offered `since` then if given. Read from the
+ * card each thread noted; a thread that noted none is looked up in its events, a chunk at a time,
+ * and noted then.
  */
 async function choicesOf(db: ScopedDb, threads: Floor[], since: Date | null) {
+  const cards = await notedCards(db, threads.filter(noted))
+  for (let i = 0, rest = threads.filter((t) => !noted(t)); i < rest.length; i += CHUNK)
+    for (const [id, card] of await lookedUp(db, rest.slice(i, i + CHUNK))) cards.set(id, card)
+  const settled = await settledReplies(
+    db,
+    [...cards].filter(([, c]) => c.directReply),
+  )
   const found = new Map<string, ChoiceWaiting>()
-  for (let i = 0; i < threads.length; i += CHUNK)
-    for (const [id, choice] of await chunkChoices(db, threads.slice(i, i + CHUNK), since))
-      found.set(id, choice)
+  for (const t of threads) {
+    const card = cards.get(t.id)
+    if (!card || card.seq <= (t.choicesDismissedSeq ?? -1)) continue
+    if (since && card.at < since) continue
+    if (settled.has(t.id)) continue
+    found.set(t.id, card)
+  }
   return found
 }
 
-async function chunkChoices(db: ScopedDb, threads: Floor[], since: Date | null) {
-  const found = new Map<string, ChoiceWaiting>()
-  if (!threads.length) return found
-  const ids = threads.map((t) => t.id)
-  const [written, notes, closedPulls] = await Promise.all([
-    db.sessionEvent.groupBy({
-      by: ['sessionId'],
-      where: { sessionId: { in: ids }, type: 'message.user' },
-      _max: { seq: true },
-    }),
+/** The threads whose suggested-replies card a later thread note or a closed pull request settled. */
+async function settledReplies(db: ScopedDb, cards: [string, ChoiceWaiting][]) {
+  const settled = new Set<string>()
+  if (!cards.length) return settled
+  const ids = cards.map(([id]) => id)
+  const [notes, closedPulls] = await Promise.all([
     db.sessionEvent.groupBy({
       by: ['sessionId'],
       where: {
@@ -90,16 +168,95 @@ async function chunkChoices(db: ScopedDb, threads: Floor[], since: Date | null) 
       select: { sessionId: true, updatedAt: true, mergedAt: true },
     }),
   ])
-  const after = new Map(threads.map((t) => [t.id, t.choicesDismissedSeq ?? -1]))
-  for (const w of written)
-    after.set(w.sessionId, Math.max(after.get(w.sessionId) ?? -1, w._max.seq ?? -1))
   const noteSeq = new Map(notes.map((n) => [n.sessionId, n._max.seq ?? -1]))
-  const titleById = new Map(threads.map((t) => [t.id, t.title]))
+  for (const [id, card] of cards) {
+    if ((noteSeq.get(id) ?? -1) > card.seq) settled.add(id)
+    else if (closedPulls.some((p) => p.sessionId === id && (p.mergedAt ?? p.updatedAt) > card.at))
+      settled.add(id)
+  }
+  return settled
+}
+
+/** A card's event, as the thread shows it: none when it cannot. */
+function cardOf(
+  offer: { seq: number; at: Date; data: unknown },
+  title?: string,
+): ChoiceWaiting | undefined {
+  const data = offer.data as { toolName?: unknown; input?: unknown } | null
+  if (String(data?.toolName ?? '').endsWith(SUGGEST_REPLIES_TOOL)) {
+    const labels = replyLabels(data?.input)
+    if (!labels.length) return undefined
+    const question = title || 'Next step waiting for your reply'
+    return {
+      seq: offer.seq,
+      at: offer.at,
+      question,
+      directReply: true,
+      choices: { question, options: labels.map((label, i) => ({ id: `reply-${i + 1}`, label })) },
+    }
+  }
+  const choices = safeChoices(data?.input)
+  return choices ? { seq: offer.seq, at: offer.at, question: choices.question, choices } : undefined
+}
+
+/** The cards these threads noted: their events, read by key. */
+async function notedCards(db: ScopedDb, threads: Floor[]) {
+  const cards = new Map<string, ChoiceWaiting>()
+  const offered = threads.filter((t) => t.choicesSeq !== null)
+  for (let i = 0; i < offered.length; i += CHUNK) {
+    const chunk = offered.slice(i, i + CHUNK)
+    const seqOf = new Map(chunk.map((t) => [t.id, t.choicesSeq]))
+    const titleOf = new Map(chunk.map((t) => [t.id, t.title]))
+    const events = await db.sessionEvent.findMany({
+      where: {
+        sessionId: { in: chunk.map((t) => t.id) },
+        seq: { in: [...new Set(chunk.map((t) => t.choicesSeq!))] },
+        type: 'tool.started',
+      },
+      select: { sessionId: true, seq: true, at: true, data: true },
+    })
+    for (const event of events) {
+      if (seqOf.get(event.sessionId) !== event.seq) continue
+      const card = cardOf(event, titleOf.get(event.sessionId))
+      if (card) cards.set(event.sessionId, card)
+    }
+  }
+  return cards
+}
+
+/**
+ * Up to where a thread's events are looked at: its lastSeq, the contiguous events the runner's
+ * note builds on, so the note is true where it says. One stored past a gap is not read until
+ * the gap fills, as the thread shows it. A thread before its first event: all of them.
+ */
+const through = (t: Floor) => (t.lastSeq > 0 ? t.lastSeq : LAST_INT)
+
+/**
+ * The card each of these threads ends on, looked for in their events: the latest one after the
+ * last message in it. Then noted on the thread, unless an event was stored meanwhile; without
+ * touching its updatedAt, which is its activity.
+ */
+async function lookedUp(db: ScopedDb, threads: Floor[]) {
+  const cards = new Map<string, ChoiceWaiting>()
+  if (!threads.length) return cards
+  const written = await db.sessionEvent.groupBy({
+    by: ['sessionId'],
+    where: {
+      OR: threads.map((t) => ({ sessionId: t.id, seq: { lte: through(t) } })),
+      type: 'message.user',
+    },
+    _max: { seq: true },
+  })
+  const after = new Map(written.map((w) => [w.sessionId, w._max.seq ?? -1]))
   // Only what came after each one's last message: one turn or a few, never the whole thread.
   const offers = await db.sessionEvent.findMany({
     where: {
+      OR: threads.map((t) => ({
+        sessionId: t.id,
+        seq: { gt: after.get(t.id) ?? -1, lte: through(t) },
+      })),
+      type: 'tool.started',
       AND: [
-        { OR: threads.map((t) => ({ sessionId: t.id, seq: { gt: after.get(t.id) ?? -1 } })) },
         {
           OR: [
             { data: { path: ['toolName'], string_ends_with: OFFER_CHOICES_TOOL } },
@@ -107,59 +264,31 @@ async function chunkChoices(db: ScopedDb, threads: Floor[], since: Date | null) 
           ],
         },
       ],
-      type: 'tool.started',
-      ...(since ? { at: { gte: since } } : {}),
     },
     orderBy: { seq: 'desc' },
     select: { sessionId: true, seq: true, at: true, data: true },
   })
+  const titleOf = new Map(threads.map((t) => [t.id, t.title]))
   for (const offer of offers) {
-    if (found.has(offer.sessionId)) continue
-    const data = offer.data as { toolName?: unknown; input?: unknown } | null
-    const tool = bareToolName(String(data?.toolName ?? ''))
-    if (tool === OFFER_CHOICES_TOOL) {
-      // As the thread's card reads it: one it could not show does not wait on anyone.
-      const choices = safeChoices(data?.input)
-      if (choices)
-        found.set(offer.sessionId, {
-          seq: offer.seq,
-          at: offer.at,
-          question: choices.question,
-          choices,
-        })
-      continue
-    }
-    if (tool === SUGGEST_REPLIES_TOOL) {
-      // A settling note (e.g. merged PR) or closed PR settles suggested next-step replies.
-      if ((noteSeq.get(offer.sessionId) ?? -1) > offer.seq) continue
-      if (
-        closedPulls.some(
-          (p) => p.sessionId === offer.sessionId && (p.mergedAt ?? p.updatedAt) > offer.at,
-        )
-      )
-        continue
-      const replies = safeReplies(data?.input)
-      if (!replies) continue
-      const labels = [
-        ...replies.replies,
-        // Action-only buttons (merge/preview) have no text reply of their own; still include if no text replies exist.
-        ...(replies.replies.length ? [] : (replies.actions ?? []).map((a) => a.label)),
-      ].slice(0, 6)
-      if (!labels.length) continue
-      const question = titleById.get(offer.sessionId) || 'Next step waiting for your reply'
-      found.set(offer.sessionId, {
-        seq: offer.seq,
-        at: offer.at,
-        question,
-        directReply: true,
-        choices: {
-          question,
-          options: labels.map((label, i) => ({ id: `reply-${i + 1}`, label })),
-        },
-      })
-    }
+    if (cards.has(offer.sessionId)) continue
+    // As the thread's card reads it: one it could not show does not wait on anyone.
+    const card = cardOf(offer, titleOf.get(offer.sessionId))
+    if (card) cards.set(offer.sessionId, card)
   }
-  return found
+  const toNote = threads.filter((t) => t.lastSeq > 0)
+  if (toNote.length)
+    await prisma.$executeRaw`
+      UPDATE "Session" s SET "choicesSeq" = v.seq, "choicesThrough" = v.last
+      FROM unnest(
+        ${toNote.map((t) => t.id)}::text[],
+        ${toNote.map((t) => cards.get(t.id)?.seq ?? null)}::int[],
+        ${toNote.map((t) => t.lastSeq)}::int[]
+      ) AS v(id, seq, last)
+      WHERE s.id = v.id AND s."lastSeq" = v.last
+        AND s."choicesThrough" IS DISTINCT FROM v.last`.catch((error: unknown) =>
+      console.warn(`choices not noted: ${String(error)}`),
+    )
+  return cards
 }
 
 /** Since when a choice nobody made still waits. */
@@ -185,7 +314,7 @@ export async function choicesWaitingAmong(
   if (!sessionIds.length) return new Map()
   const threads = await db.session.findMany({
     where: { id: { in: sessionIds }, ...CHOICE_THREAD },
-    select: { id: true, title: true, choicesDismissedSeq: true },
+    select: FLOOR,
   })
   return choicesOf(db, threads, recent(now))
 }
@@ -214,9 +343,8 @@ export async function choicesWaitingOn(
       updatedAt: { gte: new Date(now.getTime() - CHOICE_DAYS * DAY) },
     },
     select: {
-      id: true,
+      ...FLOOR,
       title: true,
-      choicesDismissedSeq: true,
       teammate: { select: { id: true, name: true } },
     },
   })

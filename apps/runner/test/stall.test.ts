@@ -16,8 +16,11 @@ import { createLocalSandboxSession } from '../src/harness/local-sandbox.js'
 // Read as the module loads: a quiet of a fraction of a second, for the test.
 const STALL_MS = 300
 process.env.BRIGADE_STALL_MS = String(STALL_MS)
+// Open work in a scheduled run: bounded at twice that.
+const WORK_STALL_MS = 600
+process.env.BRIGADE_WORK_STALL_MS = String(WORK_STALL_MS)
 const { HarnessThread } = await import('../src/harness/index.js')
-const { StallWatch, stalledMessage } = await import('../src/harness/stall.js')
+const { StallWatch, stalledMessage, stalledWorkMessage } = await import('../src/harness/stall.js')
 
 type Emit = (part: Record<string, unknown>) => void
 
@@ -57,6 +60,7 @@ async function quietTurn(
   parts: Record<string, unknown>[],
   signal = new AbortController().signal,
   callSchedule: (call: unknown) => Promise<unknown> = async () => ({}),
+  origin?: 'schedule',
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'brigade-stall-'))
   const events: AgentEvent[] = []
@@ -68,6 +72,7 @@ async function quietTurn(
     account: { id: 'acct' },
     connectors: [],
     fallbacks: [],
+    ...(origin ? { origin } : {}),
   } as unknown as ThreadSpec
   const thread = new HarnessThread(
     spec,
@@ -289,6 +294,109 @@ test('quiet while busy is not counted, and counts again from when it ends', () =
     mono += 1
     watch.check()
     assert.equal(stalls.length, 1)
+  } finally {
+    done()
+    watch.stop()
+  }
+})
+
+/** A command run in the foreground, which then sends nothing more. */
+const openCommand = {
+  type: 'tool-call',
+  toolCallId: 'bash-1',
+  toolName: 'bash',
+  input: '{"command":"sleep 14400"}',
+  providerExecuted: true,
+  dynamic: true,
+}
+
+test(
+  'in a scheduled run, a tool call quiet past the bound fails the turn, with an error the thread shows',
+  { timeout: 20_000 },
+  async () => {
+    // On 2026-12-03 a scheduled run's thread showed running with nothing for 4 hours: nobody
+    // watches one, and a call that never returns must not keep it open.
+    const stop = new AbortController()
+    const t = await quietTurn([openCommand], stop.signal, undefined, 'schedule')
+    try {
+      const outcome = await t.outcome
+      assert.equal(outcome.status, 'failed')
+      assert.equal((outcome as { error?: string }).error, stalledWorkMessage(WORK_STALL_MS))
+      assert.deepEqual(t.errors(), [stalledWorkMessage(WORK_STALL_MS)], 'shown once')
+      assert.ok(Date.now() - t.started >= WORK_STALL_MS, 'not before the bound')
+    } finally {
+      stop.abort()
+      await t.outcome
+      await t.cleanup()
+    }
+  },
+)
+
+test(
+  'outside a scheduled run, the same quiet tool call keeps the turn open',
+  { timeout: 20_000 },
+  async () => {
+    const stop = new AbortController()
+    const t = await quietTurn([openCommand], stop.signal)
+    try {
+      await sleep(WORK_STALL_MS * 2)
+      assert.deepEqual(t.errors(), [])
+    } finally {
+      stop.abort()
+      await t.outcome
+      await t.cleanup()
+    }
+  },
+)
+
+test('open work is bounded by the time since the harness last spoke; an approval is not', () => {
+  let mono = 0
+  let busy: boolean | 'work' = 'work'
+  const stalls: string[] = []
+  const watch = new StallWatch({
+    busy: () => busy,
+    onStall: (message) => stalls.push(message),
+    now: () => mono,
+    quietMs: 1000,
+    workQuietMs: 5000,
+  })
+  const done = watch.streaming()
+  try {
+    mono += 4000
+    watch.check()
+    // A part of the stream (a sub-agent's progress, say): the bound counts from it.
+    watch.heard()
+    mono += 4999
+    watch.check()
+    assert.deepEqual(stalls, [])
+    // Waiting on a person's approval: never bounded.
+    busy = true
+    mono += 60_000
+    watch.check()
+    assert.deepEqual(stalls, [])
+    busy = 'work'
+    watch.check()
+    assert.deepEqual(stalls, [stalledWorkMessage(5000)])
+  } finally {
+    done()
+    watch.stop()
+  }
+})
+
+test('without a bound, open work is never a stall', () => {
+  let mono = 0
+  const stalls: string[] = []
+  const watch = new StallWatch({
+    busy: () => 'work',
+    onStall: (message) => stalls.push(message),
+    now: () => mono,
+    quietMs: 1000,
+  })
+  const done = watch.streaming()
+  try {
+    mono += 24 * 3600_000
+    watch.check()
+    assert.deepEqual(stalls, [])
   } finally {
     done()
     watch.stop()

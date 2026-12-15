@@ -2,11 +2,14 @@
 // Each request is checked: from a window of Brigade's, from its top frame, on the dashboard's
 // site; the draft's captures only from the new thread window.
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { setBadge } from './badge.js'
+import { registerBrowser } from './browser.js'
 import * as capture from './capture.js'
 import { closeFind, findAgain, openFind } from './find.js'
 import * as notifications from './notifications.js'
 import { startProviderSignIn } from './provider-sign-in.js'
 import { onDashboard } from './settings.js'
+import { readyVersion, restartToUpdate } from './updates.js'
 import { accountFullName } from './system-name.js'
 import { activeLink } from './workspaces.js'
 import { ctx } from './context.js'
@@ -14,12 +17,22 @@ import { linkInProgress } from './links.js'
 import { dashboardFrame, kindOf, setFrameColors, setNarrow, type WindowKind } from './windows.js'
 
 /** The bridge's version: the dashboard checks it before using what came later. */
-export const BRIDGE_VERSION = 2
+export const BRIDGE_VERSION = 5
 
-function from(event: IpcMainEvent | IpcMainInvokeEvent): WindowKind | undefined {
+/** The kind of Brigade window a request comes from, from its top frame on the dashboard's site. */
+function senderKind(event: IpcMainEvent | IpcMainInvokeEvent): WindowKind | undefined {
   const frame = event.senderFrame
   if (!frame || frame !== event.sender.mainFrame || !onDashboard(frame.url)) return undefined
   return kindOf(event.sender)
+}
+
+/**
+ * The dashboard or new thread window a request comes from. An installed app's window
+ * (app-windows.ts) gets none of this: only `info`, and its badge there.
+ */
+function from(event: IpcMainEvent | IpcMainInvokeEvent): Exclude<WindowKind, 'app'> | undefined {
+  const kind = senderKind(event)
+  return kind === 'app' ? undefined : kind
 }
 
 /** `linked`: the name of the workspace the runner runs for, when there is one. */
@@ -49,6 +62,15 @@ export function registerBridge() {
     .then((name) => (userName = name))
     .catch(() => {})
   ipcMain.on('brigade:info', (event) => {
+    if (senderKind(event) === 'app') {
+      event.returnValue = {
+        window: 'app',
+        platform: process.platform,
+        version: app.getVersion(),
+        bridge: BRIDGE_VERSION,
+      }
+      return
+    }
     const kind = from(event)
     event.returnValue = kind
       ? {
@@ -101,6 +123,16 @@ export function registerBridge() {
     return computerState()
   })
 
+  // A downloaded update, for the dashboard's card, and its Restart (updates.ts).
+  ipcMain.handle('brigade:update:ready', (event) => {
+    if (from(event) !== 'main') throw new Error('Not allowed.')
+    return readyVersion()
+  })
+  ipcMain.handle('brigade:update:restart', async (event) => {
+    if (from(event) !== 'main') throw new Error('Not allowed.')
+    if (readyVersion()) await restartToUpdate()
+  })
+
   ipcMain.handle('brigade:sign-in', async (event) => {
     const kind = from(event)
     if (!kind) throw new Error('Not allowed.')
@@ -129,6 +161,9 @@ export function registerBridge() {
     else if (what === 'close') closeFind()
   })
 
+  // Browser tabs laid over the dashboard's page (browser.ts), for the dashboard window alone.
+  registerBrowser((event) => from(event) === 'main')
+
   // macOS: the page has no room for the traffic lights (too narrow for its sidebar).
   ipcMain.on('brigade:narrow', (event, value: unknown) => {
     if (from(event) === 'main') setNarrow(value === true)
@@ -154,10 +189,11 @@ export function registerBridge() {
     return notifications.disable()
   })
 
-  // What needs the member, on the Dock icon (macOS) or the launcher's (Linux).
+  // What needs the member, on the Dock icon (macOS), the launcher's (Linux) or the taskbar
+  // button (Windows).
   ipcMain.on('brigade:badge', (event, count: unknown) => {
     if (from(event) !== 'main') return
     const n = Number(count)
-    app.setBadgeCount(Number.isInteger(n) && n > 0 ? n : 0)
+    setBadge(Number.isInteger(n) && n > 0 ? n : 0)
   })
 }

@@ -21,6 +21,7 @@ import {
   reinstallScript,
   SETUP_SHA,
   setupScript,
+  startRunnerScript,
   SWAP_BACK,
 } from './cloud-bootstrap.js'
 import { restored } from './cloud-restore.js'
@@ -79,6 +80,10 @@ const state = () =>
     starting: new Set<string>(),
     /** When each last had its runner's service started for it (startRunnerService). */
     runnerStarted: new Map<string, number>(),
+    /** When each last had its runner installed again for it (startRunnerService). */
+    runnerReinstalled: new Map<string, number>(),
+    /** Starts of runners' services under way with the provider: one at a time each. */
+    runnerStarting: new Set<string>(),
     /** Recoveries under way (recoverAway): one at a time each. */
     recovering: new Set<string>(),
   }))
@@ -191,6 +196,15 @@ function refusedByProvider(error: unknown) {
  * (`backing_up`). Once switched, its new VM is the computer's own: it starts as any does, its
  * backups still being put back (`restoring`) or not.
  */
+/** Whether a computer is still `starting` (a start under way was not overtaken by a stop). */
+async function stillStarting(computerId: string) {
+  const computer = await prisma.computer.findUnique({
+    where: { id: computerId },
+    select: { status: true },
+  })
+  return computer?.status === 'starting'
+}
+
 async function stillItsVm(computerId: string, ref: ComputerRef) {
   const computer = await prisma.computer.findUnique({ where: { id: computerId } })
   const current = computer && refOf(computer)
@@ -451,9 +465,13 @@ async function bringUp(computerId: string) {
     )
     // Asked again right before boat resumes it, once a stop it waited on is over: a replacement
     // may have taken the computer to a new VM meanwhile, and its old one must stay off.
-    const started = await cloud.start(ref, { proceed: () => stillItsVm(computer.id, ref) })
+    // And only while it is still starting: a stop meanwhile (its plan ended, say) is not undone
+    // by a resume boat is asked again for.
+    const started = await cloud.start(ref, {
+      proceed: async () => (await stillStarting(computer.id)) && stillItsVm(computer.id, ref),
+    })
     if (started?.cancelled) {
-      console.warn(`start of ${computer.id} cancelled: it is being moved to a new VM`)
+      console.warn(`start of ${computer.id} cancelled: stopped, or moved to a new VM, meanwhile`)
       return 'cancelled' as const
     }
     await runStarted(run, ref.id, started)
@@ -479,7 +497,18 @@ async function bringUp(computerId: string) {
     )
     .catch(async (error) => {
       console.error(`starting ${computer.id} failed: ${await providerReason(error)}`, error)
-      await setStatus(computer, 'error')
+      // Up at its provider all the same (its wait ran out as it came up): running, so its runner's
+      // hello or the idle check takes it from there, rather than down until the next message.
+      // Either way, only while still starting: a stop meanwhile (its plan ended, say) stays.
+      const status = await cloud.status(ref).catch(() => null)
+      if (status === 'running')
+        console.warn(`computer ${computer.id}: its start failed, but it is up at boat: running`)
+      const now = status === 'running' ? 'running' : 'error'
+      const marked = await prisma.computer.updateMany({
+        where: { id: computer.id, status: 'starting' },
+        data: { status: now },
+      })
+      if (marked.count) currentHub(computer.workspaceId).broadcastComputer(computer.id, now)
     })
     .finally(() => starting.delete(computer.id))
 }
@@ -500,7 +529,7 @@ export async function stopWithoutPlan(computer: {
   const access = await cloudAccess(computer.workspaceId)
   if (access.ok) return false
   console.log(
-    `stopping ${computer.id}: ${access.reason === 'hours' ? "its Starter plan's hours are used up" : 'its workspace has no Cloud plan'}`,
+    `stopping ${computer.id}: ${access.reason === 'hours' ? "its plan's hours are used up" : access.reason === 'trial' ? 'its free trial is over' : 'its workspace has no Cloud plan'}`,
   )
   state().keptAlive.delete(computer.id)
   await stopComputer(computer, { type: 'system', id: 'billing' }, { force: true })
@@ -548,7 +577,7 @@ export async function enforcePlans(workspaceId?: string) {
 /** In the hub: the minute's check of a computer whose workspace has no plan (enforcePlans). */
 export async function enforcePlan(computer: Parameters<typeof shutDown>[0]) {
   if (state().provisioning.has(computer.id)) return
-  console.log(`shutting ${computer.id} down: no Cloud plan, or Starter's hours used up`)
+  console.log(`shutting ${computer.id} down: no Cloud plan, its hours used up, or its trial over`)
   await shutDown(computer).catch(async (error) =>
     console.error(`shutting ${computer.id} down failed: ${await providerReason(error)}`, error),
   )
@@ -1020,35 +1049,86 @@ export async function checkIdle(computer: Computer) {
 const RUNNER_LOST_MS = 3 * 60_000
 /** How often, at most, while it stays away. */
 const RUNNER_START_EVERY_MS = 5 * 60_000
+/** How often, at most, its runner is installed again for it: a reinstall that did not help is
+ * not the install's fault, and is not tried again each time it is started. */
+const RUNNER_REINSTALL_EVERY_MS = 60 * 60_000
 
 /**
  * In the hub: a cloud computer up without its runner gets the runner's service started. A resume
  * whose own start of the VM's services failed (boat's "reboot semantics", whose daemon-reload
  * timed out on Nov 1) left the enabled service down, and its threads waiting until the idle stop,
- * or for good with one of them running. Already running, the start changes nothing.
+ * or for good with one of them running. Already running, the start changes nothing. An install
+ * a disk restore left broken (a file of it missing, or a Node.js that does not run) is installed
+ * again (startRunnerScript), at most once every RUNNER_REINSTALL_EVERY_MS, and the team told.
  */
 async function startRunnerService(computer: Computer, ref: ComputerRef) {
   // Its status just changed: its runner may still be on its way.
   if (Date.now() - computer.updatedAt.getTime() < RUNNER_LOST_MS) return
-  const { runnerStarted } = state()
+  const { runnerStarted, runnerReinstalled, runnerStarting } = state()
   if (Date.now() - (runnerStarted.get(computer.id) ?? 0) < RUNNER_START_EVERY_MS) return
+  // A reinstall can take boat's whole 10 minutes for a command: the next one waits for it (the
+  // script also takes a lock on the computer, for a hub that restarted meanwhile).
+  if (runnerStarting.has(computer.id)) return
   runnerStarted.set(computer.id, Date.now())
+  runnerStarting.add(computer.id)
+  try {
+    await startRunnerServiceNow(computer, ref)
+  } finally {
+    runnerStarting.delete(computer.id)
+  }
+}
+
+async function startRunnerServiceNow(computer: Computer, ref: ComputerRef) {
+  const { runnerReinstalled } = state()
   console.warn(`computer ${computer.id} up without its runner: starting its service`)
   const hub = currentHub(computer.workspaceId)
   const sentAt = Date.now()
+  const mayReinstall =
+    Date.now() - (runnerReinstalled.get(computer.id) ?? 0) >= RUNNER_REINSTALL_EVERY_MS
   // Whether boat still gets a command to the machine, which its snapshots do not tell: on Nov 18
   // they went on for 34 minutes after a resume whose machine never ran a command (recoveryStep).
+  // A reply lost on the way leaves a reinstall uncounted, on purpose: the next start installs
+  // again only if the install is still broken, and the script's lock keeps two from overlapping.
+  // Counted, a resumed machine that froze, its commands never ending for its first 15 minutes
+  // or so (Nov 19), would have its broken install left for the hour.
   const result = await provider!
-    .exec(ref, 'sudo systemctl start brigade-runner')
+    .exec(ref, startRunnerScript(env.API_URL, mayReinstall))
     .catch((error: unknown) => {
       hub.noteAwayUnreached(computer.id, sentAt)
       throw error
     })
   hub.noteAwayReached(computer.id)
-  if (result.exitCode !== 0)
+  const lines = result.stdout.split('\n').map((line) => line.trim())
+  if (lines.includes('reinstalling')) runnerReinstalled.set(computer.id, Date.now())
+  if (lines.includes('reinstalled')) {
+    console.warn(`computer ${computer.id}: its runner's install was broken, installed again`)
+    noteFailure(
+      'cloud:runner-reinstalled',
+      new Error(`computer ${computer.id}: runner install broken, installed again`),
+      { workspaceId: computer.workspaceId },
+    )
+    await audit({
+      organizationId: computer.organizationId,
+      workspaceId: computer.workspaceId,
+      actor: { type: 'system', id: 'brigade' },
+      action: 'runner.reinstalled',
+      target: { type: 'computer', id: computer.id },
+    })
+    return
+  }
+  if (result.exitCode !== 0) {
     console.error(
       `starting the runner on ${computer.id} failed (${result.exitCode}): ${result.stderr.slice(-2000)}`,
     )
+    if (lines.includes('reinstalling'))
+      noteFailure(
+        'cloud:runner-reinstall-failed',
+        new Error(
+          `computer ${computer.id}: runner install broken, reinstall failed (exit ${result.exitCode})`,
+        ),
+        { workspaceId: computer.workspaceId },
+      )
+  }
 }
 
 /**

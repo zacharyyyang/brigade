@@ -54,7 +54,7 @@ request leaves the browser; a reload starts over.
   (fix a customer's bug, the default), `feature` (ship a requested feature and announce it),
   `call` (prep a sales call), `payment` (chase a failed payment) and `list` (work through a
   list). The first four ask a teammate from Today, then press what waits for a person (a merge,
-  an email) until the teammate's last reply; `list` starts in Lists (below). The landing page
+  an email) until the teammate's last reply; `list` starts from the launch checklist, pinned in the sidebar (below). The landing page
   picks one with the buttons above its window (`components/landing/live-demo.tsx`), with shorter
   labels in a window narrower than 1100px, where the long ones do not fit.
 - **What needs a computer** (the app preview, a teammate's screen, a terminal) shows
@@ -139,7 +139,7 @@ visitor, signed in as Ada) asks a teammate from Today, the teammate's side plays
   PostHog; the cursor allows the agenda to Jo.
 - `payment`: Sam finds why Globex's payment failed; the cursor allows the email with the link
   to pay with a new card.
-- `list`: in Lists, the cursor opens Acme's launch checklist, adds "Add a changelog page linked
+- `list`: the cursor opens Acme's launch checklist from the sidebar, where the demo pins it, adds "Add a changelog page linked
   from the footer" at its end and hands it to Riley (Hand to, then Riley in the dialog). Riley's
   thread opens, and the cursor stays there while Riley works: the list has nothing to show
   meanwhile. It merges #155 there, then goes back to the list, where the line is ticked ("PR #155,
@@ -152,7 +152,7 @@ key in the frame stops it (not a scroll: scrolling the landing page with the poi
 frame sends its wheel there, and stopped the walkthrough of a visitor who only scrolled past), and a violet "Your turn · click around" pill offers a replay (Today
 again, `/app?tour=<story>`, which starts the demo over). A thread the visitor started lives in memory:
 reloaded on its address, the demo opens Today instead (`lib/demo/install.ts`). It finds what to click by what the page shows (the teammate menu,
-"Merge #153", "Merge #154", "Allow", Lists, "Hand to", the hand-off dialog's teammate, a line's
+"Merge #153", "Merge #154", "Allow", the pinned list, "Hand to", the hand-off dialog's teammate, a line's
 chips, the Done filter): a change to those labels needs the same change in `lib/demo/tour.ts`.
 In a document, it puts the caret, adds the line, types and selects through the editor itself,
 which registers a handle while it shows a document in the demo (`lib/demo/editor-handle.ts`): with

@@ -1,15 +1,32 @@
 // Library files behind their public links (src/library-shares.ts, docs/public-links.md): read by
 // anyone with the link, without a session. Each answer is the file as it is now, never cached, and
 // kept out of search engines. A design's page itself is on the sandbox origin (designs.ts).
-import { LIBRARY_READ_MAX } from '@brigade/contracts'
+import {
+  LIBRARY_READ_MAX,
+  PublicToolQuery,
+  PublicToolFiles,
+  PublicToolOperations,
+  PublicToolState,
+} from '@brigade/contracts'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { serveAsset } from '../assets.js'
-import { designTitle } from '../designs.js'
+import { sharedDesign } from '../designs.js'
 import { readLibraryFile } from '../library.js'
 import { fileKey } from '../library-objects.js'
 import { sharedOr404, sharedView, shareKind, sharesAsset } from '../library-shares.js'
 import { libraryPreview } from '../previews.js'
+import {
+  publicAppView,
+  publicCall,
+  publicQuery,
+  publicFiles,
+  publicOperations,
+  publicState,
+  takeVisitorRequest,
+  visitorOf,
+} from '../public-tools.js'
+import { parseBody } from '../scope.js'
 import { fileResponse } from './library.js'
 
 const NOT_FOUND = 'This link is off or no longer exists'
@@ -23,7 +40,11 @@ export const shared = new Hono()
 
   /** What the link shows: the page at <web>/s/<token> reads it. */
   .get('/:token', async (c) => {
-    const view = await sharedView(await sharedOr404(c.req.param('token')), designTitle)
+    const shared = await sharedOr404(c.req.param('token'))
+    const view =
+      shareKind(shared.document).kind === 'app'
+        ? await publicAppView(shared)
+        : await sharedView(shared, sharedDesign)
     c.header('cache-control', 'no-store')
     return c.json(view)
   })
@@ -83,4 +104,34 @@ export const shared = new Hono()
       'content-security-policy': 'sandbox',
       'cache-control': 'no-store',
     })
+  })
+
+  // An app's link (src/public-tools.ts): what its page asks, through the public page around it.
+  // No session: the link acts as its sharer, reads only, within its own limits.
+  .use('/:token/app/*', async (c, next) => {
+    takeVisitorRequest(visitorOf(c.req.raw.headers))
+    await next()
+    c.header('cache-control', 'no-store')
+  })
+  .post('/:token/app/call', async (c) => {
+    // Only for an open link: else as any route of one turned off.
+    await sharedOr404(c.req.param('token'))
+    return publicCall()
+  })
+  .post('/:token/app/query', async (c) => {
+    const input = await parseBody(c.req.raw, PublicToolQuery)
+    const shared = await sharedOr404(c.req.param('token'))
+    return c.json(await publicQuery(shared, input, visitorOf(c.req.raw.headers)))
+  })
+  .post('/:token/app/operations', async (c) => {
+    const { account } = await parseBody(c.req.raw, PublicToolOperations)
+    return c.json(await publicOperations(await sharedOr404(c.req.param('token')), account))
+  })
+  .post('/:token/app/state', async (c) => {
+    const request = await parseBody(c.req.raw, PublicToolState)
+    return c.json({ result: await publicState(await sharedOr404(c.req.param('token')), request) })
+  })
+  .post('/:token/app/files', async (c) => {
+    const { folder } = await parseBody(c.req.raw, PublicToolFiles)
+    return c.json(await publicFiles(await sharedOr404(c.req.param('token')), folder))
   })

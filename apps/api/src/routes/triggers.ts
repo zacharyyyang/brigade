@@ -23,6 +23,7 @@ const KINDS: ConnectorKind[] = [
   'google_search_console',
   'google_analytics',
   'google_ads',
+  'google_play',
   'meta_ads',
   'stripe',
   'github',

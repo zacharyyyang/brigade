@@ -17,7 +17,7 @@
 // until the provider says it stopped. The provider's work is done outside the lock, the row held.
 import type { ApiToRunner, PreviewMachineUp, RunnerToApi } from '@brigade/contracts'
 import { machinesFromEnv, type ComputerRef, type MachineProvider } from '@brigade/providers'
-import { planOf } from './billing.js'
+import { threadMachinesAllowed } from './billing.js'
 import { Prisma, prisma } from './db.js'
 import { featuresOfMember } from './features.js'
 import type { PreviewMachine, Runner } from './generated/prisma/client.js'
@@ -121,8 +121,8 @@ async function make(machines: MachineProvider, row: PreviewMachine) {
 /**
  * Whether the thread's preview runs on a machine of its own: its starter has the feature and
  * turned it on (Member.previewMachines). Theirs to choose, as the threads are theirs. Not on
- * Brigade Cloud Starter (src/billing.ts), whose plan has none: its previews stay on the cloud
- * computer.
+ * Brigade Cloud Starter, AI included or the free trial (src/billing.ts threadMachinesAllowed),
+ * which have none: their previews stay on the cloud computer.
  */
 export async function wantsMachine(session: { startedByMemberId: string; workspaceId: string }) {
   const member = await prisma.member.findUnique({
@@ -132,7 +132,7 @@ export async function wantsMachine(session: { startedByMemberId: string; workspa
   if (!member?.previewMachines) return false
   const features = await featuresOfMember(session.startedByMemberId, session.workspaceId)
   if (!features.has('preview_machines')) return false
-  return (await planOf(session.workspaceId)).tier !== 'starter'
+  return threadMachinesAllowed(session.workspaceId)
 }
 
 type Session = { id: string; organizationId: string; workspaceId: string }
@@ -412,7 +412,7 @@ export async function machineTouch(
 ) {
   const session = machines && (await threadOf(runner, sessionId))
   if (!machines || !session) return
-  if ((await planOf(session.workspaceId)).tier === 'starter')
+  if (!(await threadMachinesAllowed(session.workspaceId)))
     return machineSleep(machines, runner, sessionId)
   // Under the lock: a sweep judging this machine idle sees the touch, or comes before it.
   const touched = await underLock(session.workspaceId, async (tx) => {

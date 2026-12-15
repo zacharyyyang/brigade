@@ -56,6 +56,7 @@ export const ModelName = {
   DownloadSource: 'DownloadSource',
   AdConversion: 'AdConversion',
   BillingSubscription: 'BillingSubscription',
+  BillingTrial: 'BillingTrial',
   AuthSession: 'AuthSession',
   AuthAccount: 'AuthAccount',
   Verification: 'Verification',
@@ -82,6 +83,7 @@ export const ModelName = {
   Goal: 'Goal',
   GoalMeasurement: 'GoalMeasurement',
   Wakeup: 'Wakeup',
+  ConnectorLease: 'ConnectorLease',
   ReplyWatch: 'ReplyWatch',
   ThreadTeammate: 'ThreadTeammate',
   SessionEvent: 'SessionEvent',
@@ -166,6 +168,9 @@ export const ModelName = {
   InboundEvent: 'InboundEvent',
   FolderBackup: 'FolderBackup',
   TeammateBackup: 'TeammateBackup',
+  BrowserProfile: 'BrowserProfile',
+  BrowserProfileGrant: 'BrowserProfileGrant',
+  BrowserProfileBackup: 'BrowserProfileBackup',
   AccountLoginBackup: 'AccountLoginBackup',
   ComputerReplacement: 'ComputerReplacement',
   FeatureFlag: 'FeatureFlag',
@@ -173,7 +178,9 @@ export const ModelName = {
   Initiative: 'Initiative',
   InitiativeAction: 'InitiativeAction',
   InitiativeOutput: 'InitiativeOutput',
-  InitiativeValue: 'InitiativeValue'
+  InitiativeValue: 'InitiativeValue',
+  IncludedAiPeriod: 'IncludedAiPeriod',
+  IncludedAiCall: 'IncludedAiCall'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -261,11 +268,28 @@ export const BillingSubscriptionScalarFieldEnum = {
   cancelAt: 'cancelAt',
   canceledAt: 'canceledAt',
   endedAt: 'endedAt',
+  includedAiPeriodStart: 'includedAiPeriodStart',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
 
 export type BillingSubscriptionScalarFieldEnum = (typeof BillingSubscriptionScalarFieldEnum)[keyof typeof BillingSubscriptionScalarFieldEnum]
+
+
+export const BillingTrialScalarFieldEnum = {
+  id: 'id',
+  workspaceId: 'workspaceId',
+  organizationId: 'organizationId',
+  userId: 'userId',
+  emailHash: 'emailHash',
+  aiHash: 'aiHash',
+  createdAt: 'createdAt',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt',
+  endReason: 'endReason'
+} as const
+
+export type BillingTrialScalarFieldEnum = (typeof BillingTrialScalarFieldEnum)[keyof typeof BillingTrialScalarFieldEnum]
 
 
 export const AuthSessionScalarFieldEnum = {
@@ -365,7 +389,9 @@ export const MemberScalarFieldEnum = {
   chiefPass: 'chiefPass',
   chiefRules: 'chiefRules',
   chiefRulesRefused: 'chiefRulesRefused',
-  timezone: 'timezone'
+  timezone: 'timezone',
+  computerReminderAt: 'computerReminderAt',
+  computerRemindedAt: 'computerRemindedAt'
 } as const
 
 export type MemberScalarFieldEnum = (typeof MemberScalarFieldEnum)[keyof typeof MemberScalarFieldEnum]
@@ -461,6 +487,7 @@ export const TeammateScalarFieldEnum = {
   caps: 'caps',
   permissionPolicy: 'permissionPolicy',
   libraryAccess: 'libraryAccess',
+  defaultBrowserProfileId: 'defaultBrowserProfileId',
   archivedAt: 'archivedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -544,6 +571,9 @@ export const SessionScalarFieldEnum = {
   askedByMemberId: 'askedByMemberId',
   origin: 'origin',
   parentId: 'parentId',
+  rootId: 'rootId',
+  wakeEach: 'wakeEach',
+  side: 'side',
   parentTeammateId: 'parentTeammateId',
   awaited: 'awaited',
   awaitUntil: 'awaitUntil',
@@ -559,6 +589,8 @@ export const SessionScalarFieldEnum = {
   doneByType: 'doneByType',
   doneById: 'doneById',
   choicesDismissedSeq: 'choicesDismissedSeq',
+  choicesSeq: 'choicesSeq',
+  choicesThrough: 'choicesThrough',
   lastSeq: 'lastSeq',
   coldSeq: 'coldSeq',
   move: 'move',
@@ -567,6 +599,11 @@ export const SessionScalarFieldEnum = {
   movedFrom: 'movedFrom',
   movedSeq: 'movedSeq',
   effort: 'effort',
+  harness: 'harness',
+  model: 'model',
+  runSeq: 'runSeq',
+  browserProfileId: 'browserProfileId',
+  browserPrivate: 'browserPrivate',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   taskId: 'taskId',
@@ -623,8 +660,14 @@ export const ScheduleScalarFieldEnum = {
   pausedAt: 'pausedAt',
   nextRunAt: 'nextRunAt',
   lastError: 'lastError',
+  missedAt: 'missedAt',
+  missedComputerId: 'missedComputerId',
   projectId: 'projectId',
   parentSessionId: 'parentSessionId',
+  harness: 'harness',
+  model: 'model',
+  effort: 'effort',
+  quiet: 'quiet',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   playbookInstallationId: 'playbookInstallationId',
@@ -750,6 +793,19 @@ export const WakeupScalarFieldEnum = {
 export type WakeupScalarFieldEnum = (typeof WakeupScalarFieldEnum)[keyof typeof WakeupScalarFieldEnum]
 
 
+export const ConnectorLeaseScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  connectionId: 'connectionId',
+  key: 'key',
+  holder: 'holder',
+  until: 'until'
+} as const
+
+export type ConnectorLeaseScalarFieldEnum = (typeof ConnectorLeaseScalarFieldEnum)[keyof typeof ConnectorLeaseScalarFieldEnum]
+
+
 export const ReplyWatchScalarFieldEnum = {
   id: 'id',
   organizationId: 'organizationId',
@@ -872,12 +928,17 @@ export const AccountScalarFieldEnum = {
   source: 'source',
   label: 'label',
   email: 'email',
+  endpoint: 'endpoint',
   plan: 'plan',
+  vendorOrg: 'vendorOrg',
   status: 'status',
   exhaustedUntil: 'exhaustedUntil',
+  removingAt: 'removingAt',
   isDefault: 'isDefault',
   lastUsage: 'lastUsage',
   lastUsageAt: 'lastUsageAt',
+  defaultModel: 'defaultModel',
+  included: 'included',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -1251,7 +1312,8 @@ export const DocumentPinScalarFieldEnum = {
   workspaceId: 'workspaceId',
   memberId: 'memberId',
   documentId: 'documentId',
-  pinnedAt: 'pinnedAt'
+  pinnedAt: 'pinnedAt',
+  position: 'position'
 } as const
 
 export type DocumentPinScalarFieldEnum = (typeof DocumentPinScalarFieldEnum)[keyof typeof DocumentPinScalarFieldEnum]
@@ -1357,7 +1419,9 @@ export const LibraryShareScalarFieldEnum = {
   documentId: 'documentId',
   token: 'token',
   createdByMemberId: 'createdByMemberId',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  appOperations: 'appOperations',
+  appRevision: 'appRevision'
 } as const
 
 export type LibraryShareScalarFieldEnum = (typeof LibraryShareScalarFieldEnum)[keyof typeof LibraryShareScalarFieldEnum]
@@ -1888,6 +1952,8 @@ export const ThreadFollowScalarFieldEnum = {
   sessionId: 'sessionId',
   followerId: 'followerId',
   deliveredAt: 'deliveredAt',
+  fromSeq: 'fromSeq',
+  deliveredSeq: 'deliveredSeq',
   createdAt: 'createdAt'
 } as const
 
@@ -2195,6 +2261,47 @@ export const TeammateBackupScalarFieldEnum = {
 export type TeammateBackupScalarFieldEnum = (typeof TeammateBackupScalarFieldEnum)[keyof typeof TeammateBackupScalarFieldEnum]
 
 
+export const BrowserProfileScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  name: 'name',
+  notes: 'notes',
+  access: 'access',
+  oneThreadAtATime: 'oneThreadAtATime',
+  createdByMemberId: 'createdByMemberId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type BrowserProfileScalarFieldEnum = (typeof BrowserProfileScalarFieldEnum)[keyof typeof BrowserProfileScalarFieldEnum]
+
+
+export const BrowserProfileGrantScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  profileId: 'profileId',
+  teammateId: 'teammateId',
+  createdAt: 'createdAt'
+} as const
+
+export type BrowserProfileGrantScalarFieldEnum = (typeof BrowserProfileGrantScalarFieldEnum)[keyof typeof BrowserProfileGrantScalarFieldEnum]
+
+
+export const BrowserProfileBackupScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  profileId: 'profileId',
+  computerId: 'computerId',
+  size: 'size',
+  takenAt: 'takenAt'
+} as const
+
+export type BrowserProfileBackupScalarFieldEnum = (typeof BrowserProfileBackupScalarFieldEnum)[keyof typeof BrowserProfileBackupScalarFieldEnum]
+
+
 export const AccountLoginBackupScalarFieldEnum = {
   accountId: 'accountId',
   organizationId: 'organizationId',
@@ -2333,6 +2440,44 @@ export const InitiativeValueScalarFieldEnum = {
 } as const
 
 export type InitiativeValueScalarFieldEnum = (typeof InitiativeValueScalarFieldEnum)[keyof typeof InitiativeValueScalarFieldEnum]
+
+
+export const IncludedAiPeriodScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  start: 'start',
+  end: 'end',
+  creditMicros: 'creditMicros',
+  spentMicros: 'spentMicros',
+  blockedAt: 'blockedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type IncludedAiPeriodScalarFieldEnum = (typeof IncludedAiPeriodScalarFieldEnum)[keyof typeof IncludedAiPeriodScalarFieldEnum]
+
+
+export const IncludedAiCallScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  periodId: 'periodId',
+  computerId: 'computerId',
+  model: 'model',
+  generationId: 'generationId',
+  reservedMicros: 'reservedMicros',
+  costMicros: 'costMicros',
+  settlement: 'settlement',
+  providerCostMicros: 'providerCostMicros',
+  upstreamStatus: 'upstreamStatus',
+  inputTokens: 'inputTokens',
+  outputTokens: 'outputTokens',
+  createdAt: 'createdAt',
+  settledAt: 'settledAt'
+} as const
+
+export type IncludedAiCallScalarFieldEnum = (typeof IncludedAiCallScalarFieldEnum)[keyof typeof IncludedAiCallScalarFieldEnum]
 
 
 export const SortOrder = {

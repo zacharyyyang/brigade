@@ -10,8 +10,8 @@ import { useLive } from '@/lib/use-live'
  * A turn that failed because its account's login is gone ("Not logged in · Please run /login"):
  * its error card says so in words and, to whoever added the account, offers to sign in again
  * right here, with the same steps as the Accounts page. Once signed in, the turn runs again on
- * its own. Others see whose account it is; an account on a member's own machine is signed in on
- * that machine. Only on the thread's latest turn: an older one was dealt with since.
+ * its own. Others see whose account it is; a member's machine's own login is signed in on that
+ * machine, except Claude's, which signs in from here too (MACHINE_SIGN_IN_PROTOCOL). Only on the thread's latest turn: an older one was dealt with since.
  */
 export function SignedOutError({
   accountId,
@@ -147,7 +147,10 @@ export function SignedOutError({
       tryAgain,
     )
 
-  if (account.source === 'machine')
+  // The machine's own login: Claude's on a member's computer signs in again from here (its CLI,
+  // as `claude auth login` in a terminal would); any other only on the machine itself.
+  const machine = account.source === 'machine'
+  if (machine && (account.provider !== 'claude_code' || account.computer.kind === 'cloud'))
     return card(
       <>
         <span>
@@ -175,14 +178,21 @@ export function SignedOutError({
   return card(
     <>
       <span>
-        Your {provider} account on {where} is signed out, so this turn could not run.
+        {machine
+          ? `${provider} is signed out on ${where}, so this turn could not run. Signing in here signs in ${provider} on that machine, its terminal included.`
+          : `Your ${provider} account on ${where} is signed out, so this turn could not run.`}
       </span>
       {said}
     </>,
     !going && (
-      <Button type="button" size="xs" className="shrink-0" onClick={() => void start()}>
-        {failed || interrupted ? 'Try signing in again' : `Sign in to ${provider}`}
-      </Button>
+      <div className="flex shrink-0 items-center gap-2">
+        {/* The machine's own login may be signed in on the machine instead (a terminal, or an
+            older Brigade there that cannot sign it in from here): then the turn is tried again. */}
+        {machine && tryAgain}
+        <Button type="button" size="xs" className="shrink-0" onClick={() => void start()}>
+          {failed || interrupted ? 'Try signing in again' : `Sign in to ${provider}`}
+        </Button>
+      </div>
     ),
     <>
       {going && login && (

@@ -3,7 +3,13 @@ import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
-import { codexLimits, readCodexLimits, refreshCodexLogin } from '../src/codex-usage.js'
+import {
+  codexIdentity,
+  codexLimits,
+  readCodexIdentity,
+  readCodexLimits,
+  refreshCodexLogin,
+} from '../src/codex-usage.js'
 
 // The shape of codex-cli 0.163's reply to account/rateLimits/read (GetAccountRateLimitsResponse).
 const REPLY = {
@@ -95,4 +101,52 @@ rl.on('line', (line) => {
     .map((l) => JSON.parse(l))
   const reads = lines.filter((m) => m.method === 'account/read')
   assert.deepEqual(reads, [{ id: 2, method: 'account/read', params: { refreshToken: true } }])
+})
+
+// The shape of codex-cli 0.171's reply to account/read (GetAccountResponse), its values made up.
+const ACCOUNT = {
+  account: { type: 'chatgpt', email: 'ada@example.com', planType: 'plus', workspaceName: null },
+  userId: 'user-abc',
+  requiresOpenaiAuth: true,
+  workspaceRouting: {
+    chatgptAccountId: 'acct-123',
+    backendOrigin: 'https://chatgpt.com',
+    accountRoutingOverride: 'NO_CONSTRAINT',
+  },
+}
+
+test('who a ChatGPT login is: its email, plan and the ChatGPT account its limits count on', () => {
+  assert.deepEqual(codexIdentity(ACCOUNT), {
+    email: 'ada@example.com',
+    plan: 'plus',
+    org: 'chatgpt:acct-123',
+  })
+  // A Codex too old to name the account: its organization stays unknown.
+  const { workspaceRouting: _, ...older } = ACCOUNT
+  assert.deepEqual(codexIdentity(older), { email: 'ada@example.com', plan: 'plus' })
+})
+
+test('no one for an API key, a signed-out login or a reply it cannot read', () => {
+  assert.deepEqual(codexIdentity({ account: { type: 'apiKey' }, requiresOpenaiAuth: true }), {})
+  assert.deepEqual(codexIdentity({ account: null, requiresOpenaiAuth: true }), {})
+  assert.deepEqual(codexIdentity(null), {})
+})
+
+test('reads who it is from codex app-server without refreshing its login', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'fake-codex-'))
+  // Refuses account/read without its params, as codex-cli 0.171 does.
+  const script = `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin })
+rl.on('line', (line) => {
+  const m = JSON.parse(line)
+  if (m.id === 1) console.log(JSON.stringify({ id: 1, result: { userAgent: 'fake' } }))
+  if (m.id === 2 && !m.params) console.log(JSON.stringify({ id: 2, error: { code: -32600, message: 'missing field params' } }))
+  else if (m.id === 2 && m.params.refreshToken === false) console.log(${JSON.stringify(JSON.stringify({ id: 2, result: ACCOUNT }))})
+})
+`
+  await writeFile(join(dir, 'codex'), script)
+  await chmod(join(dir, 'codex'), 0o755)
+  process.env.PATH = `${dir}${delimiter}${process.env.PATH}`
+  const found = await readCodexIdentity({ id: 'acct4', provider: 'codex', source: 'machine' })
+  assert.equal(found.org, 'chatgpt:acct-123')
 })

@@ -393,11 +393,15 @@ export async function restoreFor(computerId: string) {
       where: { id: row.id },
       data: { phase: 'restoring', error: null },
     })
-  const [teammates, accounts, folders] = await Promise.all([
+  const [teammates, browserProfiles, accounts, folders] = await Promise.all([
     prisma.teammateBackup.findMany({
       where: { workspaceId: row.workspaceId },
       distinct: ['teammateId'],
       select: { teammateId: true },
+    }),
+    prisma.browserProfileBackup.findMany({
+      where: { workspaceId: row.workspaceId },
+      select: { profileId: true },
     }),
     prisma.accountLoginBackup.findMany({
       where: { account: { computerId } },
@@ -411,6 +415,7 @@ export async function restoreFor(computerId: string) {
   return {
     id: row.id,
     teammateIds: teammates.map((t) => t.teammateId),
+    browserProfileIds: browserProfiles.map((p) => p.profileId),
     accountIds: accounts.map((a) => a.accountId),
     folders,
   }

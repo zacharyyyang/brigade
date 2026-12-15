@@ -66,7 +66,13 @@ describe('lists', { skip: !database && 'no database answers' }, () => {
   let close: () => void
   let lists: typeof import('../src/lists.js')
   let library: typeof import('../src/library.js')
-  let riley: { id: string; name: string; libraryAccess: 'read_write' }
+  let riley: {
+    id: string
+    name: string
+    libraryAccess: 'read_write'
+    harness: 'claude_code'
+    model: null
+  }
   let threadId: string
 
   const text = async () => {
@@ -117,7 +123,13 @@ describe('lists', { skip: !database && 'no database answers' }, () => {
       data: { name: `Riley ${suffix}`, libraryAccess: 'read_write' },
     } as never)
     ids.riley = teammate.id
-    riley = { id: teammate.id, name: teammate.name, libraryAccess: 'read_write' }
+    riley = {
+      id: teammate.id,
+      name: teammate.name,
+      libraryAccess: 'read_write',
+      harness: 'claude_code',
+      model: null,
+    }
     ids.file = (
       await library.saveLibraryFile(
         db,

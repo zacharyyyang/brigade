@@ -15,13 +15,83 @@ export function newPrismaClient(
   connectionString: string,
   pool: { max?: number; idleTimeoutMillis?: number } = {},
 ) {
-  const connections = new pg.Pool({ connectionString, ...pool })
+  return pooledClient(new pg.Pool({ connectionString, ...pool }), true)
+}
+
+/** A Prisma client on `connections`; with disposePool, $disconnect ends the pool too. */
+function pooledClient(connections: pg.Pool, disposePool: boolean) {
   retryReads(connections)
   const client = new PrismaClient({
-    adapter: new PrismaPg(connections, { disposeExternalPool: true }),
+    adapter: new PrismaPg(connections, { disposeExternalPool: disposePool }),
     log: [{ emit: 'event', level: 'query' }],
   })
   client.$on('query', (event) => countQuery(event.duration))
+  return client
+}
+
+/**
+ * How long a Durable Object's client stays connected with no query running: a little longer than
+ * its pool keeps an idle connection.
+ */
+export const OBJECT_CLIENT_IDLE_MS = 6_000
+
+/** The client of each Durable Object that has its own, by the object's id, in this isolate. */
+const objectOwned = new Map<string, PrismaClient>()
+
+/**
+ * A client of its own for the Durable Object `objectId` (a workspace's hub, src/hub-object.ts),
+ * made each time the object wakes.
+ *
+ * A connected client keeps its query compiler, about 1 MB of the isolate's WebAssembly memory that
+ * only $disconnect frees, never the garbage collector. Made on every wake and never disconnected,
+ * hubs waking every minute or so ran their shared isolate past its 128 MB and had it reset (Nov 25
+ * to 29, 2026). So the client is disconnected once no query has run on it for
+ * OBJECT_CLIENT_IDLE_MS, nor holds a connection (a transaction under way); a pending timer keeps
+ * the object from hibernating until then. Every query counts, work the hub left running in the
+ * background after its event included; one that comes after connects the client again by itself
+ * (its pool outlives $disconnect), and the timer is set again once it is done. An instance let go
+ * before its timer went (evicted) has its client closed when the object wakes again in this
+ * isolate.
+ */
+export function objectPrismaClient(
+  objectId: string,
+  connectionString: string,
+  pool: { max?: number; idleTimeoutMillis?: number } = {},
+  idleMs = OBJECT_CLIENT_IDLE_MS,
+): PrismaClient {
+  const close = (client: PrismaClient) =>
+    void client
+      .$disconnect()
+      .catch((error: unknown) => console.warn(`db: a hub's client not closed: ${String(error)}`))
+  const before = objectOwned.get(objectId)
+  if (before) close(before)
+
+  const connections = new pg.Pool({ connectionString, ...pool })
+  const base = pooledClient(connections, false)
+  let running = 0
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const arm = () => {
+    clearTimeout(idle)
+    idle = setTimeout(() => {
+      // A connection checked out is a transaction under way: not yet.
+      if (running || connections.totalCount > connections.idleCount) return arm()
+      close(base)
+    }, idleMs)
+  }
+  const client = base.$extends({
+    query: {
+      async $allOperations({ args, query }) {
+        running++
+        clearTimeout(idle)
+        try {
+          return await query(args)
+        } finally {
+          if (!--running) arm()
+        }
+      },
+    },
+  }) as unknown as PrismaClient
+  objectOwned.set(objectId, base)
   return client
 }
 
@@ -78,6 +148,12 @@ const processClient = newPrismaClient(env.DATABASE_URL)
  * serve another.
  */
 const objectClients = new AsyncLocalStorage<PrismaClient>()
+
+/**
+ * The client `prisma` stands for here and now: for work that outlives the request's context, such
+ * as a streamed answer's end (src/included-ai.ts), which runs it again with withPrismaClient.
+ */
+export const currentPrisma = (): PrismaClient => objectClients.getStore() ?? processClient
 
 /** Run `fn` with this client as `prisma`. */
 export const withPrismaClient = <T>(client: PrismaClient, fn: () => T): T =>

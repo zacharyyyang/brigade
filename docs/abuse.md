@@ -46,19 +46,43 @@ The runner (`apps/runner/src/abuse.ts`), every 2 minutes:
 It reports what it found (`abuse`); while the runner is not connected, the report waits, added
 to the next, and goes once it is. The API raises `abuse:<computerId>`
 (`apps/api/src/computer-abuse.ts`): critical for anything stopped or killed, a warning for
-CPU alone or a pool only in arguments, over an hour after the last report.
+CPU alone or a pool only in arguments, resolved an hour after the last report. Each report in
+its detail has its time and the computer's threads that called tools in the 5 minutes before
+(title, id, teammate, how many calls), most first; while the alert is open, the earlier
+reports stay under the newest (cut past 4,000 characters, oldest first), since each counts
+only what was stopped since the one before; the alert's emails hold only the newest. The
+5 minutes are counted back from when the API received the report: one held while the runner
+was not connected may name threads of that later time, and miss the one that sent the
+packets; when the named threads did nothing of the sort, read the computer's threads' events
+around the reports before (and when the threads could not be read, the report says so and is
+raised anyway).
 
 ### When the alert comes
 
 Members are told nothing. An operator looks:
 
 1. Which workspace (the alert says) and which teammate (`bt-…` for miners and CPU; for
-   packets, the computer's threads running then).
+   packets, the threads the report names: read their commands at that time).
 2. A mistake (a tool that mails through port 25, an app that opens thousands of
    connections) or abuse? A legitimate case may warrant a limit that changes in
    `EGRESS_SCRIPT`.
 3. Abuse: cancel the workspace's plan in Stripe, which stops the computer
    (docs/billing.md), and refund or not; ban its members' addresses.
+
+### What alerts have found
+
+- **Dec 3, 2026, 14:54–15:04 UTC, the team's own computer** (33,443 packets as a scan, then
+  28 to port 25): a teammate ran [nuclei](https://github.com/projectdiscovery/nuclei), a
+  vulnerability scanner, on a site of the workspace's own, at the member's request ("use a
+  specialised tool to check it for the latest flaws"). Its runs at 10 to 25 requests a second
+  went through; the one started at 14:51:37 with 40 at once and 150 a second was stopped, and
+  so was the next at 14:58, during which the 28 packets to port 25 came (some of its templates
+  probe mail servers). The other threads at work then (a pull request, its review, an article
+  in the browser) ran nothing of the sort, and shared browser profiles (#1066, merged at 14:11)
+  had nothing to do with it. Not a mistake of the limits: a scanner at that
+  rate is what `scan` is for, and Brigade cannot tell whose site it aims at, so the limits stay
+  as they are. Found by hand from the threads' events, since the alert's detail kept only the
+  last report (the 28 mails): since then, the alert keeps every report and names the threads.
 
 ### Not covered
 

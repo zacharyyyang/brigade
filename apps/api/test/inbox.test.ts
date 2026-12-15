@@ -673,6 +673,34 @@ describe('the Inbox', { skip }, () => {
     )
   })
 
+  test('In progress: only what a thread has; mail no thread has that waits for nobody is Other', async () => {
+    const db = scoped(scope)
+    const ruled = await thread(riley.id)
+    // The newest, on each tab's first page whatever the other tests left.
+    const receivedAt = new Date(Date.now() + 60_000)
+    const taken = await mail(agent, { route: 'rule', sessionId: ruled.id, receivedAt })
+    // A copy of a reply sent from the address itself, a mail that came to another box first, a
+    // test: no thread has them, and they wait for nobody.
+    const own = await mail(agent, { route: 'own_copy', receivedAt })
+    const twin = await mail(agent, { route: 'duplicate', receivedAt })
+    const test = await mail(agent, { route: 'test', receivedAt })
+    const ids = async (status: 'handled' | 'other' | 'waiting') =>
+      new Set((await inbox.listInbox(db, as(0), { status })).items.map((i) => i.id))
+    const handled = await ids('handled')
+    const other = await ids('other')
+    const todo = await ids('waiting')
+    assert.ok(handled.has(`mail:${taken.id}`))
+    for (const m of [own, twin, test]) {
+      assert.ok(!handled.has(`mail:${m.id}`), `${m.route} is not in progress`)
+      assert.ok(other.has(`mail:${m.id}`), `${m.route} is in Other`)
+      assert.ok(!todo.has(`mail:${m.id}`), `${m.route} is not To do`)
+      const read = await inbox.readItem(db, as(0), `mail:${m.id}`)
+      assert.equal(read.status, 'other')
+      assert.equal(read.noise, null)
+    }
+    assert.equal((await inbox.readItem(db, as(0), `mail:${taken.id}`)).status, 'handled')
+  })
+
   test('mute a sender: what waits from them goes to Other, by address or domain; unmute brings it back', async () => {
     const db = scoped(scope)
     const first = await mail(agent, { fromAddress: `seo-${id}@links-${id}.test` })
@@ -730,6 +758,53 @@ describe('the Inbox', { skip }, () => {
       value: `jane-${id}@gmail.com`,
     })
     assert.equal(await mutedSender(db, `other-${id}@gmail.com`), null)
+  })
+
+  test('a Google Group at the mailbox’s address: what it relays is never muted; unmuting leaves out its list headers', async () => {
+    const db = scoped(scope)
+    const own = `desk-${id}@acme-${id}.test`
+    await prisma.mailAddress.update({ where: { id: support.id }, data: { publicAddress: own } })
+    try {
+      // What the group puts on every mail it relays, whoever wrote it.
+      const group = (original: string) => ({
+        'list-id': `<${own.replace('@', '.')}>`,
+        'list-unsubscribe': '<mailto:googlegroups-manage+1+unsubscribe@googlegroups.com>',
+        precedence: 'list',
+        'x-original-sender': original,
+      })
+      const row = (m: { id: string }) =>
+        prisma.mailMessage.findUniqueOrThrow({ where: { id: m.id } })
+      // From the address, in someone else's name: muting it would mute everyone it relays.
+      const relayed = await mail(support, {
+        fromAddress: own,
+        headers: group(`ann-${id}@shop-${id}.test`),
+      })
+      await assert.rejects(
+        inbox.muteSender(db, as(1), `mail:${relayed.id}`, 'address'),
+        /own address/,
+      )
+      // Its domain, muted from another mailbox's mail: what the group relays is never muted, now
+      // or as it comes.
+      const colleague = await mail(agent, { fromAddress: `bob-${id}@acme-${id}.test` })
+      await inbox.muteSender(db, as(1), `mail:${colleague.id}`, 'domain')
+      assert.equal((await row(colleague)).noise, 'muted')
+      assert.equal((await row(relayed)).noise, null)
+      const { mutedSender } = await import('../src/mail/noise.js')
+      assert.equal(await mutedSender(db, own), null)
+      await inbox.unmuteSender(db, as(1), `mail:${colleague.id}`)
+
+      // A person's mail through the group: muted, then unmuted, back To do, not list mail.
+      const ann = await mail(support, {
+        fromAddress: `ann-${id}@shop-${id}.test`,
+        headers: group(`ann-${id}@shop-${id}.test`),
+      })
+      await inbox.muteSender(db, as(1), `mail:${ann.id}`, 'address')
+      assert.equal((await row(ann)).noise, 'muted')
+      await inbox.unmuteSender(db, as(1), `mail:${ann.id}`)
+      assert.equal((await row(ann)).noise, null)
+    } finally {
+      await prisma.mailAddress.update({ where: { id: support.id }, data: { publicAddress: null } })
+    }
   })
 
   test('unmute sorts again: another mute still holds, a newsletter stays in Other', async () => {
@@ -2639,6 +2714,153 @@ describe('what a thread did without replying', { skip }, () => {
     // Its other reply still answers it: done it stays.
     await statusChanged('email.failed', { email_id: `fail-${id}`, failed: { reason: 'x' } })
     assert.equal(await status(twice), 'done')
+  })
+})
+
+describe('In progress holds only work under way', { skip }, () => {
+  const status = async (m: { id: string }) =>
+    (await inbox.readItem(scoped(scope), as(0), `mail:${m.id}`)).status
+
+  test('a sign-up’s mail is done once the turn that got it ends', async () => {
+    const db = scoped(scope)
+    const { closeAnswered, unaccounted } = await import('../src/mail/outcomes.js')
+    const signup = await thread(riley.id)
+    const alias = await db.mailAlias.create({
+      data: {
+        local: `riley-progress-${id}.0def34`,
+        addressId: agent.id,
+        sessionId: signup.id,
+        teammateId: riley.id,
+        waitUntil: new Date(Date.now() + 60_000),
+      } as never,
+    })
+    const code = await mail(agent, {
+      aliasId: alias.id,
+      route: 'awaited',
+      sessionId: signup.id,
+      receivedAt: new Date(Date.now() - 5_000),
+    })
+    assert.equal(await status(code), 'handled')
+    // Its thread is never asked what it did with a code.
+    assert.deepEqual(await unaccounted(db, signup.id), [])
+    // Still on its way to the thread (its wake-up pending): not closed yet.
+    const wakeup = await prisma.wakeup.create({
+      data: {
+        ...scope,
+        sessionId: signup.id,
+        teammateId: riley.id,
+        kind: 'reply',
+        note: 'mail',
+        wakeAt: new Date(Date.now() + 3600_000),
+        sourceId: `email:${code.id}`,
+      } as never,
+    })
+    assert.equal(await closeAnswered(scope, signup.id), 0)
+    await prisma.wakeup.update({ where: { id: wakeup.id }, data: { status: 'fired' } })
+    assert.equal(await closeAnswered(scope, signup.id), 1)
+    assert.equal(await status(code), 'done')
+
+    // A later mail to it, left in the box once the thread stopped waiting: a person's, not closed.
+    const late = await mail(agent, {
+      aliasId: alias.id,
+      route: 'box',
+      box: code.box,
+      conversationId: code.conversationId,
+      receivedAt: new Date(),
+    })
+    assert.equal(await closeAnswered(scope, signup.id), 0)
+    assert.notEqual(await status(late), 'done')
+  })
+
+  test('a reply to mail a thread sent is asked about, as mail it took', async () => {
+    const db = scoped(scope)
+    const { unaccounted } = await import('../src/mail/outcomes.js')
+    const sender = await thread(riley.id)
+    const reply = await mail(agent, {
+      route: 'awaited',
+      sessionId: sender.id,
+      receivedAt: new Date(Date.now() - 5_000),
+    })
+    assert.deepEqual(
+      (await unaccounted(db, sender.id)).map((m) => m.id),
+      [reply.id],
+    )
+  })
+
+  test('a thread declared done closes the conversations it still has', async () => {
+    const db = scoped(scope)
+    const { closeThreadMail, recordOutcome } = await import('../src/mail/outcomes.js')
+    const done = await thread(riley.id)
+    const held = await mail(agent, { route: 'handed', sessionId: done.id })
+    const declined = await mail(agent, { route: 'handed', sessionId: done.id })
+    await recordOutcome(db, declined, { kind: 'no_reply', note: 'Not for us' })
+    const reopened = await mail(agent, { route: 'handed', sessionId: done.id })
+    await inbox.setDone(db, as(0), `mail:${reopened.id}`, false)
+    // Handed since to another thread: that one's.
+    const moved = await mail(agent, { route: 'handed', sessionId: done.id })
+    const next = await thread(riley.id)
+    const newer = await mail(agent, {
+      route: 'conversation',
+      sessionId: next.id,
+      box: moved.box,
+      conversationId: moved.conversationId,
+      receivedAt: new Date(),
+    })
+
+    // Still on its way to the thread: its wake-up's turn accounts for it.
+    const coming = await mail(agent, { route: 'conversation', sessionId: done.id })
+    await prisma.wakeup.create({
+      data: {
+        ...scope,
+        sessionId: done.id,
+        teammateId: riley.id,
+        kind: 'reply',
+        note: 'mail',
+        wakeAt: new Date(Date.now() + 3600_000),
+        sourceId: `email:${coming.id}`,
+      } as never,
+    })
+
+    // A prompt a cap holds may be one of its mails: nothing is closed while it waits.
+    const cap = await prisma.ticket.create({
+      data: { ...scope, sessionId: done.id, type: 'cap', title: 'Cap', payload: {} } as never,
+    })
+    assert.equal(await closeThreadMail(scope, done.id), 0)
+    await prisma.ticket.update({ where: { id: cap.id }, data: { status: 'resolved' } })
+
+    assert.equal(await closeThreadMail(scope, done.id), 1)
+    assert.equal(await status(held), 'done')
+    assert.equal(await status(coming), 'handled')
+    assert.equal(await status(declined), 'waiting')
+    assert.equal(await status(reopened), 'handled')
+    assert.equal(await status(newer), 'handled')
+    const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id: held.id } })
+    assert.equal(row.doneByMemberId, null)
+  })
+
+  test('a failed thread’s mail is To do, and In progress again once it is retried', async () => {
+    const db = scoped(scope)
+    const failed = await thread(riley.id, { status: 'failed' })
+    const lost = await mail(agent, {
+      route: 'rule',
+      sessionId: failed.id,
+      subject: `Lost ${id}`,
+    })
+    const ids = async (s: 'waiting' | 'handled') =>
+      (
+        await inbox.listInbox(db, as(0), {
+          status: s,
+          source: `email:${agent.id}`,
+          q: `Lost ${id}`,
+        })
+      ).items.map((i) => i.id)
+    assert.equal(await status(lost), 'waiting')
+    assert.ok((await ids('waiting')).includes(`mail:${lost.id}`))
+    assert.ok(!(await ids('handled')).includes(`mail:${lost.id}`))
+    assert.match((await inbox.readItem(db, as(0), `mail:${lost.id}`)).reason ?? '', /thread failed/)
+    await prisma.session.update({ where: { id: failed.id }, data: { status: 'running' } })
+    assert.equal(await status(lost), 'handled')
+    assert.ok((await ids('handled')).includes(`mail:${lost.id}`))
   })
 })
 

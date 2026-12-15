@@ -3,9 +3,9 @@
 // (opened ahead or kept open, lib/live-documents.ts), and a placeholder that shows only to go
 // away would just flash. Past that, the lines of a document where its text will be. Its text then
 // fades in (documentFadeIn).
-import type { EditTarget } from '@brigade/contracts'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
+import type { DocumentTarget } from '@/lib/thread-files'
 
 /** Opening for less than this shows nothing. */
 const QUIET_MS = 300
@@ -14,7 +14,13 @@ const QUIET_MS = 300
 const OpeningSince = createContext<number | null>(null)
 
 /** Around what opens `target`, from the moment it starts to. */
-export function DocumentOpening({ target, children }: { target: EditTarget; children: ReactNode }) {
+export function DocumentOpening({
+  target,
+  children,
+}: {
+  target: DocumentTarget
+  children: ReactNode
+}) {
   const key = JSON.stringify(target)
   const [opening, setOpening] = useState(() => ({ key, since: Date.now() }))
   // Another document in its place: it begins to open now.

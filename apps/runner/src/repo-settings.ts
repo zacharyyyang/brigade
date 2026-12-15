@@ -38,7 +38,12 @@ const KEYS = {
   pages: 'paths',
   timeout: 'timeoutSeconds',
   archive: 'archive',
+  // [preview.device]: a mobile app, opened on a simulator once the command answers.
+  device: 'device',
 } as const satisfies Record<string, keyof PreviewRecipe>
+
+/** [preview.device]'s keys, in the order the file lists them. */
+const DEVICE_KEYS = ['platform', 'app', 'url', 'install', 'name', 'os'] as const
 
 const HEADER =
   "# How Brigade starts this repository's preview, on this branch: setup, then command, in cwd;\n" +
@@ -121,12 +126,22 @@ function recipeOf(texts: { file: string; text: string }[]): PreviewRecipe | null
       throw new Error(
         `${file}: [preview] has no ${unknown.join(', ')} (it takes ${Object.keys(KEYS).join(', ')})`,
       )
+    const device = table.device
+    const unknownOfDevice = isTable(device)
+      ? Object.keys(device).filter((key) => !(DEVICE_KEYS as readonly string[]).includes(key))
+      : []
+    if (unknownOfDevice.length)
+      throw new Error(
+        `${file}: [preview.device] has no ${unknownOfDevice.join(', ')} (it takes ${DEVICE_KEYS.join(', ')})`,
+      )
     any = true
     for (const [key, value] of Object.entries(table)) {
       const field = KEYS[key as keyof typeof KEYS]
+      const before = merged[field]
+      // A person's own file changes some of the team's settings, or of its device.
       merged[field] =
-        field === 'env' && isTable(value) && isTable(merged.env)
-          ? { ...merged.env, ...value }
+        (field === 'env' || field === 'device') && isTable(value) && isTable(before)
+          ? { ...before, ...value }
           : value
     }
   }
@@ -171,6 +186,8 @@ export function sameStart(a: PreviewRecipe, b: PreviewRecipe) {
     JSON.stringify(
       Object.values(KEYS).map((field) => {
         const value = r[field]
+        if (field === 'device')
+          return r.device ? DEVICE_KEYS.map((key) => r.device?.[key]?.trimEnd() ?? null) : null
         return typeof value === 'string' ? value.trimEnd() : (value ?? null)
       }),
     )
@@ -207,6 +224,11 @@ export function settingsText(recipe: PreviewRecipe, existing: string | null): st
   if (env.length) {
     lines.push('', '[preview.env]')
     for (const [name, value] of env) lines.push(`${name} = ${tomlValue(value)}`)
+  }
+  const { device } = recipe
+  if (device) {
+    lines.push('', '[preview.device]')
+    for (const key of DEVICE_KEYS) line(key, device[key]?.trim() ? device[key] : undefined)
   }
   return `${HEADER}\n${rest}${lines.join('\n')}\n`
 }

@@ -1,0 +1,447 @@
+diff --git a/dist/bridge/index.mjs b/dist/bridge/index.mjs
+index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafefbea87ae4 100644
+--- a/dist/bridge/index.mjs
++++ b/dist/bridge/index.mjs
+@@ -972,6 +972,7 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
+ 	const textByItem = /* @__PURE__ */ new Map();
+ 	const reasoningByItem = /* @__PURE__ */ new Map();
+ 	const nativeToolCalls = /* @__PURE__ */ new Map();
++	const startedImages = /* @__PURE__ */ new Set();
+ 	let resolveCompletion = () => {};
+ 	const completion = new Promise((resolve) => {
+ 		resolveCompletion = resolve;
+@@ -997,6 +998,39 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
+ 			if (call?.name === "apply_patch" && item.type === "fileChange") call.successConfirmed = item.status === "completed";
+ 			else if (call?.name === "view_image" && item.type === "imageView") call.successConfirmed = true;
+ 		}
++		if (item.type === "imageGeneration" && typeof item.id === "string") {
++			if (!startedImages.has(item.id)) {
++				startedImages.add(item.id);
++				emitStreamEvent({
++					type: "item.started",
++					item: {
++						type: "native_tool",
++						id: item.id,
++						tool: "image_gen",
++						input: JSON.stringify({ prompt: typeof item.revisedPrompt === "string" ? item.revisedPrompt : "" })
++					}
++				});
++			}
++			if (eventType === "item.completed") {
++				const failed = item.status === "failed" || item.failure != null || typeof item.savedPath !== "string";
++				emitStreamEvent({
++					type: "item.completed",
++					item: {
++						type: "native_tool",
++						id: item.id,
++						tool: "image_gen",
++						result: {
++							status: item.status,
++							savedPath: typeof item.savedPath === "string" ? item.savedPath : null,
++							revisedPrompt: typeof item.revisedPrompt === "string" ? item.revisedPrompt : null,
++							...item.failure != null ? { failure: item.failure } : {}
++						},
++						...failed ? { isError: true } : {}
++					}
++				});
++			}
++			return;
++		}
+ 		const normalized = normalizeItem({
+ 			item,
+ 			textByItem,
+@@ -1514,6 +1548,9 @@ function createCodexAppServerRuntime() {
+ 				onRequest: (request) => {
+ 					const active = activeTurn;
+ 					const params = asRecord(request.params);
++					// Brigade: one of Codex's sub-agents (a thread of its own) calling one of Brigade's tools,
++					// which are the thread's: refused with a reason it can act on, rather than as a stray call.
++					if (client === created && active != null && request.method === "item/tool/call" && typeof params?.threadId === "string" && params.threadId !== active.threadId) return Promise.reject(/* @__PURE__ */ new Error("Only the thread itself may call Brigade's tools (report, start_child, open_ticket and the others): you are a sub-agent working for it. Do not try again: put what you found, or what you would have done with this tool, in your final answer, and the thread does the rest."));
+ 					if (client !== created || active == null || params?.threadId !== active.threadId || params?.turnId !== active.turnId || active.turnId == null) return Promise.reject(/* @__PURE__ */ new Error("Codex app-server requested a tool for an inactive turn."));
+ 					return handleAppServerRequest({
+ 						request,
+@@ -1637,8 +1674,50 @@ function createCodexAppServerRuntime() {
+ 				}) }),
+ 				hook: trustedHook
+ 			});
++			// Brigade: a side reply (the runner's side-replies) answers from a copy of the thread
++			// its folder's turn runs in: the newest there unless the runner named one, forked
++			// without being saved, so the thread it came from never sees it.
++			const forking = env.BRIGADE_FORK_SESSION === "1";
++			if (forking && loadedThreadId == null) {
++				const source = threadId ?? await newestThreadIn({
++					request: (method, params) => raceWithProcess({ operation: runningClient.request({
++						method,
++						params
++					}) }),
++					workdir
++				});
++				const forkResponse = await raceWithProcess({ operation: runningClient.request({
++					method: "thread/fork",
++					params: {
++						threadId: source,
++						...createThreadParams({
++							start,
++							workdir,
++							codexModel,
++							codexConfig: nextConfig
++						}),
++						// Brigade: a side chat's fork is kept, and goes on as a thread of its own.
++						ephemeral: env.BRIGADE_FORK_KEEP !== "1",
++						excludeTurns: true
++					}
++				}) });
++				assertCodexThreadPermissions({
++					response: forkResponse,
++					method: "thread/fork"
++				});
++				currentTurn.threadId = readNestedString({
++					value: forkResponse,
++					path: ["thread", "id"],
++					method: "thread/fork"
++				});
++				loadedThreadId = currentTurn.threadId;
++				loadedThreadModel = {
++					requestedModel: codexModel,
++					modelId: readOptionalString(asRecord(forkResponse)?.model)
++				};
++			}
+ 			const threadMethod = threadId == null ? "thread/start" : "thread/resume";
+-			if (loadedThreadId !== threadId || threadId == null) {
++			if (!forking && (loadedThreadId !== threadId || threadId == null)) {
+ 				const threadResponse = await raceWithProcess({ operation: runningClient.request({
+ 					method: threadMethod,
+ 					params: threadId == null ? {
+@@ -1686,12 +1765,19 @@ function createCodexAppServerRuntime() {
+ 			currentTurn.turnId = readNestedString({
+ 				value: await raceWithProcess({ operation: runningClient.request({
+ 					method: "turn/start",
+-					params: createTurnParams({
+-						threadId: currentTurn.threadId,
+-						start,
+-						codexModel,
+-						disableEnvironments: toolPolicy.disableEnvironments
+-					})
++					params: {
++						...createTurnParams({
++							threadId: currentTurn.threadId,
++							start,
++							codexModel,
++							disableEnvironments: toolPolicy.disableEnvironments
++						}),
++						// Brigade: a side reply only reads (see forking above).
++						...forking && env.BRIGADE_FORK_KEEP !== "1" ? { sandboxPolicy: {
++							type: "readOnly",
++							networkAccess: false
++						} } : {}
++					}
+ 				}) }),
+ 				path: ["turn", "id"],
+ 				method: "turn/start"
+@@ -1699,12 +1785,11 @@ function createCodexAppServerRuntime() {
+ 			handler.setTurnId(currentTurn.turnId);
+ 			userMessageLoop();
+ 			const result = await raceWithProcess({ operation: handler.waitForCompletion() });
+-			if (result.status !== "completed") {
+-				keepClient = true;
+-				assertSuccessfulTurn(result);
+-			}
+-			await waitForBackgroundTerminals();
++			// Brigade: the turn ends when Codex ends it, as before 1.0.198, without waiting for its
++			// background terminals: a dev server or watcher left running would hold the turn open for
++			// good, with nothing coming, until the runner's stall check failed it (STALL_MS).
+ 			keepClient = true;
++			assertSuccessfulTurn(result);
+ 		} catch (error) {
+ 			if (turn.abortSignal.aborted && currentTurn.turnId != null) {
+ 				let timer;
+@@ -1748,9 +1833,13 @@ function createCodexAppServerArgs({ cliOverrides = [] } = {}) {
+ }
+ function splitModelProviderConfig(codexConfig) {
+ 	const { model_provider: modelProvider, model_providers: modelProviders, ...threadConfig } = codexConfig;
++	// Brigade: a home of its own keeps Codex's state database in it (the runner's codex-home.ts). Codex
++	// opens that database as app-server starts, and a sqlite_home in the person's config.toml wins over
++	// CODEX_SQLITE_HOME: only a --config at startup wins over it.
++	const sqliteHome = process.env.BRIGADE_CODEX_SQLITE_HOME;
+ 	return {
+ 		codexConfig: threadConfig,
+-		providerCliOverrides: [...modelProvider === void 0 ? [] : [`model_provider=${toTomlInline(modelProvider)}`], ...modelProviders === void 0 ? [] : [`model_providers=${toTomlInline(modelProviders)}`]]
++		providerCliOverrides: [...modelProvider === void 0 ? [] : [`model_provider=${toTomlInline(modelProvider)}`], ...modelProviders === void 0 ? [] : [`model_providers=${toTomlInline(modelProviders)}`], ...sqliteHome ? [`sqlite_home=${toTomlInline(sqliteHome)}`] : []]
+ 	};
+ }
+ function createThreadParams({ start, workdir, codexModel, codexConfig }) {
+@@ -1791,6 +1880,28 @@ function createTurnParams({ threadId, start, codexModel, disableEnvironments = f
+ 		...start.responseFormat?.type === "json" && start.responseFormat.schema != null ? { outputSchema: start.responseFormat.schema } : {}
+ 	};
+ }
++/**
++* Brigade: the thread most recently active in a folder, for a side reply to fork: the thread its
++* turn runs in (the runner's other runs work in folders of their own).
++*/
++async function newestThreadIn({ request, workdir }) {
++	const response = await request("thread/list", {
++		cwd: workdir,
++		sortKey: "updated_at",
++		sortDirection: "desc",
++		limit: 1,
++		sourceKinds: [
++			"appServer",
++			"vscode",
++			"cli",
++			"exec",
++			"unknown"
++		]
++	});
++	const id = asRecord(asRecord(response)?.data?.[0])?.id;
++	if (typeof id !== "string" || id.length === 0) throw new Error("No conversation in this folder to answer from.");
++	return id;
++}
+ function assertCodexThreadPermissions({ response, method }) {
+ 	const value = asRecord(response);
+ 	const sandbox = asRecord(value?.sandbox);
+@@ -1807,6 +1918,9 @@ function createDynamicTools(tools) {
+ 	const originalNameByAlias = /* @__PURE__ */ new Map();
+ 	const specs = [];
+ 	const deferredSpecs = [];
++	// Brigade: a schema marked x-codex-namespace ({ name, description }) puts its tool in that
++	// namespace as a deferred tool, which the model finds through tool search.
++	const namespaces = /* @__PURE__ */ new Map();
+ 	tools.forEach((tool, index) => {
+ 		let alias = tool.name;
+ 		if (!isValidDynamicToolName(alias) || usedAliases.has(alias)) {
+@@ -1817,13 +1931,23 @@ function createDynamicTools(tools) {
+ 		}
+ 		usedAliases.add(alias);
+ 		originalNameByAlias.set(alias, tool.name);
++		const { "x-codex-namespace": namespace, ...inputSchema } = tool.inputSchema ?? {};
+ 		const spec = {
+ 			type: "function",
+ 			name: alias,
+ 			description: tool.description ?? "",
+-			inputSchema: tool.inputSchema ?? {}
++			inputSchema
+ 		};
+-		if (tool.deferLoading === true) deferredSpecs.push({
++		if (typeof namespace?.name === "string" && isValidDynamicToolName(namespace.name)) {
++			const group = namespaces.get(namespace.name) ?? {
++				type: "namespace",
++				name: namespace.name,
++				description: typeof namespace.description === "string" ? namespace.description : namespace.name,
++				tools: []
++			};
++			group.tools.push({ ...spec, deferLoading: true });
++			namespaces.set(namespace.name, group);
++		} else if (tool.deferLoading === true) deferredSpecs.push({
+ 			...spec,
+ 			deferLoading: true
+ 		});
+@@ -1836,7 +1960,7 @@ function createDynamicTools(tools) {
+ 		tools: deferredSpecs
+ 	});
+ 	return {
+-		specs,
++		specs: [...specs, ...namespaces.values()],
+ 		originalNameByAlias
+ 	};
+ }
+diff --git a/dist/bridge/package.json b/dist/bridge/package.json
+index a27d7c428e17195935587c0c5436943d12f6d677..faf00a00f2e83715c6b8577ecae156baa552f8fd 100644
+--- a/dist/bridge/package.json
++++ b/dist/bridge/package.json
+@@ -4,7 +4,7 @@
+   "private": true,
+   "type": "module",
+   "dependencies": {
+-    "@openai/codex": "0.172.0",
++    "@openai/codex": "0.177.1",
+     "ws": "8.21.0"
+   }
+ }
+diff --git a/dist/bridge/pnpm-lockfile.yaml b/dist/bridge/pnpm-lockfile.yaml
+index c403a95b4a6c4e3e6407b82c2617604acca2edf3..a11ec4c446dfc444c580b98e2c7299e3a679d307 100644
+--- a/dist/bridge/pnpm-lockfile.yaml
++++ b/dist/bridge/pnpm-lockfile.yaml
+@@ -9,51 +9,51 @@ importers:
+   .:
+     dependencies:
+       '@openai/codex':
+-        specifier: 0.172.0
+-        version: 0.172.0
++        specifier: 0.177.1
++        version: 0.177.1
+       ws:
+         specifier: 8.21.0
+         version: 8.21.0
+ 
+ packages:
+ 
+-  '@openai/codex@0.172.0':
+-    resolution: {integrity: sha512-yHf/6wbw4Zvha2M2ylDhDrU9FgfKLYgV6xSzSjlz3gxQNsiVLkXo+fPGwBqvP0A5geLtZs9wAbq+1v7+ZVWJ0g==}
++  '@openai/codex@0.177.1':
++    resolution: {integrity: sha512-90tr4hE1orjRuEGOpDnnhZgKhD/pLd/bmHXo79ZCu1JwQy1P8r2iyIbC2ReOC/eHphW0s9rvMmtGSHmBCRQVYA==}
+     engines: {node: '>=16'}
+     hasBin: true
+ 
+-  '@openai/codex@0.172.0-darwin-arm64':
+-    resolution: {integrity: sha512-B239wE7pGeOmjylfqLymDIwuL4QgQR7pQZc5phHpZ3t8UVkno9AS3dNPEprm7AzZHw3kf2I6Uf+uOFfjGegELQ==}
++  '@openai/codex@0.177.1-darwin-arm64':
++    resolution: {integrity: sha512-fkt62/+9me24/hk4qhAR/1TZa32xDOIjk9G3kG2F1ylcopsKMnvGlKELkLk3iSJL8XAkQ/M7hZYGEvQdwAbNPA==}
+     engines: {node: '>=16'}
+     cpu: [arm64]
+     os: [darwin]
+ 
+-  '@openai/codex@0.172.0-darwin-x64':
+-    resolution: {integrity: sha512-hrL9NQwH9E0WqK8Yofqe6fipE1XDSXx/C2fwSOagXdTRcjYXOrfQ9fSCKaKZXr/xm43ATdsRSjGGAn8IJhGmhA==}
++  '@openai/codex@0.177.1-darwin-x64':
++    resolution: {integrity: sha512-xlseFadMM06qv7w1YBlbgQY0Db7IFs4s6Eec7YKldioj9XiIk09nyhBIHatBVtk3nYWKzaU16e/emtLwniwQlw==}
+     engines: {node: '>=16'}
+     cpu: [x64]
+     os: [darwin]
+ 
+-  '@openai/codex@0.172.0-linux-arm64':
+-    resolution: {integrity: sha512-qLH5VdeTkPlknWgKkU11IlGMyyxKXp9vcj65libT3Zp4P3Kt7gEbK4YDXlDBqWtA09+fGnIUpWERs6BaNo86DA==}
++  '@openai/codex@0.177.1-linux-arm64':
++    resolution: {integrity: sha512-R9GrySDMC4AgfeBUp+bMJMOfxUVwXbIQukNxUbMmnM2g5A/+PxcirrrprxXmSSeWXPWET3m4DHSddtVyJMlnyw==}
+     engines: {node: '>=16'}
+     cpu: [arm64]
+     os: [linux]
+ 
+-  '@openai/codex@0.172.0-linux-x64':
+-    resolution: {integrity: sha512-YJq6Wz3PFXV5LZ0OQc3/o+gpM3pLmQ/8n8uM2zF/m0O/8zED+uSPT8Ln1KGRrqR8Q6eon9YdWlhueAunVTZ+eg==}
++  '@openai/codex@0.177.1-linux-x64':
++    resolution: {integrity: sha512-Mc+UOWLJuphmX1b19+VbfEF1nGslYIhrI5Rpn69LRFDmadZiC3GyfcV76y7VbT/7mh8/Kvkz9RRvtkceho5VGQ==}
+     engines: {node: '>=16'}
+     cpu: [x64]
+     os: [linux]
+ 
+-  '@openai/codex@0.172.0-win32-arm64':
+-    resolution: {integrity: sha512-lO+hS8rLV3xS5ZZZCBVfPTAqpI1VENId12qhzZ1jNPUBSzKQBOGKs+GHNplak1RHXXXpgK9UHkPQ3A2IvQ8lJg==}
++  '@openai/codex@0.177.1-win32-arm64':
++    resolution: {integrity: sha512-RZx+8fRCLE6Da1bUq4ZjmpuaE2N7s07VE0syr2BlRH5YeGiykDFJ52tTu9Sg8ZVe+dfhX3B2nDUT3v9JLBUj6A==}
+     engines: {node: '>=16'}
+     cpu: [arm64]
+     os: [win32]
+ 
+-  '@openai/codex@0.172.0-win32-x64':
+-    resolution: {integrity: sha512-48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA==}
++  '@openai/codex@0.177.1-win32-x64':
++    resolution: {integrity: sha512-o/nWFQg8XjCLOZh+VU4iISUlZcosDO1kxY3e58Jr7ZCzXi5NH8num7XjAUudzPsXtXOPTl1HPmzhmGMU9VrYmg==}
+     engines: {node: '>=16'}
+     cpu: [x64]
+     os: [win32]
+@@ -72,31 +72,31 @@ packages:
+ 
+ snapshots:
+ 
+-  '@openai/codex@0.172.0':
++  '@openai/codex@0.177.1':
+     optionalDependencies:
+-      '@openai/codex-darwin-arm64': '@openai/codex@0.172.0-darwin-arm64'
+-      '@openai/codex-darwin-x64': '@openai/codex@0.172.0-darwin-x64'
+-      '@openai/codex-linux-arm64': '@openai/codex@0.172.0-linux-arm64'
+-      '@openai/codex-linux-x64': '@openai/codex@0.172.0-linux-x64'
+-      '@openai/codex-win32-arm64': '@openai/codex@0.172.0-win32-arm64'
+-      '@openai/codex-win32-x64': '@openai/codex@0.172.0-win32-x64'
+-
+-  '@openai/codex@0.172.0-darwin-arm64':
++      '@openai/codex-darwin-arm64': '@openai/codex@0.177.1-darwin-arm64'
++      '@openai/codex-darwin-x64': '@openai/codex@0.177.1-darwin-x64'
++      '@openai/codex-linux-arm64': '@openai/codex@0.177.1-linux-arm64'
++      '@openai/codex-linux-x64': '@openai/codex@0.177.1-linux-x64'
++      '@openai/codex-win32-arm64': '@openai/codex@0.177.1-win32-arm64'
++      '@openai/codex-win32-x64': '@openai/codex@0.177.1-win32-x64'
++
++  '@openai/codex@0.177.1-darwin-arm64':
+     optional: true
+ 
+-  '@openai/codex@0.172.0-darwin-x64':
++  '@openai/codex@0.177.1-darwin-x64':
+     optional: true
+ 
+-  '@openai/codex@0.172.0-linux-arm64':
++  '@openai/codex@0.177.1-linux-arm64':
+     optional: true
+ 
+-  '@openai/codex@0.172.0-linux-x64':
++  '@openai/codex@0.177.1-linux-x64':
+     optional: true
+ 
+-  '@openai/codex@0.172.0-win32-arm64':
++  '@openai/codex@0.177.1-win32-arm64':
+     optional: true
+ 
+-  '@openai/codex@0.172.0-win32-x64':
++  '@openai/codex@0.177.1-win32-x64':
+     optional: true
+ 
+   ws@8.21.0: {}
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index f5ca689ca86c803a3977e2088a9b6930a402ef60..c75d10897857b20ee5761bc6fa5c396bd37b3d2b 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -30,7 +30,7 @@ type CodexHarnessSettings = {
+    * Reasoning effort for reasoning-capable models. Leaving this unset
+    * defers to the CLI's default.
+    */
+-  readonly reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
++  readonly reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent';
+   /**
+    * When `true`, allow the underlying runtime to use live web search.
+    */
+diff --git a/dist/index.js b/dist/index.js
+index 05226f78f32077736dcd782799f88113f7e28d95..e78a9ce6a1e0528c2ac78ecd85be1b3691e6b683 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -387,7 +387,9 @@ const startMessageSchema = harnessV1BridgeStartBaseSchema.extend({
+ 		"medium",
+ 		"high",
+ 		"xhigh",
+-		"max"
++		"max",
++		"ultra",
++		"persistent"
+ 	]).optional(),
+ 	webSearch: z.boolean().optional(),
+ 	codexConfig: z.record(z.string(), z.unknown()).optional(),
+@@ -743,9 +745,14 @@ function createSession({ sessionId, channel, proc, model, reasoningEffort, webSe
+ 			instructions,
+ 			tools
+ 		});
+-		const restartThread = latestThreadId != null && (skillsResult.changed || latestTurnConfigurationFingerprint?.startsWith("v2:") === true && latestTurnConfigurationFingerprint !== nextFingerprint);
++		// Brigade: "v3:" fingerprints (fingerprintCodexTurnConfiguration). A "v2:" one, saved before,
++		// restarts nothing: it covered each tool's description and input too.
++		const restartThread = latestThreadId != null && (skillsResult.changed || latestTurnConfigurationFingerprint?.startsWith("v3:") === true && latestTurnConfigurationFingerprint !== nextFingerprint);
++		// Brigade: a restarted thread starts without its conversation, and the model, told only
++		// the message at hand, carries on blind. Refused before anything is sent: the runner
++		// starts a new session told the thread so far (apps/runner/src/harness/codex-restart.ts).
++		if (restartThread) throw new Error(`Codex thread restart refused (CODEX_THREAD_RESTART): its ${skillsResult.changed ? "skills" : "tools or instructions"} changed since it started, and a new thread would have none of its conversation.`);
+ 		latestTurnConfigurationFingerprint = nextFingerprint;
+-		if (restartThread) pendingResumeThreadId = void 0;
+ 		return { restartThread };
+ 	};
+ 	const wireTurn = (turnOpts) => {
+@@ -1077,15 +1084,22 @@ function createSession({ sessionId, channel, proc, model, reasoningEffort, webSe
+ 		}
+ 	};
+ }
++/**
++* Brigade: what a change of restarts the Codex thread, which then starts anew without its
++* conversation. Its instructions, and which tools it has, by name: thread/resume takes no tools,
++* so a thread keeps those it started with, and a tool added since is only in a new thread. Not
++* what each tool says or takes: changed by an update, the runner tells the thread so in its next
++* message (apps/runner/src/harness/tool-changes.ts), and the thread keeps its conversation.
++*/
+ function fingerprintCodexTurnConfiguration({ instructions, tools }) {
+ 	const canonical = JSON.stringify({
+ 		instructions: instructions ?? null,
+-		tools
++		tools: (tools ?? []).map((tool) => tool.name).sort()
+ 	}, (_key, value) => {
+ 		if (value == null || typeof value !== "object" || Array.isArray(value)) return value;
+ 		return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0));
+ 	});
+-	return `v2:${createHash("sha256").update(canonical).digest("hex")}`;
++	return `v3:${createHash("sha256").update(canonical).digest("hex")}`;
+ }
+ //#endregion
+ //#region src/index.ts

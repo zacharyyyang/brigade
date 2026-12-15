@@ -292,6 +292,47 @@ test('the library saves an upload, with a version, once for the same bytes', { s
 })
 
 test(
+  'a copy is saved only as a new file, its upload kept when the path is taken',
+  { skip },
+  async () => {
+    const original = strToU8('# Notes\n\nedited by hand\n')
+    const first = await ready('library', 'Notes/notes copy.md', original, 'text/markdown')
+    const made = await app.request(
+      '/api/library/files',
+      json({ path: 'Notes/notes copy.md', uploadId: first }),
+    )
+    assert.equal(made.status, 201, await made.clone().text())
+    const kept = (await made.json()) as { id: string }
+
+    // A copy at the same path (Duplicate, createOnly) is refused: the file stays as it was.
+    const copy = strToU8('# Notes\n\nthe original\n')
+    const upload = await ready('library', 'Notes/notes copy.md', copy, 'text/markdown')
+    const refused = await app.request(
+      '/api/library/files',
+      json({ path: 'Notes/notes copy.md', uploadId: upload, createOnly: true }),
+    )
+    assert.equal(refused.status, 409, await refused.clone().text())
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id: kept.id } })
+    assert.equal(doc.sha256, sha(original))
+    // Its upload is still there, for the next name.
+    assert.equal(await usable(upload), true)
+    const next = await app.request(
+      '/api/library/files',
+      json({ path: 'Notes/notes copy 2.md', uploadId: upload, createOnly: true }),
+    )
+    assert.equal(next.status, 201, await next.clone().text())
+    assert.equal(await usable(upload), false)
+
+    // A blank doc where a file is: refused too.
+    const blank = await app.request(
+      '/api/library/text',
+      json({ path: 'Notes/notes copy.md', text: '' }),
+    )
+    assert.equal(blank.status, 409)
+  },
+)
+
+test(
   'a file past what the API reads whole is saved, served and restored without being read whole',
   { skip },
   async () => {

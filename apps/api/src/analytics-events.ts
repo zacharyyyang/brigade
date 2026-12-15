@@ -46,7 +46,7 @@ export const SAFE_KEYS = new Set([
   'kind',
   'provider',
   'plan',
-  // Which Cloud plan: cloud or starter (src/billing.ts PLANS).
+  // Which Cloud plan: cloud, starter or included (src/billing.ts PLANS).
   'tier',
   'os',
   'via',
@@ -70,6 +70,8 @@ export const SAFE_KEYS = new Set([
   'months_active',
   'reason',
   'status',
+  // ai_sign_in_failed: the step a sign-in reached (starting, installing, open_url, verifying).
+  'step',
   // onboarding_answered: where each answer showed in its shuffled list.
   'role_position',
   'team_size_position',
@@ -134,7 +136,6 @@ export const AUDIT_EVENTS: Record<string, Rule> = {
   // Activation
   'workspace.created': event('workspace_created', 'onboarding'),
   'runner.link_code_issued': event('computer_chosen', 'onboarding'),
-  'account.added': event('ai_account_connected', 'onboarding', (d) => ({ provider: d.provider })),
   'computer.linked': event('runner_connected', 'onboarding', (d, input) => ({
     kind: input.actorType === 'member' ? 'own_machine' : 'cloud',
     os: osOf(d.platform),
@@ -153,6 +154,11 @@ export const AUDIT_EVENTS: Record<string, Rule> = {
           },
         ]
       : []),
+  ],
+  // The free trial (src/trial.ts), reserved from onboarding: choosing the cloud computer too.
+  'billing.trial_started': () => [
+    { event: 'trial_started', feature: 'billing' },
+    { event: 'computer_chosen', feature: 'onboarding', properties: { kind: 'cloud', from: '' } },
   ],
   // Threads
   'thread.started': (_, { track }) => [

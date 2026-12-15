@@ -4,8 +4,9 @@
 // GitHub stays the source of truth: the computer's disk is a cache, swept of
 // checkouts that hold nothing GitHub does not have.
 import { spawn } from 'node:child_process'
-import { readdir } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type { GitAccess, ThreadSpec } from '@brigade/contracts'
 import { CLOUD, HOME } from './config.js'
@@ -153,33 +154,391 @@ const backupFolder = (dir: string) =>
 const wipBranch = (spec: ThreadSpec, folder: string) =>
   `brigade/wip/${spec.sessionId}/${slug(spec.teammate.name)}/${folder}`
 
+// Git can expand an 8.3 path (RUNNER~1) and use different separators from Node.
+// Compare the same physical directory during both repair and cleanup.
+const cacheIdentity = async (path: string) => {
+  if (process.platform !== 'win32') return path
+  const canonical = await realpath(path).catch(() => path)
+  return canonical.replaceAll('\\', '/').toLowerCase()
+}
+
+const alternateCache = (line: string) =>
+  (process.platform === 'win32' ? line.replaceAll('\\', '/') : line).replace(/\/objects\/?$/, '')
+
 const cacheRoot = (runAs?: string) =>
   runAs ? `${teammateHome(runAs)}/.repos` : join(HOME, 'repos')
 const cachePath = (repository: string, runAs?: string) => `${cacheRoot(runAs)}/${repository}.git`
 
 const caches = new Map<string, Promise<unknown>>()
 
+const TRANSPORT_ERROR =
+  /\b(?:early EOF|RPC failed|The remote end hung up|Could not resolve host|Connection (?:timed out|refused|reset)|Recv failure|Failed to connect|SSL |HTTP [45]\d\d|returned error: [45]\d\d|Authentication failed|Repository not found|unable to access)\b/i
+
+const CORRUPT_ERROR =
+  /(?:Could not read [0-9a-f]{40,}|unable to read [0-9a-f]{40,}|unable to find [0-9a-f]{40,}|pack has \d+ unresolved deltas?|packfile .+ (?:cannot be accessed|is corrupt|does not match|truncated)|pack(?:ed object)? .+ is corrupt|index file .+ (?:is too small|is corrupt)|non-monotonic index|checksum mismatch|inflate(?: returned|: data stream error)|unknown object type|bad object|invalid sha1 pointer|corrupt loose object|loose object .+ is corrupt|object file .+ is empty|missing (?:blob|tree|commit|tag|necessary objects)|bad (?:tree object|ref|config (?:line|variable))|'origin' does not appear to be a git repository|not a git repository)/i
+
+/**
+ * Whether a git failure points to a damaged local cache (a missing or truncated packfile, a
+ * corrupt loose object or config) rather than a network, auth or remote error.
+ */
+export function isCorruptGitError(error: unknown): boolean {
+  const text = message(error)
+  if (TRANSPORT_ERROR.test(text)) return false
+  return CORRUPT_ERROR.test(text)
+}
+
+const pathExists = (path: string, runAs?: string) =>
+  runAs
+    ? succeeds(run('test', ['-e', path], { runAs }))
+    : lstat(path).then(
+        () => true,
+        () => false,
+      )
+
+async function ensureDir(path: string, runAs?: string) {
+  if (runAs) await run('mkdir', ['-p', '--', path], { runAs })
+  else await mkdir(path, { recursive: true })
+}
+
+async function moveDir(from: string, to: string, runAs?: string) {
+  if (runAs) await run('mv', ['--', from, to], { runAs })
+  else await rename(from, to)
+}
+
+async function removeDir(path: string, runAs?: string) {
+  if (runAs) await run('rm', ['-rf', '--', path], { runAs })
+  else await rm(path, { recursive: true, force: true })
+}
+
+/**
+ * Check that every pack index (*.idx) in the cache has a non-empty matching *.pack file and every
+ * pack-*.pack has a non-empty *.idx. An incomplete disk restore can drop a large .pack while
+ * leaving its .idx behind, which git rev-parse misses and a no-op fetch does not notice until a
+ * checkout tries to read from it.
+ */
+async function packsIntact(dir: string, runAs?: string): Promise<boolean> {
+  if (runAs)
+    return succeeds(
+      run(
+        'sh',
+        [
+          '-c',
+          'D="$1/objects/pack"; [ -d "$D" ] || exit 1; ' +
+            'for f in "$D"/*.idx; do [ -e "$f" ] || continue; [ -s "${f%.idx}.pack" ] || exit 1; done; ' +
+            'for f in "$D"/pack-*.pack; do [ -e "$f" ] || continue; [ -s "${f%.pack}.idx" ] || exit 1; done',
+          'packs',
+          dir,
+        ],
+        { runAs },
+      ),
+    )
+  const packDir = join(dir, 'objects', 'pack')
+  const entries = await readdir(packDir).catch(() => null)
+  if (!entries) return false
+  const nonEmpty = async (name: string) => {
+    const info = await stat(join(packDir, name)).catch(() => null)
+    return Boolean(info?.isFile() && info.size > 0)
+  }
+  for (const name of entries) {
+    if (name.endsWith('.idx') && !(await nonEmpty(`${name.slice(0, -4)}.pack`))) return false
+    if (
+      name.startsWith('pack-') &&
+      name.endsWith('.pack') &&
+      !(await nonEmpty(`${name.slice(0, -5)}.idx`))
+    )
+      return false
+  }
+  return true
+}
+
+/** Remove temporary pack/index files left behind in a cache by an interrupted or failed fetch. */
+async function cleanTmpPacks(dir: string, runAs?: string) {
+  if (runAs) {
+    await run(
+      'sh',
+      [
+        '-c',
+        'D="$1/objects/pack"; [ -d "$D" ] || exit 0; ' +
+          'for f in "$D"/tmp_pack_* "$D"/tmp_idx_*; do [ -e "$f" ] && rm -f -- "$f"; done',
+        'clean-tmp-packs',
+        dir,
+      ],
+      { runAs },
+    ).catch(() => undefined)
+    return
+  }
+  const packDir = join(dir, 'objects', 'pack')
+  for (const name of await readdir(packDir).catch(() => []))
+    if (name.startsWith('tmp_pack_') || name.startsWith('tmp_idx_'))
+      await rm(join(packDir, name), { force: true }).catch(() => undefined)
+}
+
+function withCacheLock<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const previous = caches.get(dir) ?? Promise.resolve()
+  const next = previous.catch(() => undefined).then(work)
+  caches.set(dir, next)
+  void next
+    .finally(() => {
+      if (caches.get(dir) === next) caches.delete(dir)
+    })
+    .catch(() => undefined)
+  return next
+}
+
+/**
+ * Run as the cache's owner (node -e, passed oldDir and stagingDir): copy any still-intact objects
+ * from `oldDir` that `stagingDir` lacks (e.g. commits of branches deleted upstream that an
+ * existing checkout still borrows through alternates). Never copies a corrupt pack or loose
+ * object: every pack with missing objects is verified with `git verify-pack`, and every missing
+ * loose object is inflated and SHA-1 checked before copying.
+ */
+const RESCUE_OBJECTS_SCRIPT = `
+const { execFileSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const { chmodSync, copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const { inflateSync } = require('node:zlib')
+
+const [oldDir, stagingDir] = process.argv.slice(1)
+const oldObjects = join(oldDir, 'objects')
+const stagingObjects = join(stagingDir, 'objects')
+const HEX2 = /^[0-9a-f]{2}$/
+const HEX38 = /^[0-9a-f]{38}$/
+const MAX_BUF = 256 * 1024 * 1024
+
+const statOrNull = (p) => {
+  try { return statSync(p) } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null
+    throw err
+  }
+}
+const readdirOrEmpty = (p) => {
+  try { return readdirSync(p) } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return []
+    throw err
+  }
+}
+const linkOrCopy = (src, dst) => {
+  try {
+    linkSync(src, dst)
+  } catch (err) {
+    if (!err || (err.code !== 'EXDEV' && err.code !== 'EPERM' && err.code !== 'ENOTSUP')) throw err
+    copyFileSync(src, dst)
+  }
+}
+const missingInStaging = (shas) => {
+  const missing = []
+  for (let i = 0; i < shas.length; i += 5000) {
+    const chunk = shas.slice(i, i + 5000)
+    const out = execFileSync(
+      'git',
+      ['--git-dir', stagingDir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'],
+      { input: chunk.join('\\n') + '\\n', encoding: 'utf8', maxBuffer: MAX_BUF },
+    )
+    for (const line of out.split(/\\r?\\n/)) {
+      if (line.endsWith(' missing')) missing.push(line.slice(0, -8))
+    }
+  }
+  return missing
+}
+
+const OS_ERR = /input\\/output error|permission denied|too many open files|out of memory|cannot allocate memory|no space left|resource temporarily unavailable/i
+const isGitContentFailure = (err) => {
+  if (!err || typeof err.code === 'string' || err.signal) return false
+  // git die() exits with 128 on corrupt pack/idx content; > 128 indicates a signal exit.
+  if (typeof err.status !== 'number' || err.status <= 0 || err.status > 128) return false
+  return !OS_ERR.test(String(err.stderr || ''))
+}
+// 1. Intact packfiles that hold at least one object absent from the fresh clone.
+const oldPackDir = join(oldObjects, 'pack')
+const stagingPackDir = join(stagingObjects, 'pack')
+for (const name of readdirOrEmpty(oldPackDir)) {
+  if (!name.startsWith('pack-') || !name.endsWith('.idx')) continue
+  const base = name.slice(0, -4)
+  const oldIdx = join(oldPackDir, name)
+  const oldPack = join(oldPackDir, base + '.pack')
+  const info = statOrNull(oldPack)
+  if (!info || !info.isFile() || info.size === 0) continue
+  if (statOrNull(join(stagingPackDir, base + '.pack'))) continue
+  let idxBytes
+  try {
+    idxBytes = readFileSync(oldIdx)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') continue
+    throw err
+  }
+  let indexOut = ''
+  try {
+    indexOut = execFileSync('git', ['show-index'], {
+      input: idxBytes,
+      encoding: 'utf8',
+      maxBuffer: MAX_BUF,
+    })
+  } catch (err) {
+    if (!isGitContentFailure(err)) throw err
+    continue
+  }
+  const shas = []
+  for (const line of indexOut.split(/\\r?\\n/)) {
+    const sha = line.split(' ')[1]
+    if (sha && sha.length >= 40) shas.push(sha)
+  }
+  if (shas.length === 0 || missingInStaging(shas).length === 0) continue
+  try {
+    execFileSync('git', ['verify-pack', oldIdx], { stdio: 'pipe', maxBuffer: MAX_BUF })
+  } catch (err) {
+    if (!isGitContentFailure(err)) throw err
+    continue
+  }
+  mkdirSync(stagingPackDir, { recursive: true })
+  const dstPack = join(stagingPackDir, base + '.pack')
+  const dstIdx = join(stagingPackDir, name)
+  try {
+    linkOrCopy(oldPack, dstPack)
+    linkOrCopy(oldIdx, dstIdx)
+  } catch (err) {
+    try { rmSync(dstPack, { force: true }) } catch {}
+    try { rmSync(dstIdx, { force: true }) } catch {}
+    throw err
+  }
+}
+
+// 2. Intact loose objects absent from the fresh clone (and from any rescued pack above).
+const loose = []
+for (const sub of readdirOrEmpty(oldObjects)) {
+  if (!HEX2.test(sub)) continue
+  for (const file of readdirOrEmpty(join(oldObjects, sub))) {
+    if (!HEX38.test(file)) continue
+    const info = statOrNull(join(oldObjects, sub, file))
+    if (info && info.isFile() && info.size > 0) loose.push(sub + file)
+  }
+}
+for (const sha of missingInStaging(loose)) {
+  const sub = sha.slice(0, 2)
+  const file = sha.slice(2)
+  const src = join(oldObjects, sub, file)
+  const dstDir = join(stagingObjects, sub)
+  const dst = join(dstDir, file)
+  if (statOrNull(dst)) continue
+  let raw
+  try {
+    raw = readFileSync(src)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') continue
+    throw err
+  }
+  try {
+    const inflated = inflateSync(raw)
+    if (createHash('sha1').update(inflated).digest('hex') !== sha) continue
+  } catch (err) {
+    if (!err || typeof err.code !== 'string' || !err.code.startsWith('Z_')) throw err
+    continue
+  }
+  mkdirSync(dstDir, { recursive: true })
+  try {
+    try {
+      linkSync(src, dst)
+    } catch (err) {
+      if (!err || (err.code !== 'EXDEV' && err.code !== 'EPERM' && err.code !== 'ENOTSUP')) throw err
+      writeFileSync(dst, raw)
+      try { chmodSync(dst, 0o444) } catch {}
+    }
+  } catch (err) {
+    try { rmSync(dst, { force: true }) } catch {}
+    throw err
+  }
+}
+`
+
+export async function rescueObjects(oldDir: string, stagingDir: string, runAs?: string) {
+  await run(process.execPath, ['-e', RESCUE_OBJECTS_SCRIPT, oldDir, stagingDir], { runAs })
+}
+
+/**
+ * Clone a fresh bare cache into a hidden sibling folder, configure it, then swap it into `dir`.
+ * Leaving `dir` untouched until the clone is whole ensures a failed rebuild (e.g. a network drop)
+ * never wipes an existing cache, and a killed clone never leaves a half-configured one at `dir`.
+ * When replacing an existing cache, any intact objects it still holds that GitHub no longer has
+ * (deleted upstream branches borrowed by existing checkouts) are copied into the fresh clone first;
+ * if rescuing them fails operationally (e.g. ENOSPC), the swap is aborted so `dir` stays intact.
+ */
+async function cloneCache(dir: string, remote: string, access: GitAccess, runAs?: string) {
+  const parent = dirname(dir)
+  await ensureDir(parent, runAs)
+  const staging = join(parent, `.brigade-cache-cloning-${basename(dir)}-${randomUUID()}.tmp`)
+  let replacing = false
+  try {
+    await git(['clone', '--bare', '--quiet', remote, staging], access, runAs)
+    for (const [key, value] of [
+      ['remote.origin.fetch', '+refs/heads/*:refs/heads/*'],
+      // Never prune or auto-gc: checkouts borrow this cache's objects through alternates,
+      // and a detached background gc would race with fetches, clones and VM stops.
+      ['gc.pruneExpire', 'never'],
+      ['gc.auto', '0'],
+    ] as const)
+      await git(['-C', staging, 'config', key, value], access, runAs)
+    replacing = await pathExists(dir, runAs)
+    if (replacing) await rescueObjects(dir, staging, runAs)
+  } catch (error) {
+    await removeDir(staging, runAs).catch(() => undefined)
+    throw error
+  }
+  if (replacing) {
+    const old = join(parent, `.brigade-cache-broken-${basename(dir)}-${randomUUID()}.tmp`)
+    await moveDir(dir, old, runAs)
+    try {
+      await moveDir(staging, dir, runAs)
+    } catch (error) {
+      await moveDir(old, dir, runAs).catch(() => undefined)
+      await removeDir(staging, runAs).catch(() => undefined)
+      throw error
+    }
+    await removeDir(old, runAs).catch(() => undefined)
+  } else {
+    try {
+      await moveDir(staging, dir, runAs)
+    } catch (error) {
+      await removeDir(staging, runAs).catch(() => undefined)
+      throw error
+    }
+  }
+}
+
 /** The teammate's bare cache of a repository, created or brought up to date. One at a time per cache. */
 function refreshCache(dir: string, remote: string, access: GitAccess, runAs?: string) {
-  const previous = caches.get(dir) ?? Promise.resolve()
-  const next = previous
-    .catch(() => undefined)
-    .then(async () => {
-      if (await succeeds(git(['-C', dir, 'rev-parse', '--git-dir'], access, runAs))) {
-        // No --prune: checkouts may still borrow objects of branches deleted upstream.
-        await git(['-C', dir, 'fetch', '--quiet', '--tags', 'origin'], access, runAs)
+  return withCacheLock(dir, async () => {
+    if (await succeeds(git(['-C', dir, 'rev-parse', '--git-dir'], access, runAs))) {
+      if (!(await packsIntact(dir, runAs))) {
+        console.warn(`rebuilding corrupt git cache ${dir}: missing or empty packfile`)
+        await cloneCache(dir, remote, access, runAs)
         return
       }
-      await git(['clone', '--bare', '--quiet', remote, dir], access, runAs)
-      for (const [key, value] of [
-        ['remote.origin.fetch', '+refs/heads/*:refs/heads/*'],
-        // Never prune: checkouts borrow this cache's objects through alternates.
-        ['gc.pruneExpire', 'never'],
-      ] as const)
-        await git(['-C', dir, 'config', key, value], access, runAs)
-    })
-  caches.set(dir, next)
-  return next
+      try {
+        // No --prune: checkouts may still borrow objects of branches deleted upstream.
+        // gc.auto=0: keep existing caches from spawning detached gc against alternates borrowers.
+        await git(
+          ['-C', dir, '-c', 'gc.auto=0', 'fetch', '--quiet', '--tags', 'origin'],
+          access,
+          runAs,
+        )
+        return
+      } catch (error) {
+        await cleanTmpPacks(dir, runAs)
+        if (!isCorruptGitError(error)) throw error
+        console.warn(`rebuilding corrupt git cache ${dir}: ${message(error)}`)
+        await cloneCache(dir, remote, access, runAs)
+        return
+      }
+    }
+    await cloneCache(dir, remote, access, runAs)
+  })
+}
+
+/** Replace a cache whose corruption only showed up when a checkout read from it. */
+function rebuildCache(dir: string, remote: string, access: GitAccess, runAs?: string) {
+  return withCacheLock(dir, async () => {
+    await cloneCache(dir, remote, access, runAs)
+  })
 }
 
 export type CheckoutInput = { repository: string; base?: string; directory?: string }
@@ -223,9 +582,18 @@ export async function checkout(input: {
   const dir = `${workDir}/${folder}`
   const branch = threadBranch(spec)
 
-  await refreshCache(cachePath(repository, runAs), remote, access, runAs)
+  const cache = cachePath(repository, runAs)
+  await refreshCache(cache, remote, access, runAs)
   if (await succeeds(git(['-C', dir, 'rev-parse', '--git-dir'], access, runAs))) {
-    await git(['-C', dir, 'fetch', '--quiet', 'origin'], access, runAs)
+    try {
+      await git(['-C', dir, 'fetch', '--quiet', 'origin'], access, runAs)
+    } catch (error) {
+      await cleanTmpPacks(join(dir, '.git'), runAs)
+      if (!isCorruptGitError(error)) throw error
+      console.warn(`rebuilding git cache ${cache} after checkout fetch failed: ${message(error)}`)
+      await rebuildCache(cache, remote, access, runAs)
+      await git(['-C', dir, 'fetch', '--quiet', 'origin'], access, runAs)
+    }
     return {
       directory: dir,
       branch: await git(['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], access, runAs),
@@ -233,19 +601,24 @@ export async function checkout(input: {
       note: 'Already checked out: fetched from GitHub, your files are untouched.',
     }
   }
-  await git(
-    [
-      'clone',
-      '--quiet',
-      '--reference',
-      cachePath(repository, runAs),
-      ...(request.base ? ['--branch', request.base] : []),
-      remote,
-      dir,
-    ],
-    access,
-    runAs,
-  )
+  const cloneArgs = [
+    'clone',
+    '--quiet',
+    '--reference',
+    cache,
+    ...(request.base ? ['--branch', request.base] : []),
+    remote,
+    dir,
+  ]
+  try {
+    await git(cloneArgs, access, runAs)
+  } catch (error) {
+    if (!isCorruptGitError(error)) throw error
+    console.warn(`rebuilding git cache ${cache} after clone failed: ${message(error)}`)
+    await removeDir(dir, runAs).catch(() => undefined)
+    await rebuildCache(cache, remote, access, runAs)
+    await git(cloneArgs, access, runAs)
+  }
   const base = await git(['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], access, runAs)
   const at = (ref: string) =>
     git(['-C', dir, 'rev-parse', '--verify', '--quiet', ref], access, runAs).catch(() => '')
@@ -497,19 +870,20 @@ export async function repairCaches(
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-    const borrowed = lines.map((line) => line.replace(/\/objects\/?$/, ''))
+    const borrowed = lines.map(alternateCache)
     let changed = false
     for (const [i, cache] of borrowed.entries()) {
-      if (await succeeds(run('test', ['-d', cache], { runAs }))) continue
+      if ((await pathExists(cache, runAs)) && (await packsIntact(cache, runAs))) continue
       try {
         const url = await git(['-C', marker, 'ls-remote', '--get-url', 'origin'], access, runAs)
         if (!url.startsWith(access.url)) continue
         const repository = url.slice(access.url.length).replace(/\.git$/, '')
         if (!REPO.test(repository)) continue
         const ours = cachePath(repository.toLowerCase(), runAs)
-        if (ours !== cache && !moved) continue
+        const relocated = (await cacheIdentity(ours)) !== (await cacheIdentity(cache))
+        if (relocated && !moved) continue
         await refreshCache(ours, `${access.url}${repository}.git`, access, runAs)
-        if (ours !== cache) {
+        if (relocated) {
           lines[i] = `${ours}/objects`
           changed = true
         }
@@ -532,10 +906,17 @@ export async function owners(): Promise<(string | undefined)[]> {
   return names.filter((n) => /^bt-[a-z0-9]{1,28}$/.test(n))
 }
 
+/** The shared browser profile users (`bp-<id>`) on this cloud computer. */
+export async function profileOwners(): Promise<string[]> {
+  if (!CLOUD) return []
+  const names = await readdir('/home').catch(() => [] as string[])
+  return names.filter((n) => /^bp-[a-z0-9]{1,28}$/.test(n))
+}
+
 const findAs = async (runAs: string | undefined, args: string[]) =>
   (await run('find', args, { runAs }).catch(() => Buffer.alloc(0)))
     .toString()
-    .split('\n')
+    .split(/\r?\n/)
     .filter(Boolean)
 
 /**
@@ -603,7 +984,7 @@ export async function sweep(inUse: (sessionId: string) => boolean) {
         () => Buffer.alloc(0),
       )
       for (const line of alternates.toString().split('\n'))
-        if (line.trim()) borrowed.add(line.trim().replace(/\/objects\/?$/, ''))
+        if (line.trim()) borrowed.add(await cacheIdentity(alternateCache(line.trim())))
     }
     const root = cacheRoot(runAs)
     for (const cache of await findAs(runAs, [
@@ -617,7 +998,7 @@ export async function sweep(inUse: (sessionId: string) => boolean) {
       '-type',
       'd',
     ])) {
-      if (borrowed.has(cache)) continue
+      if (borrowed.has(await cacheIdentity(cache))) continue
       const recent = await findAs(runAs, [
         cache,
         '-maxdepth',
@@ -639,7 +1020,132 @@ export async function sweep(inUse: (sessionId: string) => boolean) {
       await run('rm', ['-rf', '--', cache], { runAs }).catch(() => undefined)
       removed.push(cache)
     }
+    // Leftover staging folders from a cache creation or rebuild cut off by a crash.
+    // Real caches always end in `.git`, so `.brigade-cache-*.tmp` never matches a repository.
+    for (const leftover of await findAs(runAs, [
+      root,
+      '-mindepth',
+      '2',
+      '-maxdepth',
+      '2',
+      '-name',
+      '.brigade-cache-*.tmp',
+      '-type',
+      'd',
+      '-mtime',
+      '+0',
+    ])) {
+      if (borrowed.has(await cacheIdentity(leftover))) continue
+      await removeDir(leftover, runAs).catch(() => undefined)
+      removed.push(leftover)
+    }
   }
   for (const dir of removed) console.log(`removed ${dir}: nothing in it that GitHub lacks`)
   return removed
+}
+
+/**
+ * A branch a sub-thread starts from (start_child's `repos`, docs/sub-threads.md), pushed to
+ * GitHub first so that it finds it there, whatever computer it runs on. From the checkout of that
+ * repository in this thread's working directory that has the branch; refused, saying so, when that
+ * checkout is on it with uncommitted changes (they would not reach the sub-thread). A branch that
+ * is only on GitHub is there already. Returns what it did, for the call's result.
+ */
+export async function pushForSubthread(input: {
+  spec: ThreadSpec
+  workDir: string
+  runAs?: string
+  repository: string
+  branch: string
+}) {
+  const { spec, workDir, runAs } = input
+  const access = spec.git
+  if (!access)
+    throw new Error(
+      'This teammate has no GitHub connection: it cannot hand a branch to a sub-thread.',
+    )
+  const match = input.repository
+    .trim()
+    .replace(/\.git$/, '')
+    .match(REPO)
+  if (!match)
+    throw new Error(`Give each repository as owner/name: “${input.repository}” is not one`)
+  if (!BRANCH.test(input.branch)) throw new Error(`“${input.branch}” is not a branch name`)
+  const repository = `${match[1]}/${match[2]}`.toLowerCase()
+  for (const dir of await checkoutsIn(workDir, runAs)) {
+    const g = (args: string[]) => git(['-C', dir, ...args], access, runAs)
+    const url = await g(['ls-remote', '--get-url', 'origin']).catch(() => '')
+    if (!url.startsWith(access.url)) continue
+    const of = url
+      .slice(access.url.length)
+      .replace(/\.git$/, '')
+      .toLowerCase()
+    if (of !== repository) continue
+    const local = await g(['rev-parse', '--verify', '--quiet', `refs/heads/${input.branch}`]).catch(
+      () => '',
+    )
+    if (!local) continue
+    const head = await g(['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')
+    // New files too (those .gitignore leaves out aside): the sub-thread would start without them.
+    const changed = head === input.branch ? await g(['status', '--porcelain']) : ''
+    if (changed) {
+      const files = changed
+        .split('\n')
+        // `XY path`; the output comes trimmed, so the first line may have lost its leading space.
+        .map((l) => l.replace(/^[ MTADRCU?!]{1,2} /, ''))
+        .filter(Boolean)
+      throw new Error(
+        `${basename(dir)} has uncommitted changes on ${input.branch} (${files.slice(0, 5).join(', ')}${files.length > 5 ? `, and ${files.length - 5} more` : ''}): ` +
+          'commit them (or remove what it does not need) first, so that the sub-thread gets them, then call start_child again.',
+      )
+    }
+    await g(['push', '--quiet', 'origin', `refs/heads/${input.branch}:refs/heads/${input.branch}`])
+    return { repository, branch: input.branch, pushed: true }
+  }
+  // Not checked out here: it must be on GitHub already.
+  const remote = `${access.url}${match[1]}/${match[2]}.git`
+  const onGitHub = await git(
+    ['ls-remote', '--heads', remote, `refs/heads/${input.branch}`],
+    access,
+    runAs,
+  ).catch(() => '')
+  if (!onGitHub)
+    throw new Error(
+      `${input.branch} is neither checked out here nor on GitHub for ${repository}: check out the repository, or name a branch that exists.`,
+    )
+  return { repository, branch: input.branch, pushed: false }
+}
+
+/**
+ * The git checkouts directly in a working directory. As the teammate's user on a cloud computer
+ * (its folder is theirs); elsewhere, the runner's own, read with Node: Windows' find.exe takes
+ * none of GNU find's options.
+ */
+async function checkoutsIn(workDir: string, runAs?: string) {
+  if (runAs) {
+    const found = await run(
+      'find',
+      [workDir, '-mindepth', '2', '-maxdepth', '2', '-name', '.git'],
+      { runAs },
+    ).catch(() => Buffer.alloc(0))
+    return found
+      .toString()
+      .split('\n')
+      .filter(Boolean)
+      .map((marker) => marker.replace(/\/\.git$/, ''))
+  }
+  const entries = await readdir(workDir, { withFileTypes: true }).catch(() => [])
+  const dirs: string[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const dir = join(workDir, entry.name)
+    if (
+      await stat(join(dir, '.git')).then(
+        () => true,
+        () => false,
+      )
+    )
+      dirs.push(dir)
+  }
+  return dirs
 }

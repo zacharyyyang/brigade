@@ -12,6 +12,7 @@ const QUIET: ReadonlySet<AgentEvent['type']> = new Set([
   'usage.updated',
   'raw',
   'preview.changed',
+  'device.changed',
   'repositories.changed',
   'message.cancelled',
 ])

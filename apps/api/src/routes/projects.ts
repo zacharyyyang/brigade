@@ -23,7 +23,7 @@ export const projects = new Hono<AppEnv>()
   /** Archived ones included; the sidebar leaves them out. ?repository=owner/name: those that link it. */
   .get('/', async (c) => c.json(await listProjects(c.var.db, c.req.query('repository'))))
 
-  .get('/:id', async (c) => c.json(await getProject(c.var.db, c.var.scope, c.req.param('id'))))
+  .get('/:id', async (c) => c.json(await getProject(c.var.db, c.req.param('id'))))
 
   /** Its specs, notes and designs with their status, read from its library folder (src/decisions.ts). */
   .get('/:id/decisions', async (c) => {

@@ -14,7 +14,7 @@ const CATEGORIES = {
   connections: ['connection.', 'grant.set'],
   approvals: ['approval.', 'cap.'],
   teammates: ['teammate.', 'library.folder_access_changed'],
-  members: ['member.', 'invitation.', 'takeover.'],
+  members: ['member.', 'invitation.', 'takeover.', 'thread.terminal_opened'],
 } as const
 type Category = keyof typeof CATEGORIES
 const ALL_PREFIXES = Object.values(CATEGORIES).flat()

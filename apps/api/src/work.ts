@@ -4,27 +4,28 @@ import { randomUUID } from 'node:crypto'
 import {
   type AgentEvent,
   type Effort,
-  type HarnessId,
   loginName,
   loginOf,
-  type TeammateHarness,
+  type StoredHarness,
   mentionedIds,
   type ReplyTo,
   RETRY_PROTOCOL,
   type ThreadAttachmentRef,
+  USAGE_LIMIT_RESUMED,
   messageCommand,
 } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { attachToThread, detach } from './attachments.js'
 import { audit } from './audit.js'
 import { capLabel, turnCapReached } from './caps.js'
-import type { RunnerToApi } from '@brigade/contracts'
+import type { HarnessRun, RunnerToApi } from '@brigade/contracts'
 import { scoped, type Scope, type ScopedDb } from './db.js'
 import { refuseWhileDeleting } from './deletion-fence.js'
 import { describeError, hubs, threadUpdated } from './hub.js'
-import { isKept } from './runner-commands.js'
+import { commandExpired, isKept } from './runner-commands.js'
 import { goalCommandRefusal } from './goals.js'
 import { deleteThread } from './thread-delete.js'
+import { sideChatRefusal } from './side-chats.js'
 import { usableAccounts } from './routes/accounts.js'
 import {
   askedBy,
@@ -121,6 +122,9 @@ export async function promptThread(
     throw new HTTPException(409, {
       message: 'This thread is moving to another computer. Send this once it is there.',
     })
+  // A side chat whose thread moved away, or on a runner too old for one (src/side-chats.ts).
+  const sideRefused = await sideChatRefusal(thread as Parameters<typeof sideChatRefusal>[0])
+  if (sideRefused) throw new HTTPException(409, { message: sideRefused })
   // A prompt with a stable id tried again (after a restart): it went already, or a cap holds it.
   if (options.commandId) {
     if (await isKept(options.commandId)) return 'queued'
@@ -207,8 +211,9 @@ export async function promptThread(
   )
   const [first, ...then] = specs
   const commandId = options.commandId ?? randomUUID()
+  let sent: Awaited<ReturnType<typeof promptThread>>
   try {
-    return await hubs.get(thread.computer.workspaceId).dispatch(thread.computer, {
+    sent = await hubs.get(thread.computer.workspaceId).dispatch(thread.computer, {
       type: 'thread.prompt',
       commandId,
       thread: first!,
@@ -231,13 +236,24 @@ export async function promptThread(
     )
     return 'queued'
   }
+  // A side chat whose thread began moving while this was on its way: not sent (asOfNow).
+  if ((thread as { side?: boolean }).side && (await commandExpired(commandId))) {
+    const refused = await sideChatRefusal(thread as Parameters<typeof sideChatRefusal>[0])
+    throw new HTTPException(409, {
+      message:
+        refused ??
+        'This side chat’s thread moved to another computer. Open a new side chat beside it there.',
+    })
+  }
+  return sent
 }
 
 /**
- * Try a thread's failed turn again (POST /threads/:id/retry, a person; or Chief's daily pass in a
- * person's name, src/chief-pass.ts, whose commandId keeps it only while their pass is on): its
- * latest turn event must be an error. Throws a 409 when there is nothing to try again, or the
- * computer cannot.
+ * Try a thread's failed or usage-limit-paused turn again (POST /threads/:id/retry, a person;
+ * bulk resume after usage returns; or Chief's daily pass in a person's name, src/chief-pass.ts,
+ * whose commandId keeps it only while their pass is on): its latest turn event must be an error,
+ * or a usage-limit pause (`account.switched` with no target) while the thread is paused. Throws
+ * a 409 when there is nothing to try again, or the computer cannot.
  */
 export async function retryThread(
   db: ScopedDb,
@@ -246,17 +262,22 @@ export async function retryThread(
   memberId: string,
   commandId: string = randomUUID(),
 ) {
+  // A side chat whose thread moved away tries nothing again on the old computer.
+  const sideRefused = await sideChatRefusal(thread as Parameters<typeof sideChatRefusal>[0])
+  if (sideRefused) throw new HTTPException(409, { message: sideRefused })
   const protocol = await hubs.get(thread.workspaceId).runnerProtocol(thread.computer.id)
   if (protocol !== undefined && protocol < RETRY_PROTOCOL)
     throw new HTTPException(409, {
       message: "This computer's Brigade is too old to try a turn again. Send a message instead.",
     })
-  // The thread's latest turn event: an error, with the turn it ended before it.
+  // The thread's latest turn event: an error, or a usage-limit pause, with the turn it ended before it.
   const [last, started] = await Promise.all([
     db.sessionEvent.findFirst({
       where: {
         sessionId: thread.id,
-        type: { in: ['turn.started', 'turn.completed', 'error', 'message.user'] },
+        type: {
+          in: ['turn.started', 'turn.completed', 'error', 'message.user', 'account.switched'],
+        },
       },
       orderBy: { seq: 'desc' },
       select: { data: true },
@@ -267,22 +288,48 @@ export async function retryThread(
       select: { data: true },
     }),
   ])
-  const error = last?.data as AgentEvent | undefined
-  if (error?.type !== 'error')
-    throw new HTTPException(409, { message: 'There is nothing to try again: no turn failed.' })
+  const lastEvent = last?.data as AgentEvent | undefined
+  const usagePaused =
+    thread.status === 'paused' &&
+    lastEvent?.type === 'account.switched' &&
+    !lastEvent.toAccountId &&
+    lastEvent.reason === 'usage_limit'
+  const retryError = usagePaused
+    ? USAGE_LIMIT_RESUMED
+    : lastEvent?.type === 'error'
+      ? lastEvent.message.slice(0, 10_000)
+      : null
+  if (!retryError)
+    throw new HTTPException(409, {
+      message: 'There is nothing to try again: no turn failed or paused on a usage limit.',
+    })
   const turn = started?.data as AgentEvent | undefined
   const teammate = teammateIn(thread, turn?.type === 'turn.started' ? turn.teammateId : undefined)
   const sent = await hubs.get(thread.computer.workspaceId).dispatch(thread.computer, {
     type: 'thread.retry',
     commandId,
     thread: await specFor(db, thread, { teammate }),
-    error: error.message.slice(0, 10_000),
+    error: retryError,
     memberId,
   })
   if (sent === 'offline')
     throw new HTTPException(409, {
       message: 'That computer is offline. Start its runner and try again.',
     })
+  // A side chat whose thread began moving while this was on its way: not sent (asOfNow).
+  if ((thread as { side?: boolean }).side && (await commandExpired(commandId)))
+    throw new HTTPException(409, {
+      message:
+        (await sideChatRefusal(thread as Parameters<typeof sideChatRefusal>[0])) ??
+        'This side chat’s thread moved to another computer. Open a new side chat beside it there.',
+    })
+  if (usagePaused) {
+    const resolved = await db.ticket.updateMany({
+      where: { sessionId: thread.id, status: 'open', type: 'usage_limit' },
+      data: { status: 'resolved', resolvedByMemberId: memberId, resolvedAt: new Date() },
+    })
+    if (resolved.count > 0) void hubs.get(thread.workspaceId).notifyList('tickets.updated')
+  }
 }
 
 /** The member in control hands the thread back: the teammate continues, told their note and what changed. */
@@ -413,6 +460,33 @@ export async function handoffThread(
   })
 }
 
+/** A check made with a thread's creation, under a lock (startThread's `guard`). */
+export type StartGuard = {
+  lock: string
+  /** Why it may not be made, or null; read through the transaction's client. */
+  check: (tx: Pick<ScopedDb, 'session'>) => Promise<string | null>
+}
+
+type SessionRow = Awaited<ReturnType<ScopedDb['session']['findFirstOrThrow']>>
+
+/**
+ * session.create; with a guard, under its lock with its check, in one transaction: the check's
+ * count and the row it adds commit together, on one connection, before the lock goes.
+ */
+async function createSession(
+  db: ScopedDb,
+  guard: StartGuard | undefined,
+  args: { data: never },
+): Promise<SessionRow> {
+  if (!guard) return db.session.create(args)
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${guard.lock}, 0))`
+    const why = await guard.check(tx)
+    if (why) throw new HTTPException(409, { message: why })
+    return tx.session.create(args)
+  })
+}
+
 /** The thread a child is started from: it takes who may see and write in it from there. */
 type ParentThread = {
   id: string
@@ -420,17 +494,27 @@ type ParentThread = {
   othersMayPrompt: boolean
   /** A playbook run's thread: its children are part of the run. */
   playbookRunId?: string | null
+  /** The thread at the top of its tree, when it is a sub-thread (Session.rootId). */
+  rootId?: string | null
+  /** It is a sub-thread itself: its own parent. */
+  parentId?: string | null
 }
 
-/** A child's columns (src/children.ts): out of the sidebar, shown in its parent, with its access. */
+/**
+ * A child's columns (src/children.ts): out of the sidebar, shown in its parent, with its access,
+ * in its parent's tree (rootId: the thread at the top; an older sub-thread has none, and its
+ * parent is the top).
+ */
 const childOf = (
   parent: ParentThread,
-  child: { teammateId: string; awaited: boolean; awaitUntil?: Date },
+  child: { teammateId: string; awaited: boolean; awaitUntil?: Date; wakeEach?: boolean },
 ) => ({
   parentId: parent.id,
+  rootId: parent.rootId ?? parent.parentId ?? parent.id,
   parentTeammateId: child.teammateId,
   awaited: child.awaited,
   ...(child.awaitUntil ? { awaitUntil: child.awaitUntil } : {}),
+  ...(child.wakeEach ? { wakeEach: true } : {}),
   private: parent.private,
   othersMayPrompt: parent.othersMayPrompt,
   ...(parent.playbookRunId ? { playbookRunId: parent.playbookRunId } : {}),
@@ -440,9 +524,14 @@ const childOf = (
  * Where a member's new thread runs when nothing else says (a list's lines handed over, a thread a
  * teammate starts for another on a computer that cannot run it): the workspace computer, else one
  * of their own machines that is online; the first where they have an account with usage left for
- * the teammate's login (loginOf).
+ * the teammate's harness and model (usableAccounts: its login's, or AI included's).
  */
-export async function computerFor(db: ScopedDb, memberId: string, login: HarnessId) {
+export async function computerFor(
+  db: ScopedDb,
+  memberId: string,
+  run: { harness: StoredHarness; model: string | null },
+) {
+  const { harness, model } = run
   const machines = await db.computer.findMany({
     where: { kind: 'member_machine', memberId },
     orderBy: { updatedAt: 'desc' },
@@ -463,13 +552,14 @@ export async function computerFor(db: ScopedDb, memberId: string, login: Harness
     const accounts = await usableAccounts(db, {
       memberId,
       computerId: computer.id,
-      provider: login,
+      harness,
+      model,
     })
     if (accounts.some((a) => !a.exhaustedUntil || a.exhaustedUntil <= new Date())) return computer
     if (accounts.length) fallback ??= computer
   }
   if (fallback) return fallback
-  const name = loginName(login)
+  const name = loginName(loginOf(harness, model))
   throw new HTTPException(409, {
     message: candidates.length
       ? `No ${name} account you can use is ready on the computers it could run on. Add or sign in to one under Accounts.`
@@ -486,7 +576,7 @@ export async function startThread(
   db: ScopedDb,
   scope: Scope,
   input: {
-    teammate: { id: string; name: string; harness: TeammateHarness; model: string | null }
+    teammate: { id: string; name: string; harness: StoredHarness; model: string | null }
     computer: { id: string }
     memberId: string
     accountId?: string | null
@@ -509,6 +599,8 @@ export async function startThread(
           byTeammateId: string
           awaited: boolean
           awaitUntil?: Date
+          /** Each of its reports wakes its parent (start_child's wake `each`). */
+          wakeEach?: boolean
           /** In a playbook's run: the teammate setting it works as, whose Apps alone it has. */
           playbookTeammate?: string | null
         }
@@ -531,6 +623,12 @@ export async function startThread(
     initiativeId?: string | null
     /** How hard its teammates think; none: the harness's default. */
     effort?: Effort | null
+    /** The harness and model its teammate runs on in it (threadRun); none: the teammate's own. */
+    run?: HarnessRun | null
+    /** Shared browser profile active for this thread; none inherits the teammate's default. */
+    browserProfileId?: string | null
+    /** Explicitly forces the teammate's private browser, overriding its default shared profile. */
+    browserPrivate?: boolean
     /** The playbook run it is the root thread of: out of the sidebar until a person takes part. */
     playbookRunId?: string
     /**
@@ -570,6 +668,12 @@ export async function startThread(
      * does too, from its start, and its App writes ask a person.
      */
     chiefWord?: boolean
+    /**
+     * Its row is made only if `check` finds nothing against it, under the advisory lock `lock`,
+     * in one short transaction: a sub-thread under its tree's cap (src/children.ts). Refused, it
+     * throws a 409 with what `check` said, and nothing is made.
+     */
+    guard?: StartGuard
   },
 ) {
   // Nor a new thread, before its row is made (members, triggers, schedules, teammates, children).
@@ -582,18 +686,21 @@ export async function startThread(
       (id) => id !== input.teammate.id,
     ),
   ]
+  // What its teammate runs on in it: the harness and model picked for it, else its own.
+  const runs = input.run ?? input.teammate
   const [account] = await usableAccounts(db, {
     memberId: input.memberId,
     computerId: input.computer.id,
-    provider: loginOf(input.teammate.harness, input.teammate.model),
+    harness: runs.harness,
     preferredId: input.accountId ?? null,
+    model: runs.model,
   })
-  if (!account) throw noAccount(loginOf(input.teammate.harness, input.teammate.model))
+  if (!account) throw noAccount(loginOf(runs.harness, runs.model))
   const made =
     input.id && !input.fresh ? await db.session.findFirst({ where: { id: input.id } }) : null
   const created =
     made ??
-    (await db.session.create({
+    (await createSession(db, input.guard, {
       data: {
         ...(input.id ? { id: input.id } : {}),
         teammateId: input.teammate.id,
@@ -614,6 +721,12 @@ export async function startThread(
         ...(input.initiativeId ? { initiativeId: input.initiativeId } : {}),
         // A new thread thinks at Max unless told otherwise: null is Default, chosen on purpose.
         effort: input.effort === undefined ? 'max' : input.effort,
+        ...(input.run ? { harness: input.run.harness, model: input.run.model } : {}),
+        ...(input.browserPrivate
+          ? { browserProfileId: null, browserPrivate: true }
+          : input.browserProfileId
+            ? { browserProfileId: input.browserProfileId, browserPrivate: false }
+            : {}),
         ...(input.playbookRunId ? { playbookRunId: input.playbookRunId } : {}),
         ...(input.quiet ? { quiet: true } : {}),
         ...(input.chiefPassId ? { chiefPassId: input.chiefPassId } : {}),
@@ -642,6 +755,7 @@ export async function startThread(
                     teammateId: input.origin.byTeammateId,
                     awaited: input.origin.awaited,
                     ...(input.origin.awaitUntil ? { awaitUntil: input.origin.awaitUntil } : {}),
+                    ...(input.origin.wakeEach ? { wakeEach: true } : {}),
                   }),
                   ...(input.origin.playbookTeammate
                     ? { playbookTeammate: input.origin.playbookTeammate }
@@ -724,7 +838,7 @@ export async function startThread(
                   : input.byTeammateId
                     ? 'teammate'
                     : 'member'),
-            harness: input.teammate.harness,
+            harness: runs.harness,
           },
           data: {
             teammateId: input.teammate.id,

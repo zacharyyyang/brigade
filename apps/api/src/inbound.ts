@@ -77,6 +77,20 @@ export async function processInbound(id: string, now = new Date()) {
   })
   if (!count) return
   const event = await prisma.inboundEvent.findUniqueOrThrow({ where: { id } })
+  // Past its time, tried before and still pending: its tries never came back (each ran past the
+  // job's limit, and its lease ran out), so it is given up before it runs again, and operators
+  // hear of it. One never tried (kept during an outage) still gets its first try.
+  if (event.attempts > 1 && now.getTime() - event.createdAt.getTime() > GIVE_UP_MS) {
+    noteFailure(
+      'inbound',
+      `${event.source} ${event.type} ${event.externalId}: not processed in 24 hours (${event.attempts - 1} tries${event.error ? `, ${event.error}` : ', none came back'})`,
+    )
+    await prisma.inboundEvent.updateMany({
+      where: { id },
+      data: { status: 'failed', error: event.error ?? 'not through in 24 hours' },
+    })
+    return
+  }
   const handler = handlers.get(event.source.split(':')[0]!)
   let outcome: Processed
   let error: string | null = null
@@ -111,18 +125,28 @@ export async function processInbound(id: string, now = new Date()) {
 
 let ticking = false
 
+/**
+ * How long a tick starts events for: well under the job's limit (JOB_DEADLINE_MS, src/jobs.ts),
+ * so that the event it last started has time to finish. What is left waits for the next tick.
+ */
+export const TICK_BUDGET_MS = 60_000
+
 /** The minute's tick: events due (new ones a restart left, retries) are processed, oldest first. */
-export async function processDueInbound() {
+export async function processDueInbound(budgetMs = TICK_BUDGET_MS) {
   if (ticking) return
   ticking = true
   try {
+    const started = Date.now()
     const due = await prisma.inboundEvent.findMany({
       where: { status: 'pending', nextAt: { lte: new Date() } },
       orderBy: { nextAt: 'asc' },
       select: { id: true },
       take: 50,
     })
-    for (const { id } of due) await processInbound(id)
+    for (const { id } of due) {
+      if (Date.now() - started > budgetMs) break
+      await processInbound(id)
+    }
   } finally {
     ticking = false
   }

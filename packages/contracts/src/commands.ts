@@ -1,17 +1,26 @@
 import { GOAL_ASK } from './goals.js'
 
 // Commands a person starts a message with, to say what they want back:
-// `/design a pricing page`, `/visual compare the two flows`, `/image a hero photo`. A command is a
+// `/design a pricing page`, `/sketch compare the two flows`, `/ui the billing card`, `/image a hero
+// photo`. A command is a
 // verb (what to make), where a mention (`@`) names a thing. The message keeps
 // the command as written, so the thread shows it as a label; the teammate reads
 // it in words (`commandPrompt`), as harnesses take a leading `/` for their own
 // commands. A workspace skill is a command too: `/release-notes for 2.4`.
 
 export const MESSAGE_COMMANDS = {
-  visual: {
-    label: 'Visual',
+  sketch: {
+    label: 'Sketch',
     description: 'Drawn in the thread: variants, a diagram, a chart. Not kept.',
-    ask: 'The person asked for a visual (/visual): draw it in your reply with show_widget, not as a design.',
+    ask: 'The person asked for a sketch (/sketch): draw it in your reply with show_widget, as a sketch (HTML you write), not as a page of real components nor a design.',
+  },
+  ui: {
+    label: 'UI',
+    description: 'Built from your repository’s real components, live in the thread. Not kept.',
+    ask:
+      "The person asked for a UI (/ui): show it in your reply with show_widget as a page built from the repository's " +
+      'real components with sample data (widget_guide, Pages: real components), not as a sketch nor a design. ' +
+      'When no repository is checked out and the message names none, ask which one.',
   },
   design: {
     label: 'Design',
@@ -29,6 +38,13 @@ export const MESSAGE_COMMANDS = {
     label: 'Goal',
     description: 'Work until a goal is reached, measured by Brigade: tests green, 10 demos booked…',
     ask: GOAL_ASK,
+  },
+  /** `/sketch`'s first name: messages sent with it still read, and it stays reserved. */
+  visual: {
+    label: 'Sketch',
+    description: 'Drawn in the thread: variants, a diagram, a chart. Not kept.',
+    ask: 'The person asked for a sketch (/visual): draw it in your reply with show_widget, as a sketch (HTML you write), not as a page of real components nor a design.',
+    hidden: true,
   },
   teach: {
     label: 'Learn from demonstration',

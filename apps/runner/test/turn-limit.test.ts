@@ -20,6 +20,7 @@ process.env.BRIGADE_HOME = home
 process.env.BRIGADE_TURN_SETTLE_MS = '150'
 process.env.BRIGADE_TURN_RAISE_MS = '300'
 process.env.BRIGADE_BACKGROUND_PARK_MS = '200'
+process.env.BRIGADE_WARM_SEATS = '3'
 await mkdir(join(home, 'state'), { recursive: true })
 const { Threads } = await import('../src/threads.js')
 
@@ -96,8 +97,8 @@ function setup(concurrency: number, room: () => boolean | Promise<boolean>) {
       thread: {
         ...extra,
         sessionId,
-        teammate: { id: 'mark', name: 'Mark', harness: 'claude-code' },
-        teammates: [{ id: 'mark', name: 'Mark', harness: 'claude-code' }],
+        teammate: { id: 'mark', name: 'Mark', harness: 'claude_code' },
+        teammates: [{ id: 'mark', name: 'Mark', harness: 'claude_code' }],
         account: { id: 'acct' },
         attachments: [],
       } as unknown as ThreadSpec,

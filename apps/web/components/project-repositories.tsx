@@ -25,6 +25,11 @@ export function ProjectRepositories() {
   const [busy, setBusy] = useState(false)
   const linked = project.repositories.map((r) => r.repository)
   const options = (reachable.data ?? []).filter((r) => !linked.includes(r.repository))
+  // Null while loading or when GitHub could not be asked: then nothing is marked unreachable.
+  const reachableSet =
+    reachable.data && !reachable.error ? new Set(reachable.data.map((r) => r.repository)) : null
+  const isUnreachable = (repository: string) =>
+    reachableSet !== null && !reachableSet.has(repository)
 
   async function save(repositories: string[]) {
     setBusy(true)
@@ -64,7 +69,9 @@ export function ProjectRepositories() {
                 >
                   {r.repository}
                 </Link>
-                {r.reachable === false && <StatusBadge status="failed" label="not reachable" />}
+                {isUnreachable(r.repository) && (
+                  <StatusBadge status="failed" label="not reachable" />
+                )}
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -79,10 +86,10 @@ export function ProjectRepositories() {
             ))}
           </div>
         )}
-        {project.repositories.some((r) => r.reachable === false) && (
+        {project.repositories.some((r) => isUnreachable(r.repository)) && (
           <p className="text-sm text-muted-foreground">
             A repository is not reachable when no GitHub connection reaches it any more: reconnect
-            GitHub on Apps, or add it to the GitHub App&apos;s installation.
+            GitHub in Connected apps, or add it to the GitHub App&apos;s installation.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
@@ -118,7 +125,7 @@ export function ProjectRepositories() {
             Add
           </Button>
         </div>
-        {reachable.data?.length === 0 && (
+        {reachable.data?.length === 0 && !reachable.error && (
           <p className="text-sm text-muted-foreground">
             No GitHub connection yet.{' '}
             <Link

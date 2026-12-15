@@ -14,6 +14,7 @@ import {
   type TimelineMessage,
 } from '@brigade/contracts'
 import { threadEvents } from './cold-events.js'
+import { lastRuns } from './history-runs.js'
 import { prisma, type Prisma } from './db.js'
 
 type Row = { sessionId: string; seq: number; data: Prisma.JsonValue }
@@ -155,10 +156,13 @@ export async function historyContext(sessionId: string, firstSeq: number) {
             'image.generated',
             'message.done',
             'preview.changed',
+            'device.changed',
             'repositories.changed',
             'usage.updated',
             'turn.started',
             'turn.completed',
+            // Read only for what a turn ran on (history-runs.ts), not kept.
+            'account.switched',
             'message.cancelled',
             ...Object.keys(ASKS),
             ...Object.values(ASKS).map(([answer]) => answer),
@@ -222,14 +226,20 @@ export async function historyContext(sessionId: string, firstSeq: number) {
       return false
     }),
     last('preview.changed'),
+    last('device.changed'),
     last('usage.updated', (r) => !!(field(r, 'limits') as unknown[] | undefined)?.length),
     // With its end, if it ended: a turn on this page started after it, not with it.
     last('turn.started'),
     last('turn.completed'),
+    // Each teammate's latest turn, what it ran on, and its end: its next turn on this page is marked
+    // when it runs on another model or effort (thread-view.tsx).
+    ...lastRuns(rows),
     ...started,
     ...finished,
   ].filter((r) => r !== undefined)
-  return kept.sort((a, b) => a.seq - b.seq).map(sequenced)
+  // Once each: a teammate's latest turn may be the thread's latest too.
+  const once = [...new Map(kept.map((r) => [r.seq, r])).values()]
+  return once.sort((a, b) => a.seq - b.seq).map(sequenced)
 }
 
 const field = (row: Row, key: string) => (row.data as Record<string, unknown> | null)?.[key]

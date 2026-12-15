@@ -86,6 +86,7 @@ export const RunOutcome = z.enum([
   'report',
   'nothing',
   'needs_person',
+  'needs_parent',
   'failed',
   'cancelled',
   /** A run that reports to nobody ended: Brigade can't tell what it found. */
@@ -178,3 +179,25 @@ export type Board = z.infer<typeof Board>
 export const STOPPED_DAYS = 7
 /** The Done column shows what was done in this many days. */
 export const DONE_DAYS = 7
+
+/**
+ * A teammate reads the Board (docs/board.md, Read by teammates): what waits on a person, what
+ * moves, what was done this week, the routines and the threads that stopped, as the person its
+ * thread works for sees them; or, with threadId, the sub-threads below one thread. Read only:
+ * it writes in another thread with message_thread, as before.
+ */
+export const READ_BOARD_TOOL = 'read_board'
+
+/** The Done cards read_board lists at most, the latest first: the others are counted. */
+export const READ_BOARD_DONE_MAX = 20
+
+/** A teammate's Board tool, sent as a schedule.call operation and answered by the API. */
+export const BoardOperations = [
+  z.object({
+    name: z.literal(READ_BOARD_TOOL),
+    /** A project's id or name: its cards, routines and stopped threads only. */
+    project: z.string().trim().min(1).max(200).optional(),
+    /** A thread of the workspace: its sub-threads instead of the Board. */
+    threadId: z.string().trim().min(1).max(64).optional(),
+  }),
+] as const

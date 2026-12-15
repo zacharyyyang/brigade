@@ -252,16 +252,20 @@ export function ThreadTimeline({
       {shown && (
         // Slides from mark to mark as the pointer moves along them.
         <div
-          className="pointer-events-none absolute w-72 -translate-y-1/2 animate-in rounded-xl border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-lg transition-[top] duration-150 ease-out fade-in slide-in-from-left-1 motion-reduce:animate-none motion-reduce:transition-none"
+          className="pointer-events-none absolute w-64 -translate-y-1/2 animate-in rounded-[10px] border border-border/60 bg-popover px-2.5 py-1.5 text-popover-foreground shadow-md transition-[top] duration-150 ease-out fade-in slide-in-from-left-1 motion-reduce:animate-none motion-reduce:transition-none"
           style={{ top: `${((at + 0.5) / prompts.length) * 100}%`, left: PEAK_PX + 16 }}
         >
-          <p className="line-clamp-2 break-words">{preview(shown.text) || 'Attachment'}</p>
+          <p className="text-[11px] text-muted-foreground tabular-nums">
+            {pauseLabel(Date.parse(shown.at))}
+          </p>
+          <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug break-words">
+            {preview(shown.text) || 'Attachment'}
+          </p>
           {shown.count > 1 && (
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               and {shown.count - 1} more {shown.count === 2 ? 'message' : 'messages'} after it
             </p>
           )}
-          <p className="mt-1 text-xs text-muted-foreground">{pauseLabel(Date.parse(shown.at))}</p>
         </div>
       )}
     </nav>

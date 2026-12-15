@@ -1,15 +1,18 @@
 // Connector tools: AI SDK tools whose execute forwards the call to the API,
 // which checks the grant, asks for approval if needed, and makes the request.
-import { resolve } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { posix, resolve, win32 } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { jsonSchema, tool, type JSONSchema7, type Tool } from 'ai'
 import {
   ATTACHMENT_MAX,
   CHILD_WAIT_MAX_MINUTES,
   CHILD_WAIT_MINUTES,
-  CHILDREN_AT_WORK,
+  SUBTHREAD_DEPTH,
+  SUBTHREADS_AT_WORK,
   CHIEF_NAME,
   COMPLETE_THREAD_TOOL,
+  READ_BOARD_TOOL,
   DONE_SUMMARY_MAX,
   DoneSummary,
   FOLLOWERS_PER_THREAD,
@@ -27,6 +30,7 @@ import {
   TOOL_FILES_MAX,
   TOOL_MANIFEST,
   TOOL_SUFFIX,
+  toolFolderOf,
   ToolManifest,
   designFolderOf,
   DesignManifest,
@@ -41,24 +45,29 @@ import {
   SkillContent,
   TeamProposal,
   TRASH_DAYS,
-  Widget,
-  WIDGET_GUIDE_TOOL,
-  WIDGET_HTML_MAX,
   WAKEUP_MAX_DAYS,
   WAKEUP_MIN_MINUTES,
   WAKEUPS_IN_A_ROW,
   WAKEUPS_PER_THREAD,
   type ConnectorGrant,
   type DesignPersonEdit,
+  type DeviceInfo,
+  type DeviceListResponse,
+  type DevicePlatform,
+  PreviewDevice,
   type ScheduleOperation,
   GoalContractInput,
+  EFFORTS,
+  type Effort,
+  scheduleModelIds,
 } from '@brigade/contracts'
 import { ComputerUseError, Line, type RequestOptions } from '../computer-use.js'
 import type { AppInput } from './desktop-tools.js'
 import type { LibraryOperation, StagedFile } from '../uploads.js'
 import type { Arrivals, Cut } from './arrivals.js'
 import { answerText, errorMessage } from './events.js'
-import { WIDGET_GUIDE } from './widget-guide.js'
+import { isPage, isPin, pinScripts, PINNED_FOLDER } from '../pin-scripts.js'
+import { STAND_IN } from '../library.js'
 
 export type ConnectorCaller = (call: {
   connectionId: string
@@ -421,6 +430,7 @@ export const TICKET_APP_KINDS = [
   'google_search_console',
   'google_analytics',
   'google_ads',
+  'google_play',
   'meta_ads',
   'stripe',
   'github',
@@ -652,8 +662,11 @@ export const openTicketTool = tool({
     'in words. For values a preview needs that only a person has (a third-party API key), use a variables ask: the ' +
     "person sets them for the repository's preview, and each start_preview gives them to the app; you learn which " +
     'were set, never their values. For a login or key the vault lacks, ' +
-    'use an access ask of kind credential and fill in `credential` with what you know: the person saves it to the ' +
-    'vault right in the ticket, and its mention comes back for you to use at once. Write it to be read at a glance: ' +
+    'use an access ask of kind credential and fill in `credential` with what you know (one field per value the ' +
+    'service needs, and the other teammates that will use it): the person saves it to the ' +
+    'vault right in the ticket, and its mention comes back for you to use at once. When you lack write or folder ' +
+    'access to the document library, use an access ask of kind library (with `library: { scope: "read_write" }` for ' +
+    'the whole library, or add `path` for one folder): an admin grants it right from the ticket. Write it to be read at a glance: ' +
     "the ticket's title says what it is about once, each ask's title says what to do, without repeating it, and " +
     'anything a person copies elsewhere (an address, a value, a command) goes in `backticks`, which gives it a copy ' +
     'button.',
@@ -698,7 +711,7 @@ export const openTicketTool = tool({
             },
             kind: {
               type: 'string',
-              enum: ['connection', 'credential'],
+              enum: ['connection', 'credential', 'library'],
               description: 'access: what you lack',
             },
             what: {
@@ -760,6 +773,59 @@ export const openTicketTool = tool({
                 username: {
                   type: 'string',
                   description: 'website: the username or email, if known',
+                },
+                secretLabel: {
+                  type: 'string',
+                  description:
+                    'What the main secret field is called, when "API key" or "Value" would leave the person unsure which value goes there, e.g. "API key (X-API-Key header)"',
+                },
+                secretHint: {
+                  type: 'string',
+                  description:
+                    'Where the person finds the main value, e.g. "Settings → Integrations → API keys, in the service’s dashboard"',
+                },
+                fields: {
+                  type: 'array',
+                  maxItems: 5,
+                  description:
+                    'api_key, database or other: each more value the service needs besides the main one (a second key, a client secret), as a labelled field of its own, given to you as its own variable. Only for values only the person has: a fixed value the docs give, find and use yourself',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      name: {
+                        type: 'string',
+                        description:
+                          'Its environment variable, e.g. CLIENT_SECRET; not API_KEY, API_URL, SECRET or a database one',
+                      },
+                      label: { type: 'string', description: 'What the person reads above it' },
+                      hint: { type: 'string', description: 'Where to find it' },
+                    },
+                    required: ['name', 'label'],
+                  },
+                },
+                teammates: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  maxItems: 10,
+                  description:
+                    'The other teammates that will use it too, by name: given it, each may use it in any thread without asking again, as you may',
+                },
+              },
+            },
+            library: {
+              type: 'object',
+              description:
+                'access to the document library (kind library): whole library (omit path) or a specific folder (path, e.g. "Projects/Website"), and the access you need (read or read_write, default read_write). An admin grants it right from the ticket',
+              properties: {
+                path: {
+                  type: 'string',
+                  description:
+                    'Folder path such as "Projects/Website" when you only need one folder; omit for the whole library',
+                },
+                scope: { type: 'string', enum: ['read', 'read_write'] },
+                teammate: {
+                  type: 'string',
+                  description: 'The teammate the access is for, by name, when it is not you',
                 },
               },
             },
@@ -828,44 +894,6 @@ const SHOWN =
   'your turn is over: write nothing more.'
 
 /**
- * A visual drawn in the thread: throwaway HTML the dashboard shows in a
- * sandboxed frame. It does not pause the turn.
- */
-export const showWidgetTool = tool({
-  description:
-    'Draw a visual in the thread: options side by side, a diagram, a chart of data you have. For seeing ' +
-    `something now, not for keeping (that is a design). Call ${WIDGET_GUIDE_TOOL} once before your first widget ` +
-    'in a thread. To let the person pick among options it shows, end your reply with a choices block. ' +
-    "Write its title and text in the language of the person's latest message; only the product's own interface " +
-    'drawn in it stays as the product has it.',
-  inputSchema: jsonSchema<Widget>({
-    type: 'object',
-    properties: {
-      title: {
-        type: 'string',
-        description: `What it shows, a few words in the person's language, e.g. "Six ways to show the shortcut"`,
-      },
-      html: {
-        type: 'string',
-        maxLength: WIDGET_HTML_MAX,
-        description: `The body's HTML: inline <style>, <script> and SVG, following ${WIDGET_GUIDE_TOOL}`,
-      },
-    },
-    required: ['title', 'html'],
-  }),
-  execute: async (input) => {
-    const parsed = Widget.safeParse(input)
-    if (!parsed.success) throw new Error(`Invalid widget: ${parsed.error.message}`)
-    return {
-      shown: true,
-      next:
-        'If it shows options, end your reply with a choices block, labels numbered and named as in the widget ("3 · Small square caps"): ' +
-        'other teammates see the pick, never the widget.',
-    }
-  },
-})
-
-/**
  * A teammate's answer, at once, to a person's message given to its running turn: a question it
  * can answer now. Brigade shows it as the teammate's message under theirs, word for word, and
  * keeps it in sight once the turn ends, where text written between steps can fold away with them
@@ -888,13 +916,6 @@ export const answerMessageTool = tool({
     if (!answerText(input)) throw new Error('Give your answer as text')
     return { shown: true, next: 'Shown under their message. Go on with the work.' }
   },
-})
-
-/** The rules for show_widget, read on demand so they cost nothing in turns without one. */
-export const widgetGuideTool = tool({
-  description: `How to draw a widget with show_widget: when, layout, theme, what is blocked, examples. Read it before your first widget in a thread.`,
-  inputSchema: jsonSchema<Record<string, never>>({ type: 'object', properties: {} }),
-  execute: async () => WIDGET_GUIDE,
 })
 
 /** The chief's proposal of teammates, shown as a card a person edits and accepts. */
@@ -1196,6 +1217,25 @@ export type LibraryCaller = (call: {
 }) => Promise<unknown>
 
 /**
+ * The library path library_fetch is given as: itself, its path in the teammate's mirror (on Windows
+ * with backslashes, in any case), or its stand-in's.
+ */
+export function libraryPathOf(
+  given: string,
+  libraryDir: string,
+  path: typeof posix = process.platform === 'win32' ? win32 : posix,
+) {
+  let at = given.trim()
+  if (path.isAbsolute(at)) {
+    const inMirror = path.relative(libraryDir, at)
+    if (inMirror && !inMirror.startsWith('..') && !path.isAbsolute(inMirror)) at = inMirror
+  }
+  if (path === win32) at = at.replaceAll('\\', '/')
+  at = at.replace(/^\/+/, '')
+  return at.endsWith(STAND_IN) ? at.slice(0, -STAND_IN.length) : at
+}
+
+/**
  * The workspace's search (library, memory, past thread summaries) and, with a
  * read-write grant on the library or a folder of it, saving, moving and
  * deleting library files. The API checks the grant.
@@ -1217,8 +1257,15 @@ export function libraryTools(options: {
     folder: string,
     options: { viewports?: string[]; shots?: boolean; thumbnail?: boolean },
   ) => Promise<{ screenshots: string[]; errors: string[]; thumbnail?: string }>
-  /** Tools (docs/tools.md): the thread's starter has them. */
+  /** Tools (docs/apps.md): the thread's starter has them. */
   tools?: boolean
+  /**
+   * Downloads a library file kept off this computer (a video, audio, a file over 100 MB) into the
+   * teammate's mirror, and gives its path there (library.ts fetch). Without it, no library_fetch.
+   */
+  fetchFile?: (path: string) => Promise<string>
+  /** Downloads the CDN scripts save_app pins (pin-scripts.ts); the global fetch unless a test's. */
+  fetch?: NonNullable<Parameters<typeof pinScripts>[1]>['fetch']
 }): Record<string, Tool> {
   /** A folder's files on this computer, as paths relative to it, without dotfiles and node_modules. */
   const folderFiles = async (folder: string) =>
@@ -1237,8 +1284,11 @@ export function libraryTools(options: {
     designs: string[],
     call: { toolCallId: string; toolName: string; input: unknown },
     onSaved?: (file: string, output: unknown) => void,
+    /** Files saved with these bytes rather than as they are in the folder, or added. */
+    contents?: ReadonlyMap<string, Buffer>,
   ) => {
-    const sources = new Map(files.map((f) => [f, `${folder}/${f}`]))
+    const sources = new Map<string, string | Buffer>(files.map((f) => [f, `${folder}/${f}`]))
+    for (const [file, bytes] of contents ?? []) sources.set(file, bytes)
     for (const design of designs) {
       const at = (file: string) => (design ? `${design}/${file}` : file)
       if (sources.has(at(DESIGN_THUMBNAIL)) || !sources.has(at(DESIGN_ENTRY))) continue
@@ -1249,7 +1299,7 @@ export function libraryTools(options: {
     }
     const saved: string[] = []
     for (const [file, source] of sources) {
-      const bytes = await options.readFile(source)
+      const bytes = typeof source === 'string' ? await options.readFile(source) : source
       try {
         const output = await options.call({
           ...call,
@@ -1264,6 +1314,28 @@ export function libraryTools(options: {
       saved.push(file)
     }
     return saved.length
+  }
+  /**
+   * When an app has too many files: the pins of its folder (a copy of the saved app keeps those of
+   * earlier saves) whose name no other file of it mentions, for the teammate to remove from the
+   * folder. Only named, never left out of a save here: a page may load one some other way.
+   */
+  const unusedPinsHint = async (folder: string, files: string[]) => {
+    const pins = files.filter(isPin)
+    if (!pins.length) return ''
+    const mentioned = new Set<string>()
+    for (const file of files.filter((f) => !isPin(f))) {
+      const bytes = await options.readFile(`${folder}/${file}`).catch(() => undefined)
+      if (!bytes) continue
+      for (const pin of pins)
+        if (bytes.includes(pin.split('/').pop()!.slice(0, 16))) mentioned.add(pin)
+    }
+    const unused = pins.filter((p) => !mentioned.has(p))
+    return unused.length
+      ? `. ${unused.length} of its pinned scripts are named by none of its other files (pinned by earlier saves): ` +
+          `remove those no page loads from the folder and save again: ${unused.slice(0, 50).join(', ')}` +
+          (unused.length > 50 ? '…' : '')
+      : ''
   }
   const tools: Record<string, Tool> = {
     search_workspace: tool({
@@ -1290,9 +1362,36 @@ export function libraryTools(options: {
           toolName: 'search_workspace',
           input,
         })) as { kind: string; path: string; sessionId?: string | null; title?: string }[]
+        const away = async (path: string) =>
+          !!options.fetchFile &&
+          !(await stat(`${options.libraryDir}/${path}`).then(
+            () => true,
+            () => false,
+          )) &&
+          (await stat(`${options.libraryDir}/${path}${STAND_IN}`).then(
+            () => true,
+            () => false,
+          ))
+        const kept = new Set(
+          (
+            await Promise.all(
+              hits.map(async (hit) =>
+                hit.kind === 'library' && (await away(hit.path)) ? hit.path : '',
+              ),
+            )
+          ).filter(Boolean),
+        )
         return hits.map((hit) =>
           hit.kind === 'library'
-            ? { ...hit, file: `${options.libraryDir}/${hit.path}` }
+            ? {
+                ...hit,
+                file: `${options.libraryDir}/${hit.path}`,
+                ...(kept.has(hit.path)
+                  ? {
+                      note: 'Not downloaded on this computer: call library_fetch with its path first',
+                    }
+                  : {}),
+              }
             : // A thread named by its mention is a link people open in the dashboard.
               hit.kind === 'thread_summary' && hit.sessionId
               ? {
@@ -1308,6 +1407,28 @@ export function libraryTools(options: {
       },
     }),
   }
+  const fetchFile = options.fetchFile
+  if (fetchFile)
+    tools.library_fetch = tool({
+      description:
+        `Download a library file kept off this computer into your mirror at ${options.libraryDir}. Videos, audio ` +
+        `and files over 100 MB are downloaded only when needed: until then a "<name>${STAND_IN}" note stands in ` +
+        'for each. Once downloaded it stays as long as it is used, and goes back to its note after a week unused. ' +
+        'Gives its path on this computer.',
+      inputSchema: jsonSchema<{ path: string }>({
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: `Its library path (e.g. "Projects/X/videos/launch.mp4"), or its path in your mirror`,
+          },
+        },
+        required: ['path'],
+      }),
+      execute: async (input) => {
+        return { file: await fetchFile(libraryPathOf(input.path, options.libraryDir)) }
+      },
+    })
   // Any teammate may propose; an admin decides in a ticket, so nothing waits on the answer.
   tools[PROPOSE_SKILL_TOOL] = tool({
     description:
@@ -1652,11 +1773,11 @@ export function libraryTools(options: {
       },
     })
     if (options.tools) {
-      tools.save_tool = tool({
+      tools.save_app = tool({
         description:
-          'Save a tool (a small web app people use in Brigade: a dashboard, a review board, a tracker) to the library. ' +
+          'Save an app (a small web app people use in Brigade: a dashboard, a review board, a tracker) to the library. ' +
           `Make it in a folder on this computer with ${TOOL_ENTRY} and ${TOOL_MANIFEST} at its top, then pass the folder. ` +
-          'Every file in it is saved; saving again replaces them. Read the `brigade-tools` skill first.',
+          'Every file in it is saved; saving again replaces them. Read the `brigade-apps` skill first.',
         inputSchema: jsonSchema<{ folder: string; path: string }>({
           type: 'object',
           properties: {
@@ -1674,16 +1795,19 @@ export function libraryTools(options: {
         }),
         execute: async (input, { toolCallId }) => {
           const path = input.path.replace(/\/+$/, '')
-          if (!path.endsWith(TOOL_SUFFIX) || path.split('/').pop() === TOOL_SUFFIX)
+          if (toolFolderOf(path) !== path)
             throw new Error(`The library path must end in "<name>${TOOL_SUFFIX}"`)
           const files = await folderFiles(input.folder)
-          for (const needed of [TOOL_ENTRY, TOOL_MANIFEST])
-            if (!files.includes(needed)) throw new Error(`The folder has no ${needed} at its top`)
+          if (!files.includes(TOOL_ENTRY))
+            throw new Error(`The folder has no ${TOOL_ENTRY} at its top`)
+          if (!files.includes(TOOL_MANIFEST))
+            throw new Error(`The folder has no ${TOOL_MANIFEST} at its top`)
+          const folder = input.folder.replace(/\/+$/, '')
           if (files.length > TOOL_FILES_MAX)
             throw new Error(
-              `A tool can have up to ${TOOL_FILES_MAX} files; this folder has ${files.length}`,
+              `An app can have up to ${TOOL_FILES_MAX} files; this folder has ${files.length}` +
+                (await unusedPinsHint(folder, files)),
             )
-          const folder = input.folder.replace(/\/+$/, '')
           const manifest = await options
             .readFile(`${folder}/${TOOL_MANIFEST}`)
             .then((bytes) => ToolManifest.safeParse(JSON.parse(bytes.toString('utf8'))))
@@ -1692,46 +1816,107 @@ export function libraryTools(options: {
             throw new Error(
               `${TOOL_MANIFEST} is not valid: ${errorMessage(manifest.error)}. Nothing was saved.`,
             )
+          // Its CDN scripts, pinned: its page runs only scripts from its own files. Each page read
+          // in turn, and kept only when its tags are rewritten.
+          const pinning = await pinScripts(
+            files.filter(isPage).map((file) => ({
+              file,
+              read: () => options.readFile(`${folder}/${file}`),
+            })),
+            // The library takes paths of up to 500 characters.
+            { fetch: options.fetch, pathMax: 500 - path.length - 1 },
+          )
+          const contents = new Map<string, Buffer>(pinning.files)
+          for (const [file, html] of pinning.pages) contents.set(file, Buffer.from(html, 'utf8'))
+          // Every file of the folder is saved, its pins too: nothing a page may load is left out.
+          const sent = files
+          const pins = [...pinning.files.keys()]
+          const added = pins.filter((f) => !sent.includes(f))
+          if (sent.length + added.length > TOOL_FILES_MAX)
+            throw new Error(
+              `An app can have up to ${TOOL_FILES_MAX} files; with its ${added.length} pinned scripts this one has ${sent.length + added.length}` +
+                (await unusedPinsHint(folder, files)),
+            )
           let mention: string | undefined
           const saved = await saveFolder(
             folder,
             path,
-            files,
+            // Its pinned scripts first: a page never points to one not saved yet.
+            [...pins, ...sent.filter((f) => !pins.includes(f))],
             [''],
-            { toolCallId, toolName: 'save_tool', input },
+            { toolCallId, toolName: 'save_app', input },
             (file, output) => {
-              // Its page's mention, labelled with the tool: it opens the tool from your reply.
+              // Its page's mention, labelled with the app: it opens the app from your reply.
               const id = /\(document:([^)\s]+)\)/.exec(
                 String((output as { mention?: unknown } | null)?.mention ?? ''),
               )?.[1]
               if (file === TOOL_ENTRY && id) mention = `@[${path}](document:${id})`
             },
+            contents,
           )
+          // Scripts pinned by an earlier save that this one neither has nor pins: named, never
+          // removed here, since a page saved before and not this time may still load one.
+          const kept = new Set([...files, ...pins])
+          const unused = (
+            await options
+              .listFiles(`${options.libraryDir}/${path}/${PINNED_FOLDER}`)
+              .catch(() => [] as string[])
+          )
+            .map((name) => `${PINNED_FOLDER}/${name}`)
+            .filter((file) => !kept.has(file))
           const apps = manifest.data.apps ?? []
           return {
             path,
             files: saved,
             ...(mention ? { mention } : {}),
+            ...(pinning.pinned.length
+              ? {
+                  pinned:
+                    `Its CDN scripts were saved in its ${PINNED_FOLDER}/ folder, and its pages load them from there ` +
+                    `(the folder on this computer is as it was): ${pinning.pinned.map((p) => `${p.url} → ${p.file}`).join('; ')}. ` +
+                    'Each save downloads them again: a script that changed since makes the app ask again for its accounts.',
+                }
+              : {}),
+            ...(unused.length
+              ? {
+                  pinnedBefore:
+                    `In its ${PINNED_FOLDER}/ folder in the library, and neither in the folder on this computer nor pinned by this save: ${unused.join(', ')}. ` +
+                    'Saving never removes them, since a page may still load one.',
+                }
+              : {}),
+            ...(pinning.unscanned.length
+              ? {
+                  notScanned: pinning.unscanned.map((u) => `${u.file}: ${u.why}`).join('; '),
+                }
+              : {}),
+            ...(pinning.unpinned.length
+              ? {
+                  notPinned:
+                    'These scripts were left as they were, and will not load in the app, which runs only its own files: ' +
+                    pinning.unpinned.map((u) => `${u.url} (${u.why})`).join('; ') +
+                    '. Copy each one into the folder and load it with a relative src, or point to a single-file build and save again.',
+                }
+              : {}),
             ...(apps.length
               ? {
                   accounts:
-                    `It asks for ${apps.map((a) => a.kind).join(', ')}: a person attaches an account of each from the tool's ` +
+                    `It asks for ${apps.map((a) => a.kind).join(', ')}: a person attaches an account of each from the app's ` +
                     'Accounts button. Its calls to an account wait until then, and again after each save that changes it.',
                 }
               : {}),
           }
         },
       })
-      tools.read_tool_state = tool({
+      tools.read_app_state = tool({
         description:
-          'Read the state a tool in the library keeps: its shared keys, and the own keys of the person this thread works for ' +
+          'Read the state an app in the library keeps: its shared keys, and the own keys of the person this thread works for ' +
           '(what they picked, rated or noted in it). Read only.',
         inputSchema: jsonSchema<{ path: string }>({
           type: 'object',
           properties: {
             path: {
               type: 'string',
-              description: `The tool's library path, ending in "${TOOL_SUFFIX}"`,
+              description: `The app's library path, ending in "${TOOL_SUFFIX}"`,
             },
           },
           required: ['path'],
@@ -1740,14 +1925,14 @@ export function libraryTools(options: {
           options.call({
             operation: { name: 'tool_state', path: input.path.replace(/\/+$/, '') },
             toolCallId,
-            toolName: 'read_tool_state',
+            toolName: 'read_app_state',
             input,
           }),
       })
     }
     tools.check_design = tool({
       description:
-        'Render a design (or tool) folder on this computer with Chrome, before you hand it over: screenshots at its viewports ' +
+        'Render a design (or app) folder on this computer with Chrome, before you hand it over: screenshots at its viewports ' +
         '(one per slide for a deck) and the errors its page logged (scripts, files that failed to load). ' +
         'Open the screenshots to look at them, fix what is off, and check again.',
       inputSchema: jsonSchema<{ folder: string; viewports?: ('desktop' | 'tablet' | 'mobile')[] }>({
@@ -1913,6 +2098,12 @@ const CRON =
   '"30 7 * * 1" for 07:30 on Mondays, "0 */2 * * *" every two hours. Runs at least 5 minutes apart.'
 const TIMEZONE =
   'IANA timezone the hours are in, e.g. "Europe/Paris". Use the person\'s if you know it.'
+const SCHEDULE_MODEL =
+  'The model its runs start on instead of your own, by id: only when the person asks for one. ' +
+  `One of: ${scheduleModelIds().join(', ')}.`
+const SCHEDULE_EFFORT =
+  'How hard its runs think instead of the default: only when the person asks for it.'
+const EFFORT_IDS = EFFORTS.map((e) => e.id)
 
 /**
  * Chief for the person (docs/chief-answers.md). In its daily pass, the thread Brigade starts for
@@ -2239,6 +2430,11 @@ export function wakeupTools(call: ScheduleCaller): Record<string, Tool> {
  * schedule, on the thread starter's accounts. The API checks the thread (a
  * member's, not a trigger's or a schedule's) and whose schedules they are.
  */
+const QUIET =
+  'Silent: true keeps runs of their own out of the sidebar, Today and notifications, shown only once a ' +
+  'person takes part or a run needs one (a ticket); its failures still reach the person. false: back in ' +
+  'the sidebar.'
+
 export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
   return {
     create_schedule: tool({
@@ -2251,13 +2447,18 @@ export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
         'open a ticket instead. By default each run is a child thread of this one: it reports here and wakes you ' +
         'only when it has something to say, so follow-ups of this conversation (watch a fix, a release, a reply) ' +
         'come back here. attachToThread false makes runs stand alone in the sidebar, for reports of their own ' +
-        '(a weekly digest). Do not ask first; create it, then tell the person in one line when it runs.',
+        '(a weekly digest); with quiet true too, they stay out of the sidebar (upkeep such as sorting an inbox), ' +
+        'shown only once a person takes part or a run needs one. Do not ask first; create it, then tell the ' +
+        'person in one line when it runs.',
       inputSchema: jsonSchema<{
         title: string
         instructions: string
         cron: string
         timezone?: string
         attachToThread?: boolean
+        quiet?: boolean
+        model?: string
+        effort?: Effort
       }>({
         type: 'object',
         properties: {
@@ -2270,6 +2471,9 @@ export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
             description:
               'true (default): each run reports to this thread as its child. false: runs are threads of their own.',
           },
+          quiet: { type: 'boolean', description: QUIET },
+          model: { type: 'string', description: SCHEDULE_MODEL },
+          effort: { type: 'string', enum: EFFORT_IDS, description: SCHEDULE_EFFORT },
         },
         required: ['title', 'instructions', 'cron'],
       }),
@@ -2282,6 +2486,9 @@ export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
             cron: input.cron,
             ...(input.timezone ? { timezone: input.timezone } : {}),
             ...(input.attachToThread !== undefined ? { attachToThread: input.attachToThread } : {}),
+            ...(input.quiet !== undefined ? { quiet: input.quiet } : {}),
+            ...(input.model ? { model: input.model } : {}),
+            ...(input.effort ? { effort: input.effort } : {}),
           },
           toolCallId,
           toolName: 'create_schedule',
@@ -2298,8 +2505,8 @@ export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
     }),
     update_schedule: tool({
       description:
-        'Change one of your schedules when the person asks: its title, instructions or timing, or pause and ' +
-        'resume it (paused). Only schedules that run on the accounts of the person in this thread. ' +
+        'Change one of your schedules when the person asks: its title, instructions, timing, model or effort, ' +
+        'make its runs silent (quiet), or pause and resume it (paused). Only schedules that run on the accounts of the person in this thread. ' +
         'Deleting is done by people, on the Routines page.',
       inputSchema: jsonSchema<{
         scheduleId: string
@@ -2308,6 +2515,9 @@ export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
         cron?: string
         timezone?: string
         paused?: boolean
+        quiet?: boolean
+        model?: string
+        effort?: Effort | 'default'
       }>({
         type: 'object',
         properties: {
@@ -2317,16 +2527,34 @@ export function scheduleTools(call: ScheduleCaller): Record<string, Tool> {
           cron: { type: 'string', description: CRON },
           timezone: { type: 'string', description: TIMEZONE },
           paused: { type: 'boolean', description: 'true pauses it, false resumes it' },
+          quiet: { type: 'boolean', description: `${QUIET} Applies to its next runs.` },
+          model: {
+            type: 'string',
+            description: `${SCHEDULE_MODEL} "default": back to your own model.`,
+          },
+          effort: {
+            type: 'string',
+            enum: [...EFFORT_IDS, 'default'],
+            description: `${SCHEDULE_EFFORT} "default": back to the default.`,
+          },
         },
         required: ['scheduleId'],
       }),
-      execute: (input, { toolCallId }) =>
-        call({
-          operation: { name: 'update', ...input },
+      execute: (input, { toolCallId }) => {
+        const { model, effort, ...rest } = input
+        return call({
+          operation: {
+            name: 'update',
+            ...rest,
+            // "default" puts back the teammate's own model, or the harness's own effort.
+            ...(model ? { model: model === 'default' ? null : model } : {}),
+            ...(effort ? { effort: effort === 'default' ? null : effort } : {}),
+          },
           toolCallId,
           toolName: 'update_schedule',
           input,
-        }),
+        })
+      },
     }),
     list_triggers: tool({
       description:
@@ -2512,6 +2740,65 @@ export function appTools(
             throw error
           },
         ),
+    }),
+  }
+}
+
+/** What read_board says on an API from before it, which cannot read the call. */
+const READ_BOARD_UNKNOWN =
+  "Brigade's server does not have read_board yet: it is older than this computer's runner. Until it " +
+  'updates, search_workspace finds the summaries of threads once they are idle.'
+
+/**
+ * The Board (docs/board.md, Read by teammates): what waits on a person, what moves and what was
+ * done across the workspace, its routines and the threads that stopped, as the person the thread
+ * works for sees them; or one thread's sub-threads. Read only. None in a playbook's run, which
+ * reads its own threads alone (the API refuses it too).
+ */
+export function boardTools(
+  call: ScheduleCaller,
+  options: { playbook: boolean },
+): Record<string, Tool> {
+  if (options.playbook) return {}
+  return {
+    [READ_BOARD_TOOL]: tool({
+      description:
+        "Read the workspace's Board, as the person this thread works for sees it: needsYou (what waits on a " +
+        'person, and why: an open ticket or question, a teammate waiting on an answer, a pull request to merge, ' +
+        'choices to pick, a failed thread or routine), inProgress (at work, in review, or waiting on a ' +
+        'wake-up), doneThisWeek, each routine with its health and last run, and the threads that stopped ' +
+        "without being done. With threadId, that thread's sub-threads instead: who works in each, what it is " +
+        'at, the start of its report, when it last moved. Use it to check on work across threads and ' +
+        'teammates; your own child threads are in list_children. Read only: it writes nowhere.',
+      inputSchema: jsonSchema<{ project?: string; threadId?: string }>({
+        type: 'object',
+        properties: {
+          project: {
+            type: 'string',
+            description: "A project's id or name: its part of the Board only",
+          },
+          threadId: {
+            type: 'string',
+            description: 'A thread of the workspace (from the Board or a mention): its sub-threads',
+          },
+        },
+      }),
+      execute: (input, { toolCallId }) =>
+        call({
+          operation: {
+            name: READ_BOARD_TOOL,
+            ...(input.project ? { project: input.project } : {}),
+            ...(input.threadId ? { threadId: input.threadId } : {}),
+          },
+          toolCallId,
+          toolName: READ_BOARD_TOOL,
+          input,
+        }).catch((error: unknown) => {
+          // An API from before it answers that it cannot read the call (hub/runner-messages.ts).
+          if (errorMessage(error).includes('could not read this call'))
+            throw new Error(READ_BOARD_UNKNOWN)
+          throw error
+        }),
     }),
   }
 }
@@ -2898,23 +3185,29 @@ export function reviewTools(call: ScheduleCaller): Record<string, Tool> {
 }
 
 /**
- * Child threads: work started beside this thread, in a fresh context, whose report
- * comes back here. A child reports with `report` and starts no children of its own: the
- * review of a pull request it opens is the one thread under it, which it lists and reads.
- * A playbook's run may also follow another run's child (follow_thread, `follow`).
- * They go through the schedule calls; the API checks the thread and its children.
+ * Child threads: work started beside this thread, in a fresh context, whose report comes back
+ * here. A child reports with `report`. Where its API says the tree (ThreadSpec.tree,
+ * SUBTHREADS_PROTOCOL), a sub-thread above the last level (SUBTHREAD_DEPTH) starts its own, and
+ * start_child takes where it runs, files, branches and when it wakes its parent; elsewhere a child
+ * starts none, as before: the review of a pull request it opens is the one thread under it. A
+ * thread may follow another (follow_thread, `follow`): any it may write in where the tree is said, a
+ * playbook's run another run's child. They go through the schedule calls; the API checks each.
  */
 export function childTools(
   call: ScheduleCaller,
-  options: { child: boolean; follow?: boolean },
+  options: { child: boolean; follow?: boolean; tree?: { level: number; rootId: string } },
 ): Record<string, Tool> {
+  const { tree } = options
+  const starts = !options.child || (!!tree && tree.level < SUBTHREAD_DEPTH)
   const threadId = { type: 'string', description: 'A child thread, from list_children' } as const
   const list_children = tool({
     description:
       "This thread's child threads, newest first: who, status, whether you wait for it, and its report once in." +
       (options.child
-        ? ' Here, the reviews of the pull requests you opened.'
-        : options.follow
+        ? starts
+          ? ' Here, those you started and the reviews of the pull requests you opened.'
+          : ' Here, the reviews of the pull requests you opened.'
+        : options.follow && !tree
           ? " Also fromOtherRuns: the child threads of this playbook's other runs from the last week " +
             '(e.g. the fix of a bug another customer reported), which follow_thread can follow.'
           : ''),
@@ -2945,159 +3238,247 @@ export function childTools(
         input,
       }),
   })
-  if (options.child)
-    return {
-      list_children,
-      read_child,
-      report: tool({
-        description:
-          'Report to the thread that started this one, once, when your work is done, then end your turn. ' +
-          'status: report when you have something to tell (what you found or did, with links), nothing when there is ' +
-          'nothing new (a scheduled check that found nothing: it wakes nobody), needs_person when the work cannot ' +
-          'go on without a person and you leave it to them (say what they must do), failed when you could not do it (say why). That thread cannot see your files, ' +
-          '/tmp included: never point it to one. Put all it needs in the summary, and send the files it needs ' +
-          '(reproduction scripts, logs, screenshots) in files: Brigade puts them in its working folder. Without a ' +
-          'report, your last message stands for it. Not while a review of a pull request you opened runs: end your ' +
-          'turn instead, and report once it is done.',
-        inputSchema: jsonSchema<{
-          status: 'report' | 'nothing' | 'needs_person' | 'failed'
-          summary: string
-          files?: string[]
-        }>({
-          type: 'object',
-          properties: {
-            status: { type: 'string', enum: ['report', 'nothing', 'needs_person', 'failed'] },
-            summary: {
-              type: 'string',
-              description:
-                'The answer first, in a few lines (its note shows the start), then everything the parent needs in ' +
-                `full, such as each finding with file:line and how to reproduce it. At most ${REPORT_MAX} characters.`,
-            },
-            files: {
-              type: 'array',
-              items: { type: 'string' },
-              description: `Paths of files to send, in your folder or /tmp: at most ${REPORT_FILES_MAX}, ${ATTACHMENT_MAX / (1024 * 1024)} MB each`,
-            },
-          },
-          required: ['status', 'summary'],
-        }),
-        execute: (input, { toolCallId }) =>
-          call({
-            operation: {
-              name: 'report',
-              status: input.status,
-              summary: input.summary,
-              // Paths here: the harness sends the files first, and the report carries their ids.
-              ...(input.files?.length ? { files: input.files } : {}),
-            },
-            toolCallId,
-            toolName: 'report',
-            input,
-          }),
-      }),
-    }
-  return {
-    start_child: tool({
-      description:
-        'Start work in a child thread of this one: a fresh context, on this computer and the accounts of the person in ' +
-        'this thread, out of their sidebar and shown here. Use it for work that must outlive your turn, is for ' +
-        'another teammate (teammate), or may need a person; otherwise do the work yourself, with your own ' +
-        'sub-agents for parallel parts if you have them. The child does not see this ' +
-        'conversation: write instructions that stand alone (the goal, inputs by name, where the result goes, what ' +
-        'done looks like). Its files are not visible from here: its report brings back what it found, and the ' +
-        'files it sends with it come to your working folder. With wait (default), you are woken here once, with ' +
-        'one note, when every child you wait for has reported: start them all, then end your turn; never wait or poll. ' +
-        `At most ${CHILDREN_AT_WORK} at work at once.`,
-      inputSchema: jsonSchema<{
-        title: string
-        instructions: string
-        teammate?: string
-        wait?: boolean
-        timeoutMinutes?: number
-      }>({
-        type: 'object',
-        properties: {
-          title: { type: 'string', description: 'Short, e.g. "Bisect the Next 16.3 regression"' },
-          instructions: { type: 'string', description: 'The work, standing alone' },
-          teammate: {
-            type: 'string',
-            description:
-              "Who does it: a teammate id or name. In a playbook's thread, one of its teammates by its key (e.g. developer). Unset: you.",
-          },
-          wait: {
-            type: 'boolean',
-            description:
-              'true (default): woken when it and the others you wait for reported. false: woken only if it reports something or fails.',
-          },
-          timeoutMinutes: {
-            type: 'number',
-            description: `Stop waiting after this long and hear what is done (default ${CHILD_WAIT_MINUTES}, at most ${CHILD_WAIT_MAX_MINUTES})`,
-          },
+  const statuses = tree
+    ? (['report', 'nothing', 'needs_person', 'needs_parent', 'failed'] as const)
+    : (['report', 'nothing', 'needs_person', 'failed'] as const)
+  const report = tool({
+    description:
+      'Report to the thread that started this one, once, when your work is done, then end your turn. ' +
+      'status: report when you have something to tell (what you found or did, with links), nothing when there is ' +
+      'nothing new (a scheduled check that found nothing: it wakes nobody), needs_person when the work cannot ' +
+      'go on without a person and you leave it to them (say what they must do), ' +
+      (tree
+        ? 'needs_parent when you need a decision the thread that started you can make (say what, and your ' +
+          'recommendation): it is woken at once and answers you here, '
+        : '') +
+      'failed when you could not do it (say why). That thread cannot see your files, ' +
+      '/tmp included: never point it to one. Put all it needs in the summary, and send the files it needs ' +
+      '(reproduction scripts, logs, screenshots) in files: Brigade puts them in its working folder. Without a ' +
+      'report, your last message stands for it. Not while a review of a pull request you opened runs: end your ' +
+      'turn instead, and report once it is done.',
+    inputSchema: jsonSchema<{
+      status: (typeof statuses)[number]
+      summary: string
+      files?: string[]
+    }>({
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: [...statuses] },
+        summary: {
+          type: 'string',
+          description:
+            'The answer first, in a few lines (its note shows the start), then everything the parent needs in ' +
+            `full, such as each finding with file:line and how to reproduce it. At most ${REPORT_MAX} characters.`,
         },
-        required: ['title', 'instructions'],
-      }),
-      execute: (input, { toolCallId }) =>
-        call({
-          operation: {
-            name: 'start_child',
-            title: input.title,
-            instructions: input.instructions,
-            ...(input.teammate ? { teammate: input.teammate } : {}),
-            wait: input.wait ?? true,
-            ...(input.timeoutMinutes ? { timeoutMinutes: Math.round(input.timeoutMinutes) } : {}),
-          },
-          toolCallId,
-          toolName: 'start_child',
-          input,
-        }),
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: `Paths of files to send, in your folder or /tmp: at most ${REPORT_FILES_MAX}, ${ATTACHMENT_MAX / (1024 * 1024)} MB each`,
+        },
+      },
+      required: ['status', 'summary'],
     }),
+    execute: (input, { toolCallId }) =>
+      call({
+        operation: {
+          name: 'report',
+          status: input.status,
+          summary: input.summary,
+          // Paths here: the harness sends the files first, and the report carries their ids.
+          ...(input.files?.length ? { files: input.files } : {}),
+        },
+        toolCallId,
+        toolName: 'report',
+        input,
+      }),
+  })
+  type StartInput = {
+    title: string
+    instructions: string
+    teammate?: string
+    wait?: boolean
+    timeoutMinutes?: number
+    computer?: string
+    files?: string[]
+    repos?: { repository: string; branch: string }[]
+    wake?: 'all' | 'each'
+  }
+  const start_child = tool({
+    description:
+      'Start work in a child thread (a sub-thread) of this one: a fresh context, on the accounts of the person in ' +
+      'this thread, out of their sidebar and shown here. Do the work yourself unless it splits into parts that are ' +
+      'independent, long, or need another computer or teammate; otherwise use your own sub-agents for parallel ' +
+      'parts if you have them. Prefer few sub-threads with full briefs to many small ones. The child does not see this ' +
+      'conversation: write instructions that stand alone (the goal, inputs by name, where the result goes, what ' +
+      'done looks like), with one line on why this part is a sub-thread' +
+      (tree ? ' and why on that computer' : '') +
+      '. Its files are not visible from here: its report brings back what it found, and the ' +
+      'files it sends with it come to your working folder. With wait (default), you are woken here once, with ' +
+      'one note, when every child you wait for has reported: start them all, then end your turn; never wait or poll. ' +
+      (tree
+        ? `At most ${SUBTHREADS_AT_WORK} at work at once in this whole tree, over both levels; sub-threads go ` +
+          `${SUBTHREAD_DEPTH} levels deep at most.` +
+          (tree.level > 0
+            ? ' You are a sub-thread: start one only for a part that splits again, never to hand your whole task down.'
+            : '')
+        : `At most ${SUBTHREADS_AT_WORK} at work at once.`),
+    inputSchema: jsonSchema<StartInput>({
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Short, e.g. "Bisect the Next 16.3 regression"' },
+        instructions: { type: 'string', description: 'The work, standing alone' },
+        teammate: {
+          type: 'string',
+          description:
+            "Who does it: a teammate id or name. In a playbook's thread, one of its teammates by its key (e.g. developer). Unset: you.",
+        },
+        wait: {
+          type: 'boolean',
+          description:
+            'true (default): woken when it and the others you wait for reported. false: woken only if it reports something, needs you, or fails.',
+        },
+        timeoutMinutes: {
+          type: 'number',
+          description: `Stop waiting after this long and hear what is done (default ${CHILD_WAIT_MINUTES}, at most ${CHILD_WAIT_MAX_MINUTES})`,
+        },
+        ...(tree
+          ? {
+              computer: {
+                type: 'string',
+                description:
+                  'Where it runs: "same" (default) this computer; "cloud" the cloud computer, for long, heavy or ' +
+                  'unattended work (renders, scraping, test suites, work that must go on with the laptop closed); ' +
+                  '"mine" the own machine of the person this work is for, for their Mac apps, signed-in browser or ' +
+                  'computer use; or the name of one of their machines when they have several. Never another ' +
+                  "person's. Refused at once, with why, when it cannot run there: then pick another or ask the person.",
+              },
+              files: {
+                type: 'array',
+                items: { type: 'string' },
+                description: `Files it needs, by path in your folder or /tmp: at most ${REPORT_FILES_MAX}, ${ATTACHMENT_MAX / (1024 * 1024)} MB each. They reach its working folder. Library documents need none: name them by path in the instructions.`,
+              },
+              repos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    repository: { type: 'string', description: 'owner/name' },
+                    branch: { type: 'string', description: 'The branch it starts from' },
+                  },
+                  required: ['repository', 'branch'],
+                },
+                description:
+                  'Branches it starts from: each is pushed to GitHub from your checkout first (commit your changes ' +
+                  'before: refused otherwise), and it checks it out and works on a branch of its own from it.',
+              },
+              wake: {
+                type: 'string',
+                enum: ['all', 'each'],
+                description:
+                  'all (default): woken once, when all you wait for reported. each: woken by each of its reports, as ' +
+                  'it comes, to go on without waiting for the slowest.',
+              },
+            }
+          : {}),
+      },
+      required: ['title', 'instructions'],
+    }),
+    execute: (input, { toolCallId }) =>
+      call({
+        operation: {
+          name: 'start_child',
+          title: input.title,
+          instructions: input.instructions,
+          ...(input.teammate ? { teammate: input.teammate } : {}),
+          wait: input.wait ?? true,
+          ...(input.timeoutMinutes ? { timeoutMinutes: Math.round(input.timeoutMinutes) } : {}),
+          ...(tree ? subthreadFields(input) : {}),
+        },
+        toolCallId,
+        toolName: 'start_child',
+        input,
+      }),
+  })
+  const cancel_child = tool({
+    description:
+      'Stop a child thread that is no longer needed. You stop waiting for it; the others you wait for still count.',
+    inputSchema: jsonSchema<{ threadId: string }>({
+      type: 'object',
+      properties: { threadId },
+      required: ['threadId'],
+    }),
+    execute: (input, { toolCallId }) =>
+      call({
+        operation: { name: 'cancel_child', threadId: input.threadId },
+        toolCallId,
+        toolName: 'cancel_child',
+        input,
+      }),
+  })
+  const follow_thread = tool({
+    description: tree
+      ? 'Be woken by another thread’s report, without being its parent: a thread you may write in (another ' +
+        'sub-thread of your tree, a thread you started, a thread at the top you are a teammate of)' +
+        '. You are woken here once, with a short note, when it reports (a thread at the top: when its turn ends), and again if it reports later; read_child then gives its full report. Not your own child (its report already comes to you). Never wait or poll: end your turn. ' +
+        `At most ${FOLLOWERS_PER_THREAD} threads follow one.`
+      : 'Wait for a child thread of another run of this playbook, instead of starting the same work again: when a bug ' +
+        'your customer reports is already being fixed there (list_children shows them in fromOtherRuns), follow ' +
+        'that fix. You are woken here once, with a short note, when it reports (and again if it reports later); ' +
+        'read_child then gives its full report. Tell your customer the team is on it, then end your turn: never ' +
+        `wait or poll. Not your own child (its report already comes to you). At most ${FOLLOWERS_PER_THREAD} threads follow one.`,
+    inputSchema: jsonSchema<{ threadId: string }>({
+      type: 'object',
+      properties: {
+        threadId: {
+          type: 'string',
+          description: tree
+            ? 'The thread to follow'
+            : "A thread from list_children's fromOtherRuns",
+        },
+      },
+      required: ['threadId'],
+    }),
+    execute: (input, { toolCallId }) =>
+      call({
+        operation: { name: 'follow_thread', threadId: input.threadId },
+        toolCallId,
+        toolName: 'follow_thread',
+        input,
+      }),
+  })
+  return {
+    ...(starts ? { start_child } : {}),
     list_children,
     read_child,
-    cancel_child: tool({
-      description:
-        'Stop a child thread that is no longer needed. You stop waiting for it; the others you wait for still count.',
-      inputSchema: jsonSchema<{ threadId: string }>({
-        type: 'object',
-        properties: { threadId },
-        required: ['threadId'],
-      }),
-      execute: (input, { toolCallId }) =>
-        call({
-          operation: { name: 'cancel_child', threadId: input.threadId },
-          toolCallId,
-          toolName: 'cancel_child',
-          input,
-        }),
-    }),
-    ...(options.follow
+    ...(starts ? { cancel_child } : {}),
+    ...(options.child ? { report } : {}),
+    // A child follows only where its API says the tree; before, it had no follow_thread.
+    ...(options.follow && (!options.child || tree) ? { follow_thread } : {}),
+  }
+}
+
+/**
+ * start_child's fields of SUBTHREADS_PROTOCOL, as the API takes them: the computer as a keyword or
+ * one of the person's machines by name, files by path (the harness sends them first) and branches.
+ */
+function subthreadFields(input: {
+  computer?: string
+  files?: string[]
+  repos?: { repository: string; branch: string }[]
+  wake?: 'all' | 'each'
+}) {
+  const where = input.computer?.trim()
+  return {
+    ...(where
       ? {
-          follow_thread: tool({
-            description:
-              'Wait for a child thread of another run of this playbook, instead of starting the same work again: when a bug ' +
-              'your customer reports is already being fixed there (list_children shows them in fromOtherRuns), follow ' +
-              'that fix. You are woken here once, with a short note, when it reports (and again if it reports later); ' +
-              'read_child then gives its full report. Tell your customer the team is on it, then end your turn: never ' +
-              `wait or poll. Not your own child (its report already comes to you). At most ${FOLLOWERS_PER_THREAD} threads follow one.`,
-            inputSchema: jsonSchema<{ threadId: string }>({
-              type: 'object',
-              properties: {
-                threadId: {
-                  type: 'string',
-                  description: "A thread from list_children's fromOtherRuns",
-                },
-              },
-              required: ['threadId'],
-            }),
-            execute: (input, { toolCallId }) =>
-              call({
-                operation: { name: 'follow_thread', threadId: input.threadId },
-                toolCallId,
-                toolName: 'follow_thread',
-                input,
-              }),
-          }),
+          computer: ['same', 'cloud', 'mine'].includes(where.toLowerCase())
+            ? (where.toLowerCase() as 'same' | 'cloud' | 'mine')
+            : { mine: where },
         }
       : {}),
+    ...(input.files?.length ? { files: input.files } : {}),
+    ...(input.repos?.length ? { repos: input.repos } : {}),
+    ...(input.wake ? { wake: input.wake } : {}),
   }
 }
 
@@ -3150,6 +3531,7 @@ export type PreviewTools = {
       repository?: string
       passed?: boolean
       archive?: string
+      device?: PreviewDevice
     },
     signal?: AbortSignal,
   ): Promise<{
@@ -3159,6 +3541,7 @@ export type PreviewTools = {
     reason?: string
     logs?: string
     variables?: string[]
+    device?: { status: string; name?: string; reason?: string }
   }>
   check(
     paths: string[],
@@ -3200,6 +3583,7 @@ export type PreviewTools = {
       passed?: boolean
       archive?: string
       inRepository?: boolean
+      device?: PreviewDevice
     }
     checkout: string
     /** The checkout's settings files it came from, or Brigade, where it was saved. */
@@ -3229,6 +3613,7 @@ type PreviewInput = {
   paths?: string[]
   repository?: string
   archive?: string
+  device?: PreviewDevice
 }
 
 const NOT_READY =
@@ -3286,7 +3671,13 @@ export function previewTools(
         'and starts it again if it stops. Dev servers that check the Host header need the preview host (the one in ' +
         'BRIGADE_PREVIEW_URL) allowed ' +
         '(Vite: server.allowedHosts; Next.js: allowedDevOrigins). Use this instead of starting a server in the ' +
-        'background yourself: those stop when your turn ends.',
+        'background yourself: those stop when your turn ends. ' +
+        'A mobile app (React Native, Expo): run its dev server (Metro) as the preview with `device`, e.g. command ' +
+        '"npx expo start --dev-client --localhost --port $PORT", port 8081, paths ["/status"], env ' +
+        '{"NODE_OPTIONS": "--dns-result-order=ipv4first"} (Metro on 127.0.0.1): once it answers, the app ' +
+        "opens on a simulator in the thread's Device view, in dev mode on it (installed first, with `device.install`, " +
+        'when the simulator does not have it), so what is saved shows there at once; Preview does all of it again ' +
+        "for a person in one click. Only on a member's own computer, for a thread whose starter has Device simulators.",
       inputSchema: jsonSchema<PreviewInput>({
         type: 'object',
         properties: {
@@ -3356,6 +3747,44 @@ export function previewTools(
               'Shell commands run in cwd once the thread goes quiet, to free what setup made outside the ' +
               'checkout: e.g. "docker compose down -v", or dropping a database it created elsewhere',
           },
+          device: {
+            type: 'object',
+            description:
+              'A mobile app: opened on a simulator once the server answers, in dev mode on it. Saved with it by save_preview.',
+            properties: {
+              platform: { type: 'string', enum: ['ios', 'android'] },
+              app: {
+                type: 'string',
+                description:
+                  'Its iOS bundle identifier or Android package name (app.json ios.bundleIdentifier / android.package)',
+              },
+              url: {
+                type: 'string',
+                description:
+                  'The link that opens the development build on the server, ${PORT} being its port, e.g. ' +
+                  '"exp+<slug>://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A${PORT}" (slug from app.json). ' +
+                  "Android reaches the computer's localhost (adb reverse)",
+              },
+              install: {
+                type: 'string',
+                description:
+                  'Run in cwd when the simulator does not have the app: builds and installs a development build, ' +
+                  'e.g. "npx expo run:ios --no-bundler --device $BRIGADE_DEVICE_ID" or ' +
+                  '"npx expo run:android --no-bundler --device $BRIGADE_DEVICE_NAME". Stopped once the app is installed',
+              },
+              name: {
+                type: 'string',
+                description:
+                  'A device by its name in device_list, e.g. "iPhone 17 Pro" (default: one booted, else the first)',
+              },
+              os: {
+                type: 'string',
+                description:
+                  'Only devices on this OS version, e.g. "26" for iOS 26.x, when the app does not run on a newer one',
+              },
+            },
+            required: ['platform', 'app', 'url'],
+          },
         },
       }),
       execute: async (args, { abortSignal, toolCallId }) => {
@@ -3391,6 +3820,11 @@ export function previewTools(
         }
         if (!input.command || !input.port)
           throw new Error('Give the command and port, or a repository with a saved preview')
+        const device = input.device ? PreviewDevice.safeParse(input.device) : undefined
+        if (device && !device.success)
+          throw new Error(
+            `device: ${device.error.issues.map((i) => `${i.path.join('.') || 'it'}: ${i.message}`).join('; ')}`,
+          )
         const envFiles: string[] = []
         for (const credentialId of input.credentials ?? []) {
           const released = await credentials.env(credentialId, {
@@ -3416,10 +3850,28 @@ export function previewTools(
             ...(input.repository ? { repository: input.repository } : {}),
             ...(passed ? { passed } : {}),
             ...(input.archive?.trim() ? { archive: input.archive } : {}),
+            ...(device?.data ? { device: device.data } : {}),
           },
           abortSignal,
         )
-        const started = { ...result, ...(from ? { from } : {}) }
+        const onDevice = result.device
+        const started = {
+          ...result,
+          ...(from ? { from } : {}),
+          ...(onDevice?.status === 'failed'
+            ? {
+                deviceNote:
+                  'The app did not open on the device: fix what `device.reason` and preview_logs say (its install ' +
+                  'command, its id, its link), then start the preview again.',
+              }
+            : onDevice && onDevice.status !== 'open'
+              ? {
+                  deviceNote:
+                    'The app is still being built or opened on the device; it goes on without you. Read preview_logs ' +
+                    'later to see how it went.',
+                }
+              : {}),
+        }
         if (result.status !== 'running') return started
         const check = await checked(previews, paths, abortSignal)
         return {
@@ -3459,7 +3911,7 @@ export function previewTools(
     }),
     save_preview: tool({
       description:
-        "Save how this thread's preview starts (setup, env, credentials, command, ports, pages to check, archive) as its " +
+        "Save how this thread's preview starts (setup, env, credentials, command, ports, pages to check, archive, device) as its " +
         "repository's preview, so a later thread starts it in one step with start_preview({ repository }). " +
         'Only once its check passes, unless what it found is expected: then look at the screenshots and give the ' +
         '`reason` (e.g. "/admin redirects to sign-in"). Saving again replaces it. Secrets only a person has go in ' +
@@ -3519,6 +3971,127 @@ export function previewTools(
         properties: { lines: { type: 'number', description: 'How many lines (default 100)' } },
       }),
       execute: (input) => previews.logs(input.lines ?? 100),
+    }),
+  }
+}
+
+/** Mobile device simulators on the member's computer (see devices/index.ts, docs/devices.md). */
+export type DeviceTools = {
+  list: () => Promise<DeviceListResponse>
+  open: (input: {
+    deviceId?: string
+    platform?: DevicePlatform
+    boot?: boolean
+  }) => Promise<{ device: DeviceInfo; command?: string; quickStart?: string }>
+  screenshot: (input: {
+    deviceId?: string
+  }) => Promise<{ device: DeviceInfo; path: string; width: number; height: number }>
+  close: (input: { deviceId?: string; shutdown?: boolean }) => Promise<void>
+}
+
+/**
+ * Tools for listing, opening, screenshotting and closing iOS Simulators and Android Emulators on
+ * the member's computer (behind the `devices` feature flag). Deferred under the `devices`
+ * namespace on Codex so schemas load on demand.
+ */
+export function deviceTools(
+  devices: DeviceTools,
+  options: { defer?: boolean } = {},
+): Record<string, Tool> {
+  const namespace = {
+    name: 'devices',
+    description: 'Mobile device simulators (iOS Simulator and Android Emulator)',
+  }
+  const schema = <T>(value: JSONSchema7) =>
+    jsonSchema<T>({
+      ...value,
+      ...(options.defer ? { [NAMESPACE]: namespace } : {}),
+    } as JSONSchema7)
+
+  return {
+    device_list: tool({
+      description:
+        'List iOS Simulators and Android Emulators/devices available on this computer, whether each platform is ' +
+        'ready, and which devices are currently open in this thread. On a cloud computer in Phase 1, reports that ' +
+        'no local simulators are available and explains how to use a local Mac thread instead.',
+      inputSchema: schema<Record<string, never>>({ type: 'object', properties: {} }),
+      execute: () => devices.list(),
+    }),
+    device_open: tool({
+      description:
+        'Open (and boot if needed) an iOS Simulator or Android Emulator in this thread so the member can watch ' +
+        'and interact with it live in the Device view, and receive a pre-bound `agent-device` launcher path to ' +
+        'drive apps on it (snapshot, press, fill, install, open). Pass `deviceId` or `platform`, or omit both ' +
+        'when only one platform is available.',
+      inputSchema: schema<{
+        deviceId?: string
+        platform?: DevicePlatform
+        boot?: boolean
+      }>({
+        type: 'object',
+        properties: {
+          deviceId: {
+            type: 'string',
+            description: 'Device UDID (iOS) or AVD/serial id (Android) from device_list',
+          },
+          platform: {
+            type: 'string',
+            enum: ['ios', 'android'],
+            description: 'Platform to pick when deviceId is omitted',
+          },
+          boot: {
+            type: 'boolean',
+            description: 'Boot the simulator/emulator if it is currently shut down (default true)',
+          },
+        },
+      }),
+      execute: (input) => devices.open(input),
+    }),
+    device_screenshot: tool({
+      description:
+        'Capture a PNG screenshot of an open device simulator in this thread. Saves the PNG under your working ' +
+        'directory (images/device-...) and returns its path and dimensions: open the file to inspect the screen.',
+      inputSchema: schema<{ deviceId?: string }>({
+        type: 'object',
+        properties: {
+          deviceId: {
+            type: 'string',
+            description: 'Open device id to capture (default: the most recently opened device)',
+          },
+        },
+      }),
+      execute: async (input) => {
+        const shot = await devices.screenshot(input)
+        return {
+          device: shot.device,
+          path: shot.path,
+          width: shot.width,
+          height: shot.height,
+          next: 'Open the file to look at it.',
+        }
+      },
+    }),
+    device_close: tool({
+      description:
+        'Close an open device in this thread, releasing its `agent-device` launcher and macOS sleep lock. ' +
+        'By default keeps the simulator booted for quick reuse; pass `shutdown: true` to power it off too.',
+      inputSchema: schema<{ deviceId?: string; shutdown?: boolean }>({
+        type: 'object',
+        properties: {
+          deviceId: {
+            type: 'string',
+            description: 'Open device id to close (omit to close all devices open in this thread)',
+          },
+          shutdown: {
+            type: 'boolean',
+            description: 'Also shut down the simulator/emulator process (default false)',
+          },
+        },
+      }),
+      execute: async (input) => {
+        await devices.close(input)
+        return { closed: true, deviceId: input.deviceId ?? null, shutdown: Boolean(input.shutdown) }
+      },
     }),
   }
 }

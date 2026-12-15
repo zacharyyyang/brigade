@@ -4,7 +4,9 @@
 // words typed in its own field, and the dashboard's page is left as it is.
 //
 // The dashboard's page opens it (preload.ts: ⌘F the page itself left alone, so a code editor's
-// own search still wins), and on macOS the Edit menu (menu.ts).
+// own search still wins), and on macOS the Edit menu (menu.ts). A browser tab laid over the
+// dashboard (browser.ts) opens it too, with the keyboard in it: the bar then finds in that tab's
+// page, at its top right, until it opens for another page.
 import { join } from 'node:path'
 import {
   type BrowserWindow,
@@ -25,8 +27,12 @@ type Bar = {
   view: WebContentsView
   /** The bar's own page. */
   own: WebContents
-  /** The dashboard's page it searches. */
+  /** The dashboard's page. */
   page: WebContents
+  /** The page it searches: the dashboard's, or a browser tab's (browser.ts). */
+  target: WebContents
+  /** Where the dashboard's view is in the window. */
+  bounds?: Rectangle
   ready: Promise<void>
   open: boolean
   text: string
@@ -38,6 +44,11 @@ type Bar = {
 
 let bar: Bar | undefined
 let dark = true
+
+/** Where each browser tab shows in the window, while it does: the bar goes over its top right. */
+const anchors = new WeakMap<WebContents, Rectangle>()
+/** The pages whose results and navigations the bar follows. */
+const watched = new WeakSet<WebContents>()
 
 const live = () => (bar && !bar.own.isDestroyed() && !bar.page.isDestroyed() ? bar : undefined)
 
@@ -62,36 +73,85 @@ export function attachFind(window: BrowserWindow, page: WebContents) {
   void own.loadFile(join(__dirname, '..', 'page', 'find.html'))
   void ready.then(() => !own.isDestroyed() && own.send('find:theme', dark))
 
-  const state: Bar = { view, own, page, ready, open: false, text: '', request: 0, stale: false }
+  const state: Bar = {
+    view,
+    own,
+    page,
+    target: page,
+    ready,
+    open: false,
+    text: '',
+    request: 0,
+    stale: false,
+  }
   bar = state
-  page.on('found-in-page', (_event, result) => {
-    if (bar !== state || own.isDestroyed() || result.requestId !== state.request) return
-    own.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches })
-  })
-  // Another page: what was found went with the old one, and so does the bar, as in a browser.
-  page.on('did-navigate', () => bar === state && closeFind(false))
-  // The dashboard moved within its page (another thread): the next search starts over.
-  page.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
-    if (isMainFrame) state.stale = true
-  })
+  watch(page)
   window.on('closed', () => {
     if (bar === state) bar = undefined
     if (!own.isDestroyed()) own.close()
   })
 }
 
-/** Keeps the bar at the top right of the dashboard's view, as the window resizes. */
-export function placeFind(page: Rectangle) {
+/** Follows a page the bar may search: its results, and its navigations, which close the bar. */
+function watch(contents: WebContents) {
+  if (watched.has(contents)) return
+  watched.add(contents)
+  contents.on('found-in-page', (_event, result) => {
+    const state = live()
+    if (!state || state.target !== contents || result.requestId !== state.request) return
+    state.own.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches })
+  })
+  // Another page: what was found went with the old one, and so does the bar, as in a browser.
+  contents.on('did-navigate', () => {
+    if (live()?.target === contents) closeFind(false)
+  })
+  // The dashboard moved within its page (another thread): the next search starts over.
+  contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+    const state = live()
+    if (isMainFrame && state?.target === contents) state.stale = true
+  })
+  contents.once('destroyed', () => {
+    const state = bar
+    if (state?.target !== contents) return
+    if (state.open) closeFind(false)
+    state.target = state.page
+    placeFind()
+  })
+}
+
+/** Keeps the bar at the top right of the page it searches, as the window resizes. */
+export function placeFind(page?: Rectangle) {
   const state = live()
   if (!state) return
-  const width = Math.min(FIND_SIZE.width, page.width)
+  if (page) state.bounds = page
+  const anchor = state.target !== state.page ? anchors.get(state.target) : undefined
+  const area = anchor ?? state.bounds
+  if (!area) return
+  const width = Math.min(FIND_SIZE.width, area.width)
   state.view.setBounds({
-    x: page.x + Math.max(0, page.width - width - RIGHT),
-    y: page.y + TOP,
+    x: area.x + Math.max(0, area.width - width - RIGHT),
+    // Below the dashboard's top bar; a tab's page has none of its own.
+    y: area.y + (anchor ? RIGHT : TOP),
     width,
     height: FIND_SIZE.height,
   })
 }
+
+/**
+ * Where a browser tab's page shows in the window, or that it is hidden (undefined): the bar
+ * follows it, and closes with it.
+ */
+export function anchorFind(contents: WebContents, bounds: Rectangle | undefined) {
+  if (bounds) anchors.set(contents, bounds)
+  else anchors.delete(contents)
+  const state = live()
+  if (!state || state.target !== contents) return
+  if (!bounds && state.open) closeFind(false)
+  else placeFind()
+}
+
+/** The page the bar searches now. */
+export const findTarget = () => live()?.target
 
 /** The bar in the page's theme. */
 export function setFindTheme(isDark: boolean) {
@@ -101,27 +161,43 @@ export function setFindTheme(isDark: boolean) {
     void state.ready.then(() => !state.own.isDestroyed() && state.own.send('find:theme', dark))
 }
 
-/** Shows the bar with the keyboard in its field, its text selected to type over. */
-export async function openFind() {
+/**
+ * Shows the bar with the keyboard in its field, its text selected to type over, to find in
+ * `target`: a browser tab's page, or the dashboard's.
+ */
+export async function openFind(target?: WebContents) {
   const state = live()
   if (!state) return
+  const to = target && !target.isDestroyed() ? target : state.page
+  if (to !== state.target) {
+    // Another page: the old one's highlights go, and the search starts over in the new one.
+    if (state.open && !state.target.isDestroyed()) state.target.stopFindInPage('clearSelection')
+    state.target = to
+    state.request = 0
+    state.stale = true
+    watch(to)
+    placeFind()
+    if (state.open && state.text) search(state, state.text)
+  }
   const reopened = !state.open
   state.open = true
   if (reopened) state.page.send('brigade:find-open', true)
   state.view.setVisible(true)
   await state.ready
-  if (state.own.isDestroyed() || state.page.isDestroyed()) return
+  if (state.own.isDestroyed() || state.target.isDestroyed()) return
   state.own.focus()
   state.own.send('find:open', state.text)
   // Closing took the highlights away: they come back, from the match it was on.
   if (reopened && state.text) search(state, state.text)
 }
 
-/** The next match (⌘G), or the previous one; the bar shows again if it was closed. */
-export async function findAgain(forward = true) {
+/** The next match (⌘G), or the previous one, in `target` (the dashboard's page by default); the
+ * bar shows again if it was closed. */
+export async function findAgain(forward = true, target?: WebContents) {
   const state = live()
   if (!state) return
-  if (!state.open) return openFind()
+  const to = target && !target.isDestroyed() ? target : state.page
+  if (!state.open || to !== state.target) return openFind(to)
   step(state, forward)
 }
 
@@ -132,8 +208,9 @@ export function closeFind(focusPage = true) {
   state.open = false
   state.page.send('brigade:find-open', false)
   state.view.setVisible(false)
-  state.page.stopFindInPage('keepSelection')
-  if (focusPage) state.page.focus()
+  if (state.target.isDestroyed()) return
+  state.target.stopFindInPage('keepSelection')
+  if (focusPage) state.target.focus()
 }
 
 export const findOpen = () => !!live()?.open
@@ -143,17 +220,17 @@ function search(state: Bar, text: string) {
   state.stale = false
   if (!text) {
     state.request = 0
-    state.page.stopFindInPage('clearSelection')
+    state.target.stopFindInPage('clearSelection')
     state.own.send('find:result', { active: 0, matches: 0 })
     return
   }
-  state.request = state.page.findInPage(text, { findNext: true })
+  state.request = state.target.findInPage(text, { findNext: true })
 }
 
 function step(state: Bar, forward: boolean) {
   if (!state.text) return
   if (state.stale) return search(state, state.text)
-  state.request = state.page.findInPage(state.text, { forward, findNext: false })
+  state.request = state.target.findInPage(state.text, { forward, findNext: false })
 }
 
 /** What the bar's page asks (find-preload.ts), from that page alone. */

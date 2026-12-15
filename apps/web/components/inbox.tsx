@@ -115,7 +115,7 @@ const EMPTY: Record<StatusFilter, string> = {
   scheduled: 'No reply set to leave later.',
   done: 'Nothing done yet.',
   other:
-    'Nothing here. Newsletters, mail sent by machines and muted senders land here, out of To do.',
+    'Nothing here. Newsletters, mail sent by machines, muted senders and mail no teammate works on that waits for nobody land here, out of To do.',
   all: 'No email here.',
 }
 
@@ -1001,7 +1001,9 @@ function Reader({
   const last = d.messages.at(-1)?.id
   const unowned = d.status === 'waiting' && !d.thread
   const trouble = d.route === 'cap' || d.route === 'loop' || d.route === 'bounce'
-  const other = d.status === 'other' && !d.thread
+  // Kept out of To do by its sender or kind: Move to To do clears that. Other mail of Other (a
+  // copy of a reply sent from the address) can only be handed to a teammate.
+  const other = d.status === 'other' && !d.thread && !!d.noise
   const state = d.reason
     ? 'No teammate is on it'
     : other && d.noise

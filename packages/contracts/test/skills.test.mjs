@@ -43,7 +43,7 @@ test('writes a SKILL.md the parser reads back', () => {
 
 test('names are slugs, not Brigade’s own', () => {
   assert.equal(SkillName.parse('Release-Notes'), 'release-notes')
-  for (const name of ['brigade-designs', 'design', 'visual', 'two words', 'trailing-', ''])
+  for (const name of ['brigade-designs', 'design', 'visual', 'sketch', 'ui', 'two words', 'trailing-', ''])
     assert.equal(SkillName.safeParse(name).success, false, name)
   assert.equal(skillSlug('Écrire les notes de version!'), 'ecrire-les-notes-de-version')
 })

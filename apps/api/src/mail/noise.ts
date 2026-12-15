@@ -69,10 +69,17 @@ const domainsOf = (domain: string) => {
   return found
 }
 
-/** How a sender is muted: its address, its domain (or one above it), or not. */
+/**
+ * How a sender is muted: its address, its domain (or one above it), or not. Never one of this
+ * workspace's mailbox addresses: a list at one (a Google Group) writes everyone's mail From it.
+ */
 export async function mutedSender(db: ScopedDb, address: string) {
   const value = bareAddress(address)
   if (!value) return null
+  if (
+    await db.mailAddress.count({ where: { publicAddress: { equals: value, mode: 'insensitive' } } })
+  )
+    return null
   const domains = domainsOf(domainOf(value))
   const mutes = await db.mailMute.findMany({
     where: {

@@ -9,7 +9,7 @@
 import type { CodeChange, SavedThreadFile, SaveThreadFile, ThreadFile } from '@brigade/contracts'
 import { Search, Undo2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CodeEditorControls } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
 import { api, ApiError } from '@/lib/api'
@@ -152,6 +152,7 @@ export function CodeFile({
   reloadKey,
   onRevert,
   onSaved,
+  actions,
   className,
 }: {
   threadId: string
@@ -170,6 +171,8 @@ export function CodeFile({
   visible?: boolean
   /** Its folders above it, as in a tab of the code panel. */
   breadcrumb?: boolean
+  /** More in its row, before its own buttons: the file panel's, when it has no row of its own. */
+  actions?: ReactNode
   /**
    * The last commits of the folder's repositories (lib/code-changes.ts): when set,
    * what changed since shows, read again once another commit is made.
@@ -390,6 +393,7 @@ export function CodeFile({
             {file.truncated ? 'First 1 MB, read only' : 'Read only'}
           </span>
         )}
+        {actions}
         <Button
           type="button"
           variant="ghost"

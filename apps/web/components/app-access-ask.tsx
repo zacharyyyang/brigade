@@ -39,6 +39,7 @@ export const APP_NAMES: Record<string, string> = {
   google_search_console: 'Google Search Console',
   google_analytics: 'Google Analytics',
   google_ads: 'Google Ads',
+  google_play: 'Google Play',
   meta_ads: 'Meta Ads',
   stripe: 'Stripe',
   github: 'GitHub',
@@ -74,6 +75,7 @@ const SIGN_IN: Partial<Record<Connection['kind'], 'google' | 'github' | 'meta' |
   google_search_console: 'google',
   google_analytics: 'google',
   google_ads: 'google',
+  google_play: 'google',
   meta_ads: 'meta',
   github: 'github',
   stripe: 'mcp',
@@ -413,7 +415,7 @@ export function AppAccessAsk({
               // Signed in with a key: the access alone would not allow it, nor renew a key refused.
               <Button size="sm" variant="outline" asChild>
                 <Link href="/app/connections" target="_blank" rel="noreferrer">
-                  Connect {name} again in Apps
+                  Connect {name} again in Connected apps
                 </Link>
               </Button>
             ) : (
@@ -490,7 +492,7 @@ export function AppAccessAsk({
           <>
             <Button size="sm" variant="outline" asChild>
               <Link href="/app/connections" target="_blank" rel="noreferrer">
-                Add {name} in Apps
+                Add {name} in Connected apps
               </Link>
             </Button>
             {decline}

@@ -18,6 +18,7 @@ import { audit, type Actor } from '../src/audit.js'
 import { prisma, scoped, type Prisma } from '../src/db.js'
 import { editMemory, saveLibraryFile, saveSummary, writeMemory } from '../src/library.js'
 import { SAMPLE_TOOL_MANIFEST, SAMPLE_TOOL_PAGE, SAMPLE_VISUALS } from './seed-tool.js'
+import { SAMPLE_DESIGN_FOLDER, sampleDesignFiles } from './seed-design.js'
 import { sealSecret } from '../src/vault.js'
 import { LONG_THREAD_TITLE, longThreadEvents } from './seed-long-thread.js'
 import { seedPlaybooks } from './seed-playbooks.js'
@@ -143,6 +144,7 @@ export async function seedWorkspace(
     title: 'Lead customer support',
     instructions:
       'Customer support: answers support@acme.test, looks customers up in Stripe.\nRefunds over $100 need a person to approve.',
+    libraryAccess: 'read',
     permissionPolicy: { connectorWrites: 'ask' },
     caps: { writeCallsPerConnectionPerDay: 20 },
   })
@@ -402,6 +404,10 @@ export async function seedWorkspace(
     awaited?: boolean
     report?: Prisma.InputJsonValue
     reportDeliveredAt?: Date
+    // A sub-thread's tree (docs/sub-threads.md): the thread at its top.
+    rootId?: string
+    // Elsewhere than the cloud computer: a member's own machine.
+    computerId?: string
   }) => {
     const { events, others = [], member: by, startedAt, ...rest } = data
     // Events a minute or so apart, from when it started.
@@ -411,7 +417,7 @@ export async function seedWorkspace(
         ...inWorkspace,
         ...rest,
         startedByMemberId: by.id,
-        computerId: computer.id,
+        computerId: data.computerId ?? computer.id,
         lastSeq: events.length,
         createdAt: startedAt,
         updatedAt: at(events.length),
@@ -447,9 +453,11 @@ export async function seedWorkspace(
     memberId: string | null,
     steps: Draft[],
     answer?: string,
+    /** What it runs on: a turn on another model or effort than the one before is marked so. */
+    run?: { harness: string; model: string | null; effort: string | null },
   ): Draft[] => [
     { type: 'message.user', text, memberId },
-    { type: 'turn.started', teammateId, accountId, turnId: id() },
+    { type: 'turn.started', teammateId, accountId, turnId: id(), ...run },
     ...steps.map((s) => ({ ...s, teammateId })),
     ...(answer
       ? [
@@ -541,6 +549,7 @@ export async function seedWorkspace(
           },
         ],
         'The pricing cards used `bg-white`, so they ignored the theme. They now use `bg-card` and `text-card-foreground`, and the tests pass. Kai is reviewing the pull request; I will tell you once it is done.',
+        { harness: 'claude_code', model: 'claude-opus-5-5', effort: 'high' },
       ),
       // Woken by its review's report (src/reviews.ts).
       ...turn(
@@ -550,6 +559,8 @@ export async function seedWorkspace(
         null,
         [],
         'Kai reviewed it and approved it: nothing to fix. Ready to merge: [acme/web#128](https://github.com/acme/web/pull/128).',
+        // Its effort raised between the two: "Now on Opus 5.5 · Max" above this turn.
+        { harness: 'claude_code', model: 'claude-opus-5-5', effort: 'max' },
       ),
     ],
   })
@@ -780,6 +791,57 @@ export async function seedWorkspace(
         ],
       },
       createdAt: hours(2),
+    },
+  })
+
+  // Waits on a library access ticket so the preview shows one-click folder / whole-library grants.
+  const libraryAccessRequest = `req_${id()}`
+  const libraryAccessAsks = [
+    {
+      id: 'support-folder',
+      type: 'access',
+      kind: 'library',
+      what: 'Projects/Support/ in the library',
+      reason: 'Save this week’s support digest and updated FAQ draft.',
+      library: { path: 'Projects/Support', scope: 'read_write' },
+    },
+  ]
+  const supportDigest = await thread({
+    title: 'Save weekly support digest',
+    teammateId: sam.id,
+    member: ada,
+    accountId: adaAccount.id,
+    status: 'waiting',
+    startedAt: minutes(25),
+    projectId: support.id,
+    events: turn(
+      sam.id,
+      adaAccount.id,
+      'Write this week’s support digest and save it under Projects/Support/.',
+      ada.id,
+      [
+        {
+          type: 'ticket.opened',
+          requestId: libraryAccessRequest,
+          title: 'Write access to Projects/Support/',
+          asks: libraryAccessAsks,
+        },
+      ],
+    ),
+  })
+  await prisma.ticket.create({
+    data: {
+      ...inWorkspace,
+      sessionId: supportDigest.id,
+      type: 'request',
+      title: 'Sam: Write access to Projects/Support/',
+      payload: {
+        source: 'harness',
+        teammateId: sam.id,
+        requestId: libraryAccessRequest,
+        asks: libraryAccessAsks,
+      },
+      createdAt: minutes(25),
     },
   })
 
@@ -1119,16 +1181,47 @@ export async function seedWorkspace(
     'Data/customers.csv',
     'name,email,plan,seats,mrr\nGlobex,ops@globex.test,pro,18,342\nInitech,it@initech.test,business,40,1560\nUmbrella,billing@umbrella.test,pro,7,133\nHooli,team@hooli.test,business,95,3705\n',
   )
-  // A tool (docs/tools.md) Maya made in the newsletter's thread: a review board for the visuals.
-  for (const [name, svg] of Object.entries(SAMPLE_VISUALS))
-    await file(`Projects/Fall launch/visuals/${name}`, svg, asMaya)
+  // A tool (docs/apps.md) Maya made in the newsletter's thread: a review board for the visuals.
+  const visuals: { path: string; id: string }[] = []
+  for (const [name, svg] of Object.entries(SAMPLE_VISUALS)) {
+    const path = `Projects/Fall launch/visuals/${name}`
+    visuals.push({ path, id: (await file(path, svg, asMaya)).id })
+  }
+  // Images a reply mentions show under it, one whole or several as tiles, with Download and Copy.
+  const mention = (v: (typeof visuals)[number]) => `@[${v.path}](document:${v.id})`
+  await thread({
+    title: 'Fall launch visuals',
+    teammateId: maya.id,
+    member: ada,
+    accountId: adaAccount.id,
+    status: 'idle',
+    startedAt: hours(5),
+    events: [
+      ...turn(
+        maya.id,
+        adaAccount.id,
+        'Can you show me the hero visual for the launch?',
+        ada.id,
+        [],
+        `Here is the hero, ${mention(visuals[0])}: the headline on a light violet ground.`,
+      ),
+      ...turn(
+        maya.id,
+        adaAccount.id,
+        'And the others?',
+        ada.id,
+        [],
+        `The other three: ${visuals.slice(1).map(mention).join(', ')}.`,
+      ),
+    ],
+  })
   const fromNewsletter = { sessionId: newsletter.id }
-  const reviewTool = 'Projects/Fall launch/visual-review.tool'
+  const reviewTool = 'Projects/Fall launch/visual-review.webapp'
   await saveLibraryFile(
     db,
     scope,
     asMaya,
-    { path: `${reviewTool}/tool.json`, bytes: new TextEncoder().encode(SAMPLE_TOOL_MANIFEST) },
+    { path: `${reviewTool}/app.json`, bytes: new TextEncoder().encode(SAMPLE_TOOL_MANIFEST) },
     fromNewsletter,
   )
   await saveLibraryFile(
@@ -1138,6 +1231,33 @@ export async function seedWorkspace(
     { path: `${reviewTool}/index.html`, bytes: new TextEncoder().encode(SAMPLE_TOOL_PAGE) },
     fromNewsletter,
   )
+  // A design Riley made for the Website project in a thread of its own: twelve screens in
+  // sections, to try the canvas on. Comments sent from the canvas go to that thread.
+  const designThread = await thread({
+    title: 'Design the Acme web app screens',
+    teammateId: riley.id,
+    member: ada,
+    accountId: adaAccount.id,
+    status: 'idle',
+    startedAt: hours(2),
+    projectId: website.id,
+    events: turn(
+      riley.id,
+      adaAccount.id,
+      'Can you design the main screens of the web app: the public pages, sign in and sign up, the app and its phone screens?',
+      ada.id,
+      [],
+      `Here are the twelve screens, in four sections: @[${SAMPLE_DESIGN_FOLDER}](design:${SAMPLE_DESIGN_FOLDER}). Comment on any of them from the canvas and I will change them.`,
+    ),
+  })
+  for (const [name, text] of Object.entries(sampleDesignFiles()))
+    await saveLibraryFile(
+      db,
+      scope,
+      asRiley,
+      { path: `${SAMPLE_DESIGN_FOLDER}/${name}`, bytes: new TextEncoder().encode(text) },
+      { sessionId: designThread.id },
+    )
   // A restricted folder: only teammates with a grant reach it.
   const finance = await prisma.libraryFolder.create({
     data: {
@@ -1620,6 +1740,197 @@ export async function seedWorkspace(
       lastError: "None of Ada's computers was online.",
       createdAt: days(10),
     },
+  })
+
+  // A tree of sub-threads (docs/sub-threads.md): a launch kit split across Riley and Kai, on the
+  // cloud computer and Ada's own Mac, two levels deep; one at level 2 waits on Ada, one at level 1
+  // on its parent.
+  const adasMac = await prisma.computer.create({
+    data: {
+      ...inWorkspace,
+      kind: 'member_machine',
+      memberId: ada.id,
+      name: "Ada's MacBook",
+      createdAt: days(20),
+    },
+  })
+  const kitId = `seedkit${id()}`
+  const kitPart = (threadId: string, title: string, computer?: string) =>
+    tool(
+      harness('start_child'),
+      {
+        title,
+        instructions: `${title}. Why a sub-thread: it is independent.`,
+        wait: true,
+        ...(computer ? { computer } : {}),
+      },
+      { threadId, title, teammate: riley.name, level: 1 },
+    )
+  const kit = {
+    research: `seedkitresearch${id()}`,
+    landing: `seedkitlanding${id()}`,
+    posts: `seedkitposts${id()}`,
+    video: `seedkitvideo${id()}`,
+    hero: `seedkithero${id()}`,
+    pricing: `seedkitpricing${id()}`,
+  }
+  await thread({
+    id: kitId,
+    title: 'Launch kit for the CSV importer',
+    teammateId: riley.id,
+    member: ada,
+    accountId: adaAccount.id,
+    status: 'idle',
+    startedAt: hours(3),
+    projectId: website.id,
+    events: turn(
+      riley.id,
+      adaAccount.id,
+      'Make the launch kit for the CSV importer: competitor research, a landing page draft, five X posts and a 30-second video.',
+      ada.id,
+      [
+        ...kitPart(kit.research, 'Competitor research', 'cloud'),
+        ...kitPart(kit.landing, 'Landing page draft'),
+        ...kitPart(kit.posts, 'Five X posts'),
+        ...kitPart(kit.video, '30-second launch video', 'mine'),
+      ],
+      'Four parts are under way: research and the video on their own computers, the page and the posts here. I hear back once they report.',
+    ),
+  })
+  const withoutSteps = <T extends { steps?: unknown }>({ steps: _, ...rest }: T) => rest
+  const kitChild = (data: {
+    id: string
+    title: string
+    teammateId: string
+    status: 'idle' | 'running' | 'waiting'
+    parentId: string
+    computerId?: string
+    report?: Prisma.InputJsonValue
+    steps?: Draft[]
+  }) =>
+    thread({
+      ...withoutSteps(data),
+      member: ada,
+      accountId: adaAccount.id,
+      startedAt: hours(3),
+      projectId: website.id,
+      origin: 'child',
+      parentTeammateId: riley.id,
+      rootId: kitId,
+      awaited: true,
+      events: turn(
+        data.teammateId,
+        adaAccount.id,
+        childPrompt({
+          from: riley.name,
+          parentTitle: 'Launch kit for the CSV importer',
+          instructions: `${data.title}. Why a sub-thread: it is independent.`,
+        }),
+        null,
+        data.steps ?? [],
+      ),
+    })
+  await kitChild({
+    id: kit.research,
+    title: 'Competitor research',
+    teammateId: riley.id,
+    status: 'idle',
+    parentId: kitId,
+    report: {
+      status: 'report',
+      summary:
+        'Three competitors import CSV; none maps columns automatically. Notes saved to the library.',
+      at: hours(2).toISOString(),
+    },
+  })
+  await kitChild({
+    id: kit.landing,
+    title: 'Landing page draft',
+    teammateId: riley.id,
+    status: 'running',
+    parentId: kitId,
+    steps: [
+      ...tool(
+        harness('start_child'),
+        {
+          title: 'Hero illustration',
+          instructions: 'Draw the hero.',
+          wait: true,
+          teammate: kai.name,
+        },
+        { threadId: kit.hero, title: 'Hero illustration', teammate: kai.name, level: 2 },
+      ),
+      ...tool(
+        harness('start_child'),
+        { title: 'Pricing copy', instructions: 'Write the pricing block.', wait: true },
+        { threadId: kit.pricing, title: 'Pricing copy', teammate: riley.name, level: 2 },
+      ),
+    ],
+  })
+  const heroRequest = `call_${id()}`
+  const heroAsks = [
+    {
+      id: 'style',
+      type: 'decision',
+      question: 'Which style for the hero illustration?',
+      options: [
+        { id: 'flat', label: 'Flat violet' },
+        { id: 'photo', label: 'Product photo' },
+      ],
+    },
+  ]
+  await kitChild({
+    id: kit.hero,
+    title: 'Hero illustration',
+    teammateId: kai.id,
+    status: 'waiting',
+    parentId: kit.landing,
+    steps: [
+      { type: 'ticket.opened', requestId: heroRequest, title: 'Which style?', asks: heroAsks },
+    ],
+  })
+  await prisma.ticket.create({
+    data: {
+      ...inWorkspace,
+      sessionId: kit.hero,
+      type: 'request',
+      title: 'Kai: Which style for the hero illustration?',
+      payload: { source: 'harness', teammateId: kai.id, requestId: heroRequest, asks: heroAsks },
+      createdAt: hours(2),
+    },
+  })
+  await kitChild({
+    id: kit.pricing,
+    title: 'Pricing copy',
+    teammateId: riley.id,
+    status: 'idle',
+    parentId: kit.landing,
+    report: {
+      status: 'report',
+      summary: 'The pricing block is written: three tiers, the importer in all of them.',
+      at: hours(2).toISOString(),
+    },
+  })
+  await kitChild({
+    id: kit.posts,
+    title: 'Five X posts',
+    teammateId: riley.id,
+    status: 'idle',
+    parentId: kitId,
+    report: {
+      status: 'needs_parent',
+      summary:
+        'Five posts are drafted. Should they link the landing page (not live yet) or the changelog?',
+      at: hours(1).toISOString(),
+    },
+  })
+  await kitChild({
+    id: kit.video,
+    title: '30-second launch video',
+    teammateId: riley.id,
+    status: 'running',
+    parentId: kitId,
+    computerId: adasMac.id,
   })
 
   // The support playbook Sam runs, with its runs, approvals and dry run (seed-playbooks.ts).

@@ -18,6 +18,13 @@
 //   Google refresh token is not spent when used, so every copy stays signed in; a copy that holds
 //   the same refresh token is left as it is (Antigravity may have refreshed its access token). The
 //   machine's own login (a member's ~/.gemini) is used where it is, and never copied.
+// - On a Mac (and Linux desktops with a keyring), Antigravity normally keeps its login in the OS
+//   Keychain/keyring, one item for the whole user whatever --gemini-dir says, and reads it before
+//   its folder's file: a sign-in left no file to keep (and replaced the machine's own login), and
+//   a turn ran on whichever login the Keychain held. So for an account signed in through Brigade,
+//   we set AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 so Antigravity reads and writes only its folder's
+//   file (never probing or writing the OS Keychain, which previously popped up "Keychain Not Found"
+//   when running in a private home). Machine accounts omit it and keep using the OS Keychain.
 import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -34,38 +41,38 @@ const run = promisify(execFile)
 
 /** Google's build of the CLI, pinned: what each platform downloads, and its SHA-512. */
 export const AGY_RELEASE = {
-  version: '1.5.12',
-  base: 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.12-5281398513336320',
+  version: '1.5.22',
+  base: 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608',
   builds: {
     linux_x64: {
       path: 'linux-x64/cli_linux_x64.tar.gz',
       sha512:
-        '26de25fccb3fbf0b093e090ce14a14ac1df1ec3e90ef4ea6106887d3a81b0cc9edb0dadea7b9101d07f9606eba159062a6fb7b78e91b73f7520684a24db73428',
+        'eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35',
     },
     linux_arm64: {
       path: 'linux-arm/cli_linux_arm64.tar.gz',
       sha512:
-        '1030d89ce9e5cb39509e272cb89b71fde0e0d5d6527b7392525d5ef2683da54fb49230449107486d91c02ded39a678faaa649b2041304a6cf82a3a332d5819d9',
+        'c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b',
     },
     linux_x64_musl: {
       path: 'linux-x64-musl/cli_linux_x64_musl.tar.gz',
       sha512:
-        '4499b2a2127df1b89601ce81c9aaa1aaa7aad6d282bac8c7ed8a2b20e1f5c2bec43bd5ffcd3be7ea258d7205cf4911cd995114c311df7bf2d07fbf7d3518e4fa',
+        '7132d26c34b69040f63a5e73416c747a21426a7fc8b63ffd8b0c48c9b15aa01865a4e34087cbee3440f778e3c63e64fd0e9ff8a2aa7bf116c841f8eb37eda2dc',
     },
     linux_arm64_musl: {
       path: 'linux-arm-musl/cli_linux_arm64_musl.tar.gz',
       sha512:
-        '5379e2a0610b400e2f7152d1ba3f0500c775959ac1c52b338c6bcf15e7e6c0324bf277bbf4e4633cb1377efd42faa7689294ff08377bb61644d3ba9ecc49f9a6',
+        '12e6f0980b8a60e7af070297667f97f0874340eb4c35593cc3a82229bcfe7ea7680c628aa3619ce71e4ec7c3877242dcdeda4a8c77675d61b437478994267314',
     },
     darwin_arm64: {
       path: 'darwin-arm/cli_mac_arm64.tar.gz',
       sha512:
-        'f0d951b41bddb62cbee0199a60cc9a9aba16cecb95c5cf7d5c71349c745c578f2d2bbce1194b058e867e85456030ac1b1ec72772ee17b31de1d606f34cce3154',
+        '0c48778d90b3e30b90d037e5049b359f4b74c90b63bf080d68f3362808a948aaf09e5476ad114b962c0135a5a6c91a1490228266bf406d5b5d3d0aee423e2f80',
     },
     darwin_x64: {
       path: 'darwin-x64/cli_mac_x64.tar.gz',
       sha512:
-        'b392e94e593a3c93e90b14e277c80e9712c1442dba0f68a7b48918bbeb990250a544eedf791426d3afd95162128b4de320f549f2639640d20e1d25b567784c7f',
+        'abc9a0c92e8df23b5635fb61bd08e947d0fa333f1cc5719e24e195b54f0fae769984c4ba41607dd6c9db5c92dda2c43725daaabdf2b0b7d6fd410c42cdd18e11',
     },
   },
 } as const
@@ -110,11 +117,18 @@ let installing: Promise<string> | undefined
  * a failed one is tried again at the next call.
  */
 export function installAgy(
-  options: { root?: string; fetchImpl?: typeof fetch; build?: Build } = {},
+  options: {
+    root?: string
+    fetchImpl?: typeof fetch
+    build?: Build
+    /** Called when it has to wait for the download (its own, or one already under way). */
+    onInstall?: () => void
+  } = {},
 ): Promise<string> {
   const root = options.root ?? AGY_INSTALL_ROOT
   const target = agyPath(root)
   if (existsSync(target)) return Promise.resolve(target)
+  options.onInstall?.()
   const custom = options.root !== undefined
   if (installing && !custom) return installing
   const work = (async () => {
@@ -211,8 +225,11 @@ export async function keepLogin(
     .catch(() => undefined)
     .then(async () => {
       try {
-        const login = await readFile(agyTokenIn(signedIn), 'utf8')
-        if (!refreshTokenOf(login)) throw new Error('Antigravity saved no Google login')
+        const login = await readFile(agyTokenIn(signedIn), 'utf8').catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+          throw error
+        })
+        if (!login || !refreshTokenOf(login)) throw new Error('Antigravity saved no Google login')
         const temp = join(dir, `.${AGY_TOKEN_FILE}.${randomUUID()}`)
         await writeFile(temp, login, { mode: 0o600 })
         await chmod(temp, 0o600)
@@ -323,7 +340,12 @@ export async function antigravityEnv(options: {
     else await rm(geminiDir, { recursive: true, force: true })
     refuseRemoved(options.account)
   }
-  return { ...env, AGY_BRIGADE_GEMINI_DIR: geminiDir }
+  // Bypass the OS Keychain/keyring so Antigravity reads and refreshes only this account's file.
+  return {
+    ...env,
+    AGY_BRIGADE_GEMINI_DIR: geminiDir,
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+  }
 }
 
 /**
@@ -503,6 +525,8 @@ chmod 755 "$HOME/.local/bin/agy"`
 
 /** The MCP server the ACP adapter serves Brigade's tools through, as Antigravity names its tools. */
 const HOST_SERVER = 'ai-sdk-harness-tools'
+/** Antigravity's built-in wrapper tool for invoking lazy-loaded MCP tools. */
+const LAZY_MCP_TOOL = 'call_mcp_tool'
 /** What Antigravity adds to every tool call's input: its one-line summary for its own UI. */
 const ADDED_INPUT = ['toolSummary']
 
@@ -520,12 +544,77 @@ export function callInput(raw: unknown): Record<string, unknown> | undefined {
   return input
 }
 
+function stringField(record: Record<string, unknown>, ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.length > 0) return value
+  }
+  return undefined
+}
+
+function parseLazyMcpArguments(raw: unknown): Record<string, unknown> | undefined {
+  if (raw === undefined || raw === null) return {}
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return {}
+    try {
+      return callInput(JSON.parse(trimmed))
+    } catch {
+      return undefined
+    }
+  }
+  return callInput(raw)
+}
+
+/** Whether an ACP tool call from Antigravity invokes an MCP tool (eager `mcp_*` or lazy `call_mcp_tool`). */
+export function isAntigravityMcpToolCall(toolCall: { name?: string | null }): boolean {
+  return toolCall.name === LAZY_MCP_TOOL || /^mcp_/.test(toolCall.name ?? '')
+}
+
+/**
+ * Resolves an Antigravity ACP tool call to a Brigade host tool so `@ai-sdk/harness-acp` authorizes
+ * its host-tool relay request and suppresses the duplicate raw ACP update. Supports both eager
+ * (`mcp_<server>_<tool>`) and lazy (`call_mcp_tool` with `ServerName`, `ToolName`, `Arguments`)
+ * invocations.
+ */
+export function resolveAntigravityHostToolCall(options: {
+  readonly toolCall: { readonly name?: string | null; readonly rawInput?: unknown }
+  readonly serverName?: string
+  readonly toolNames: readonly string[]
+}): { readonly toolName: string; readonly input: Record<string, unknown> } | undefined {
+  const hostServer = options.serverName || HOST_SERVER
+  const directTool = mcpToolOf(options.toolCall.name, hostServer)
+  if (directTool) {
+    if (!options.toolNames.includes(directTool)) return undefined
+    const input = callInput(options.toolCall.rawInput)
+    return input ? { toolName: directTool, input } : undefined
+  }
+  if (options.toolCall.name !== LAZY_MCP_TOOL) return undefined
+  const raw = callInput(options.toolCall.rawInput)
+  if (!raw) return undefined
+  const targetServer = stringField(raw, 'ServerName', 'serverName', 'server_name')
+  const rawTool = stringField(raw, 'ToolName', 'toolName', 'tool_name')
+  if (targetServer !== hostServer || !rawTool) return undefined
+  const toolName = mcpToolOf(rawTool, hostServer) ?? rawTool
+  if (!options.toolNames.includes(toolName)) return undefined
+  const rawArgs =
+    'Arguments' in raw
+      ? raw.Arguments
+      : 'arguments' in raw
+        ? raw.arguments
+        : 'args' in raw
+          ? raw.args
+          : undefined
+  const input = parseLazyMcpArguments(rawArgs)
+  return input ? { toolName, input } : undefined
+}
+
 /** An MCP server of Brigade's (the browser), as ACP takes it: its env a list of pairs. */
 export function acpMcpServer(server: unknown): Record<string, unknown> {
   const s = server as { type?: string; command?: string; args?: string[]; env?: unknown }
   if (s.type !== undefined && s.type !== 'stdio') return s as Record<string, unknown>
-  const env = Array.isArray(s.env)
-    ? s.env
+  const env: { name: string; value: string }[] = Array.isArray(s.env)
+    ? [...(s.env as { name: string; value: string }[])]
     : Object.entries((s.env ?? {}) as Record<string, string>).map(([name, value]) => ({
         name,
         value,
@@ -533,10 +622,83 @@ export function acpMcpServer(server: unknown): Record<string, unknown> {
   return { command: s.command, args: s.args ?? [], env }
 }
 
+/**
+ * The ACP clientApp passed to `@ai-sdk/harness-acp`, pinned so upgrading the package does not
+ * change its default `version` (the package's own version), which the adapter hashes into
+ * `agentIdentity` and rejects mismatched parked sessions on. Matches 1.0.142 so sessions saved
+ * under 1.0.142 — or across a rollback to it — share the same identity.
+ */
+export const AGY_CLIENT_APP = { name: 'ai-sdk-harness-acp', version: '1.0.142' } as const
+
+/**
+ * The `agentIdentity` digest `@ai-sdk/harness-acp` computes for `createAntigravityHarness` with
+ * `clientApp`. Checked against the adapter itself in `antigravity.test.ts` so any upstream change
+ * to its formula is caught before shipping.
+ */
+export function antigravityAgentIdentity(
+  clientApp: { readonly name: string; readonly version: string } = AGY_CLIENT_APP,
+): string {
+  // Keys in alphabetical order, matching @ai-sdk/harness-acp's canonicalFingerprint.
+  const payload = {
+    acpVersion: 'v1',
+    args: ['acp', '--disable-telemetry'],
+    clientApp: { name: clientApp.name, version: clientApp.version },
+    clientCapabilities: null,
+    environment: { credential: [], forwarded: [], literal: {} },
+    executable: 'agy',
+    harnessId: 'antigravity',
+    modelMapping: { path: 'modelId', type: 'session-model' },
+    nonTextContentTypes: ['image'],
+    permissionModeMapping: null,
+    providerAuthentication: null,
+    source: { command: WRAPPER_INSTALL, type: 'install-command' },
+  }
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex')
+}
+
+const CURRENT_AGENT_IDENTITY = antigravityAgentIdentity()
+
+/**
+ * Update a saved Antigravity resume state's `agentIdentity` to the current one so threads parked
+ * under an earlier `@ai-sdk/harness-acp` version (before `AGY_CLIENT_APP` was pinned, when each
+ * package bump changed the default `clientApp.version`) still resume their existing ACP session.
+ */
+export function antigravityResume(resume: unknown): unknown {
+  if (!resume || typeof resume !== 'object' || Array.isArray(resume)) return resume
+  const state = resume as {
+    harnessId?: unknown
+    data?: unknown
+    continueFrom?: { harnessId?: unknown; data?: unknown }
+  }
+  const patch = <T extends { harnessId?: unknown; data?: unknown }>(entry: T): T => {
+    if (
+      entry.harnessId !== 'antigravity' ||
+      !entry.data ||
+      typeof entry.data !== 'object' ||
+      Array.isArray(entry.data)
+    )
+      return entry
+    const data = entry.data as Record<string, unknown>
+    if (typeof data.agentIdentity !== 'string' || data.agentIdentity === CURRENT_AGENT_IDENTITY)
+      return entry
+    return { ...entry, data: { ...data, agentIdentity: CURRENT_AGENT_IDENTITY } }
+  }
+  const top = patch(state)
+  const cont =
+    state.continueFrom &&
+    typeof state.continueFrom === 'object' &&
+    !Array.isArray(state.continueFrom)
+      ? patch(state.continueFrom)
+      : state.continueFrom
+  if (top === state && cont === state.continueFrom) return resume
+  return { ...top, ...(cont !== undefined ? { continueFrom: cont } : {}) }
+}
+
 /** The harness: Antigravity's ACP server, with Brigade's tools and the browser as MCP servers. */
 export function createAntigravityHarness(options: { mcpServers: Record<string, unknown> }) {
   return createACP({
     harnessId: 'antigravity',
+    clientApp: AGY_CLIENT_APP,
     source: { type: 'install-command', command: WRAPPER_INSTALL },
     executable: 'agy',
     args: ['acp', '--disable-telemetry'],
@@ -548,13 +710,8 @@ export function createAntigravityHarness(options: { mcpServers: Record<string, u
     // The teammate's own instructions, after Brigade's (AGENTS.md, which Antigravity reads), in
     // its system prompt.
     instructionMapping: { type: 'session-meta', path: ['antigravity', 'systemPrompt', 'append'] },
-    isMcpToolCall: (toolCall) => /^mcp_/.test(toolCall.name ?? ''),
-    resolveHostToolCall: ({ toolCall, serverName, toolNames }) => {
-      const toolName = mcpToolOf(toolCall.name, serverName || HOST_SERVER)
-      if (!toolName || !toolNames.includes(toolName)) return undefined
-      const input = callInput(toolCall.rawInput)
-      return input ? { toolName, input } : undefined
-    },
+    isMcpToolCall: isAntigravityMcpToolCall,
+    resolveHostToolCall: resolveAntigravityHostToolCall,
     // Screenshots from the browser and image results reach the model.
     nonTextContentTypes: ['image'],
   })

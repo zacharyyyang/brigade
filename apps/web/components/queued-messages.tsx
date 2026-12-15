@@ -26,7 +26,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useMemberNames } from '@/lib/member-names'
 import { Hint } from '@/components/ui/tooltip'
-import { inThread } from '@/lib/outgoing-messages'
+import { inThread, showNotThrough } from '@/lib/outgoing-messages'
 import { cn } from '@/lib/utils'
 
 /** A message sent from this tab that the thread has not shown yet. */
@@ -65,6 +65,7 @@ export type Outgoing = {
 
 /** A composer's message as it was written: its text, quote, computer, picked elements and design edits. */
 export type OutgoingDraft = {
+  excerpts?: string[]
   text: string
   replyTo?: ReplyTo
   moveTo?: MoveTarget
@@ -311,11 +312,14 @@ export function QueuedMessages({
  */
 export function MessagesOnTheirWay({
   outgoing,
+  fresh = true,
   onRetry,
   onEdit,
   onDiscard,
 }: {
   outgoing: Outgoing[]
+  /** False while showing a cached snapshot or reconnecting: holds the "Not delivered" alert. */
+  fresh?: boolean
   /** Send a message that did not get through again, as it was. */
   onRetry: (message: Outgoing) => void
   /** Put a message that did not get through back in the composer. */
@@ -327,55 +331,58 @@ export function MessagesOnTheirWay({
   if (cards.length === 0) return null
   return (
     <ul aria-label="Messages being sent" className="mb-2 flex flex-col gap-1.5">
-      {cards.map((m) => (
-        <li
-          key={m.messageId}
-          className={cn(
-            'flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm shadow-sm',
-            notThrough(m) && 'border-destructive/50',
-          )}
-        >
-          {/* A status dot, not a spinner: the thread is on its way. */}
-          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="line-clamp-2 wrap-anywhere whitespace-pre-wrap">
-              {mentionsToText(m.text) || `${m.files} file${m.files === 1 ? '' : 's'}`}
-            </span>
-            <span
-              className={cn(
-                'text-xs',
-                notThrough(m) ? 'text-destructive-text' : 'text-muted-foreground',
-              )}
-            >
-              {notThrough(m)
-                ? notThroughText(m)
-                : `Goes with the thread to ${m.movingTo ?? 'the other computer'}…`}
-            </span>
-          </div>
-          {notThrough(m) && (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button type="button" variant="outline" size="sm" onClick={() => onRetry(m)}>
-                <RotateCcw aria-hidden />
-                Retry
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(m)}>
-                <Pencil aria-hidden />
-                Edit
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => onDiscard(m.messageId)}
-                aria-label="Discard message"
-                tooltip="Discard"
+      {cards.map((m) => {
+        const failed = showNotThrough(m, fresh)
+        return (
+          <li
+            key={m.messageId}
+            className={cn(
+              'flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm shadow-sm',
+              failed && 'border-destructive/50',
+            )}
+          >
+            {/* A status dot, not a spinner: the thread is on its way. */}
+            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="line-clamp-2 wrap-anywhere whitespace-pre-wrap">
+                {mentionsToText(m.text) || `${m.files} file${m.files === 1 ? '' : 's'}`}
+              </span>
+              <span
+                className={cn(
+                  'text-xs',
+                  failed ? 'text-destructive-text' : 'text-muted-foreground',
+                )}
               >
-                <X aria-hidden />
-              </Button>
+                {failed
+                  ? notThroughText(m)
+                  : `Goes with the thread to ${m.movingTo ?? 'the other computer'}…`}
+              </span>
             </div>
-          )}
-        </li>
-      ))}
+            {failed && (
+              <div className="flex shrink-0 items-center gap-1">
+                <Button type="button" variant="outline" size="sm" onClick={() => onRetry(m)}>
+                  <RotateCcw aria-hidden />
+                  Retry
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(m)}>
+                  <Pencil aria-hidden />
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => onDiscard(m.messageId)}
+                  aria-label="Discard message"
+                  tooltip="Discard"
+                >
+                  <X aria-hidden />
+                </Button>
+              </div>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }

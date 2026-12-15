@@ -1,5 +1,5 @@
-// Tools (docs/tools.md): small web apps saved in the library as `<name>.tool`
-// folders. Their pages run the teammate's script, so like designs they are
+// Apps (docs/apps.md, tools in the code): small web apps saved in the library as
+// `<name>.webapp` folders. Their pages run the teammate's script, so like designs they are
 // served only from DESIGN_URL, under a short-lived signed address, as sandboxed
 // documents with no cookies. What a tool does beyond its page goes through the
 // dashboard around it (src/tool-bridge.ts), which calls the routes here with the
@@ -16,7 +16,12 @@ import {
   TOOL_STATE_VALUE_MAX,
   TOOL_THUMBNAIL,
   ToolManifest,
+  declaresOperation,
+  declaredOperations,
+  fillQuery,
+  queryOf,
   toolFolderOf,
+  toolManifestPath,
   addToHead,
   elementSelectScript,
   LIBRARY_READ_MAX,
@@ -24,6 +29,7 @@ import {
   type ToolCall,
   type ToolCallResult,
   type ToolFile,
+  type ToolQuery,
   type ToolOperation,
   type ToolStateEntry,
   type ToolStateRequest,
@@ -38,6 +44,7 @@ import { grantOperations } from './catalogs.js'
 import { env } from './config.js'
 import { authorisedFetch } from './connector-calls.js'
 import { appCatalog, connectors } from './connectors/index.js'
+import { leases } from './connector-leases.js'
 import {
   redact,
   type ConnectorContext,
@@ -71,9 +78,11 @@ const toolRows = (db: ScopedDb, folder: string) =>
   })
 
 type Row = Awaited<ReturnType<typeof toolRows>>[number]
+/** A row as the sandbox serves it: without its search text, never needed there. */
+type Served = Omit<Row, 'text'>
 
-/** `tool.json`, parsed leniently; null when missing or unreadable. */
-async function readManifest(scope: Scope, row: Row | null | undefined) {
+/** `app.json`, parsed leniently; null when missing or unreadable. */
+async function readManifest(scope: Scope, row: Served | null | undefined) {
   if (!row) return null
   try {
     const text = new TextDecoder().decode(await readLibraryFile(scope, row))
@@ -95,11 +104,14 @@ export const codeHashOf = (folder: string, rows: { path: string; sha256: string 
         .filter((r) => r.path !== `${folder}/${TOOL_THUMBNAIL}`)
         .map((r) => `${r.path.slice(folder.length + 1)}\n${r.sha256}`)
         .sort()
-        .join('\n'),
+        .join('\n') +
+        // Which file is its manifest: kept from when apps could also be `.tool` folders read
+        // through `tool.json`, so that what was allowed since stays allowed.
+        `\nmanifest\n${TOOL_MANIFEST}`,
     )
     .digest('hex')
 
-type Tool = {
+export type Tool = {
   folder: string
   rows: Row[]
   entry: Row
@@ -108,21 +120,23 @@ type Tool = {
 }
 
 /** The tool a library path is in, or is: its folder, files, page and manifest. */
-async function toolAt(db: ScopedDb, scope: Scope, path: string): Promise<Tool> {
+export async function toolAt(db: ScopedDb, scope: Scope, path: string, id?: string): Promise<Tool> {
   const folder = toolFolderOf(path)
-  if (!folder) throw new HTTPException(400, { message: 'That is not in a tool folder' })
+  if (!folder) throw new HTTPException(400, { message: 'That is not in an app folder' })
   const rows = await toolRows(db, folder)
   const entry = rows.find((r) => r.path === `${folder}/${TOOL_ENTRY}`)
-  if (!entry) throw new HTTPException(404, { message: `The tool has no ${TOOL_ENTRY} yet` })
+  if (!entry) throw new HTTPException(404, { message: `The app has no ${TOOL_ENTRY} yet` })
+  // Another app at this folder than the one asked for (it moved, its folder reused): never it.
+  if (id !== undefined && entry.id !== id) throw new HTTPException(409, { message: 'app_moved' })
   const manifest = await readManifest(
     scope,
-    rows.find((r) => r.path === `${folder}/${TOOL_MANIFEST}`),
+    rows.find((r) => r.path === toolManifestPath(folder)),
   )
   return { folder, rows, entry, manifest, codeHash: codeHashOf(folder, rows) }
 }
 
 /** Whether a library path is one of the folders a tool reads (or the tool's own). */
-const readable = (tool: { folder: string; manifest: ToolManifest | null }, path: string) =>
+export const readable = (tool: { folder: string; manifest: ToolManifest | null }, path: string) =>
   [tool.folder, ...(tool.manifest?.reads ?? [])].some(
     (folder) => path === folder || path.startsWith(`${folder}/`),
   )
@@ -134,19 +148,22 @@ const readable = (tool: { folder: string; manifest: ToolManifest | null }, path:
 /** How long a tool's address works. Reopening the tool gets a new one. */
 const VIEW_SECONDS = 4 * 60 * 60
 
-type ViewClaim = { o: string; w: string; p: string; e: number }
+/** The address's claim: organization, workspace, folder, expiry and the app's index.html id. */
+type ViewClaim = { o: string; w: string; p: string; e: number; i?: string }
 
 const b64url = (data: Buffer | string) => Buffer.from(data).toString('base64url')
 // Its own key: a design's address never opens a tool, nor a tool's a design.
 const sign = (payload: string) =>
   b64url(createHmac('sha256', `tool-view:${env.BETTER_AUTH_SECRET}`).update(payload).digest())
 
-export function toolToken(scope: Scope, folder: string, now = Date.now()) {
+export function toolToken(scope: Scope, folder: string, now = Date.now(), id?: string) {
   const claim: ViewClaim = {
     o: scope.organizationId,
     w: scope.workspaceId,
     p: folder,
     e: Math.floor(now / 1000) + VIEW_SECONDS,
+    // The app it was made for: another app saved at its folder since is not served under it.
+    ...(id && { i: id }),
   }
   const payload = b64url(JSON.stringify(claim))
   return { token: `${payload}.${sign(payload)}`, expiresAt: new Date(claim.e * 1000) }
@@ -177,7 +194,7 @@ export const bridgeKey = (token: string) =>
 /** Library files a tool reads are under this, in its address: `/t/<token>/_library/<path>`. */
 export const TOOL_LIBRARY_PREFIX = '_library'
 
-const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+export const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 // ---------------------------------------------------------------------------
 // Opening a tool
@@ -203,7 +220,7 @@ type AccountRow = {
 }
 
 /** The App's name for people: a custom one's, else the catalog's. */
-const appName = (c: AccountRow) => c.app.name ?? appCatalog[c.kind]?.name ?? c.kind
+export const appName = (c: AccountRow) => c.app.name ?? appCatalog[c.kind]?.name ?? c.kind
 
 /** Whether a viewer's calls may use an account: as in a thread they started (apps.ts usableIn). */
 export const usableBy = (c: { reach: string; createdByMemberId: string }, memberId: string) =>
@@ -221,13 +238,20 @@ export const mayAttachAccount = (
   scope.role !== 'viewer' &&
   (c.createdByMemberId === scope.memberId || (c.reach === 'workspace' && admin(scope)))
 
-/** Whether an account is of an App a tool asks for: by its kind, or a custom server's prefix. */
-const askedFor = (manifest: ToolManifest | null, c: { kind: string; app: { mcp: unknown } }) =>
-  (manifest?.apps ?? []).some(
+/** What a tool asks of an account's App: its needs of that kind, or a custom server's prefix. */
+export const needsOf = (
+  manifest: ToolManifest | null,
+  c: { kind: string; app: { mcp: unknown } },
+) =>
+  (manifest?.apps ?? []).filter(
     (need) => need.kind === c.kind || need.kind === customMcp(c.app)?.prefix,
   )
 
-const ACCOUNT_SELECT = {
+/** Whether an account is of an App a tool asks for. */
+const askedFor = (manifest: ToolManifest | null, c: { kind: string; app: { mcp: unknown } }) =>
+  needsOf(manifest, c).length > 0
+
+export const ACCOUNT_SELECT = {
   id: true,
   kind: true,
   label: true,
@@ -247,8 +271,10 @@ export async function openToolView(
   db: ScopedDb,
   scope: WorkspaceScope,
   path: string,
+  /** The app's index.html it must be (an installed app's window): another one there is refused. */
+  id?: string,
 ): Promise<ToolView> {
-  const tool = await toolAt(db, scope, path)
+  const tool = await toolAt(db, scope, path, id)
   const latest = [...tool.rows].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
   const sessionId = latest.find((r) => r.updatedInSessionId)?.updatedInSessionId
   const teammateId = latest.find((r) => r.updatedByType === 'teammate')?.updatedById
@@ -280,7 +306,7 @@ export async function openToolView(
     db,
     attached.flatMap((a) => (a.attachedByMemberId ? [a.attachedByMemberId] : [])),
   )
-  const { token, expiresAt } = toolToken(scope, tool.folder)
+  const { token, expiresAt } = toolToken(scope, tool.folder, Date.now(), tool.entry.id)
   const taken = new Set(attached.map((a) => a.connectionId))
   return {
     url: `${env.DESIGN_URL}/t/${token}/${TOOL_ENTRY}`,
@@ -301,6 +327,7 @@ export async function openToolView(
       usable: a.connection.status === 'active' && usableBy(a.connection, scope.memberId),
       changed: a.codeHash !== tool.codeHash,
       attachedBy: a.attachedByMemberId ? (names.get(a.attachedByMemberId) ?? null) : null,
+      operations: declaredOperations(needsOf(tool.manifest, a.connection)) ?? null,
     })),
     attachable: accounts
       .filter((c) => !taken.has(c.id) && askedFor(tool.manifest, c) && mayAttachAccount(scope, c))
@@ -309,8 +336,10 @@ export async function openToolView(
         kind: customMcp(c.app)?.prefix ?? c.kind,
         app: appName(c),
         account: c.externalAccount ?? c.label,
+        operations: declaredOperations(needsOf(tool.manifest, c)) ?? null,
       })),
     mayAttach: scope.role !== 'viewer',
+    revision: tool.codeHash,
     expiresAt: expiresAt.toISOString(),
   }
 }
@@ -329,12 +358,29 @@ async function memberNames(db: ScopedDb, ids: string[]) {
 // ---------------------------------------------------------------------------
 
 /** Attach an account to a tool, or change its access: its calls work with the tool as it is now. */
+/** Refused when the app changed since the person looked at it (ToolRevision). */
+function sameRevision(tool: Tool, revision: string | undefined) {
+  if (revision === undefined || revision === tool.codeHash) return
+  const message = 'The app changed since its accounts were shown: look at them again'
+  throw new HTTPException(409, {
+    message,
+    res: Response.json({ error: message, code: 'app_changed' }, { status: 409 }),
+  })
+}
+
 export async function attachToolAccount(
   db: ScopedDb,
   scope: WorkspaceScope,
-  input: { path: string; connectionId: string; access: 'read' | 'read_write' },
+  input: {
+    path: string
+    id?: string
+    connectionId: string
+    access: 'read' | 'read_write'
+    revision?: string | undefined
+  },
 ) {
-  const tool = await toolAt(db, scope, input.path)
+  const tool = await toolAt(db, scope, input.path, input.id)
+  sameRevision(tool, input.revision)
   const connection = await db.connection.findFirst({
     where: { id: input.connectionId, status: 'active' },
     select: ACCOUNT_SELECT,
@@ -342,7 +388,7 @@ export async function attachToolAccount(
   if (!connection) throw new HTTPException(404, { message: 'Account not found' })
   if (!askedFor(tool.manifest, connection))
     throw new HTTPException(400, {
-      message: `The tool does not ask for ${appName(connection)} in its ${TOOL_MANIFEST}`,
+      message: `The app does not ask for ${appName(connection)} in its ${TOOL_MANIFEST}`,
     })
   if (!mayAttachAccount(scope, connection))
     throw new HTTPException(403, {
@@ -374,9 +420,9 @@ export async function attachToolAccount(
 export async function detachToolAccount(
   db: ScopedDb,
   scope: WorkspaceScope,
-  input: { path: string; connectionId: string },
+  input: { path: string; id?: string; connectionId: string },
 ) {
-  const tool = await toolAt(db, scope, input.path)
+  const tool = await toolAt(db, scope, input.path, input.id)
   const attached = await db.toolAccount.findFirst({
     where: { toolId: tool.entry.id, connectionId: input.connectionId },
     include: { connection: { select: ACCOUNT_SELECT } },
@@ -400,8 +446,15 @@ export async function detachToolAccount(
  * Allow a tool's accounts again once its files changed: those this member may attach, as the
  * tool is now. Returns how many.
  */
-export async function approveToolChange(db: ScopedDb, scope: WorkspaceScope, path: string) {
-  const tool = await toolAt(db, scope, path)
+export async function approveToolChange(
+  db: ScopedDb,
+  scope: WorkspaceScope,
+  path: string,
+  id?: string,
+  revision?: string,
+) {
+  const tool = await toolAt(db, scope, path, id)
+  sameRevision(tool, revision)
   const attached = await db.toolAccount.findMany({
     where: { toolId: tool.entry.id, codeHash: { not: tool.codeHash } },
     include: { connection: { select: ACCOUNT_SELECT } },
@@ -409,7 +462,7 @@ export async function approveToolChange(db: ScopedDb, scope: WorkspaceScope, pat
   const mine = attached.filter((a) => mayAttachAccount(scope, a.connection))
   if (attached.length > 0 && mine.length === 0)
     throw new HTTPException(403, {
-      message: "Only the members who may attach this tool's accounts can allow it again",
+      message: "Only the members who may attach this app's accounts can allow it again",
     })
   if (mine.length === 0) return 0
   await db.toolAccount.updateMany({
@@ -521,7 +574,7 @@ export async function toolState(
   scope: WorkspaceScope,
   request: ToolStateRequest,
 ): Promise<ToolStateEntry | { entries: ToolStateEntry[]; next?: string } | null> {
-  const tool = await toolAt(db, scope, request.path)
+  const tool = await toolAt(db, scope, request.path, request.id)
   const owner = ownerOf(request.shared, scope.memberId)
   const where = { toolId: tool.entry.id, owner }
   const current = async (key: string) => {
@@ -569,7 +622,7 @@ export async function toolState(
     ])
     if (live >= TOOL_STATE_KEYS_MAX || rows >= TOOL_STATE_ROWS_MAX)
       throw new HTTPException(413, {
-        message: `A tool keeps at most ${TOOL_STATE_KEYS_MAX} keys for each person, and as many shared`,
+        message: `An app keeps at most ${TOOL_STATE_KEYS_MAX} keys for each person, and as many shared`,
       })
   }
   const create = async () => {
@@ -657,13 +710,17 @@ const FILES_MAX = 1000
 export async function toolFiles(
   db: ScopedDb,
   scope: WorkspaceScope,
-  input: { path: string; folder: string },
+  input: { path: string; id?: string; folder: string },
+  /** Where its page loads a file from: under the app's signed address, else under its public link's. */
+  urlOf?: (path: string) => string,
+  /** Through a public link: the app as it was checked to be as shared, whose reads it keeps to. */
+  snapshot?: Tool,
 ): Promise<ToolFile[]> {
-  const tool = await toolAt(db, scope, input.path)
+  const tool = snapshot ?? (await toolAt(db, scope, input.path, input.id))
   const folder = input.folder.replace(/\/+$/, '')
   if (!readable(tool, folder))
     throw new HTTPException(403, {
-      message: `The tool reads ${folder} only once its ${TOOL_MANIFEST} lists it in "reads"`,
+      message: `The app reads ${folder} only once its ${TOOL_MANIFEST} lists it in "reads"`,
     })
   const rows = await db.document.findMany({
     where: { kind: 'library', deletedAt: null, path: { startsWith: `${folder}/` } },
@@ -671,14 +728,17 @@ export async function toolFiles(
     take: FILES_MAX,
     select: { path: true, contentType: true, size: true, updatedAt: true },
   })
-  const { token } = toolToken(scope, tool.folder)
+  const { token } = toolToken(scope, tool.folder, Date.now(), tool.entry.id)
+  const url =
+    urlOf ??
+    ((path: string) => `${env.DESIGN_URL}/t/${token}/${TOOL_LIBRARY_PREFIX}/${encodePath(path)}`)
   return rows.map((r) => ({
     path: r.path,
     name: r.path.split('/').pop()!,
     contentType: r.contentType,
     size: r.size,
     updatedAt: r.updatedAt.toISOString(),
-    url: `${env.DESIGN_URL}/t/${token}/${TOOL_LIBRARY_PREFIX}/${encodePath(r.path)}`,
+    url: url(r.path),
   }))
 }
 
@@ -690,7 +750,7 @@ export async function toolFiles(
 const calls = rateLimit(120, 60_000)
 
 /** An attached account a viewer may call now, with its App's state; throws why not. */
-async function callableAccount(
+export async function callableAccount(
   db: ScopedDb,
   scope: WorkspaceScope,
   tool: Tool,
@@ -713,7 +773,7 @@ async function callableAccount(
     },
   })
   if (!attached || attached.connection.status === 'removed')
-    throw new HTTPException(404, { message: 'That account is not attached to this tool' })
+    throw new HTTPException(404, { message: 'That account is not attached to this app' })
   const connection = attached.connection
   if (!usableBy(connection, scope.memberId))
     throw new HTTPException(403, {
@@ -721,10 +781,10 @@ async function callableAccount(
     })
   if (attached.codeHash !== tool.codeHash)
     throw new HTTPException(409, {
-      message: 'The tool changed since this account was attached: allow it again to use it',
+      message: 'The app changed since this account was attached: allow it again to use it',
       res: Response.json(
         {
-          error: 'The tool changed since this account was attached: allow it again to use it',
+          error: 'The app changed since this account was attached: allow it again to use it',
           code: 'tool_changed',
         },
         { status: 409 },
@@ -732,7 +792,7 @@ async function callableAccount(
     })
   if (connection.status !== 'active')
     throw new HTTPException(409, {
-      message: `The sign-in of ${connection.externalAccount ?? connection.label} expired: its owner reconnects it in Apps`,
+      message: `The sign-in of ${connection.externalAccount ?? connection.label} expired: its owner reconnects it in Connected apps`,
     })
   return { attached, connection }
 }
@@ -741,20 +801,25 @@ async function callableAccount(
 export async function toolOperations(
   db: ScopedDb,
   scope: WorkspaceScope,
-  input: { path: string; connectionId: string },
+  input: { path: string; id?: string; connectionId: string },
 ): Promise<ToolOperation[]> {
-  const tool = await toolAt(db, scope, input.path)
+  const tool = await toolAt(db, scope, input.path, input.id)
   const { attached, connection } = await callableAccount(db, scope, tool, input.connectionId)
   if (connectors[connection.kind]?.auth === 'brigade') return []
   const operations = await grantOperations(db, scope, connection, attached.access)
-  return operations
-    .filter((o) => !('filesField' in o && o.filesField))
-    .map((o) => ({
-      name: o.name,
-      description: o.description,
-      write: o.write,
-      inputSchema: o.inputSchema,
-    }))
+  const needs = needsOf(tool.manifest, connection)
+  return (
+    operations
+      .filter((o) => !('filesField' in o && o.filesField))
+      // Only those its app.json declares, when it lists them.
+      .filter((o) => declaresOperation(needs, o.name))
+      .map((o) => ({
+        name: o.name,
+        description: o.description,
+        write: o.write,
+        inputSchema: o.inputSchema,
+      }))
+  )
 }
 
 /** An App's operation by name, as connector-calls finds it; undefined when it has none. */
@@ -769,8 +834,17 @@ async function operationOf(
   return connectors[connection.kind]?.operations[name] as Operation | undefined
 }
 
+/** A write through an app's public link: never, whatever was picked or attached. */
+export const readOnly = (what: string) => {
+  const message = `${what} changes things: an app's public link only reads`
+  return new HTTPException(403, {
+    message,
+    res: Response.json({ error: message, code: 'read_only' }, { status: 403 }),
+  })
+}
+
 /** Files go to an App only from a thread. */
-const noFiles = () => Promise.reject(new Error('Files are not available to tools'))
+const noFiles = () => Promise.reject(new Error('Files are not available to apps'))
 
 /**
  * Call an attached account's operation for the member viewing a tool. A write needs the account
@@ -780,15 +854,49 @@ export async function callToolOperation(
   db: ScopedDb,
   scope: WorkspaceScope,
   input: ToolCall,
+  /**
+   * For an app's public link (src/public-tools.ts), as its sharer: reads only, whatever the
+   * attachment allows, and within the link's own limits rather than the member's.
+   */
+  options: {
+    readOnly?: boolean
+    /** The app's code it must still be (codeHashOf), as the link checked it: else refused. */
+    revision?: string
+  } = {},
 ): Promise<ToolCallResult> {
   if (scope.role === 'viewer')
-    throw new HTTPException(403, { message: 'Viewers cannot use the Apps of tools' })
-  if (!calls.take(scope.memberId))
-    throw new HTTPException(429, { message: 'Too many calls from tools: wait a minute' })
-  const tool = await toolAt(db, scope, input.path)
+    throw new HTTPException(403, { message: 'Viewers cannot use the connected apps of apps' })
+  if (!options.readOnly && !calls.take(scope.memberId))
+    throw new HTTPException(429, { message: 'Too many calls from apps: wait a minute' })
+  const tool = await toolAt(db, scope, input.path, input.id)
+  if (options.revision !== undefined && tool.codeHash !== options.revision)
+    throw new HTTPException(409, {
+      message: 'The app changed since it was shared: its calls wait until a member shares it again',
+      res: Response.json(
+        {
+          error:
+            'The app changed since it was shared: its calls wait until a member shares it again',
+          code: 'tool_changed',
+        },
+        { status: 409 },
+      ),
+    })
   const { attached, connection } = await callableAccount(db, scope, tool, input.connectionId)
   if (connectors[connection.kind]?.auth === 'brigade')
-    throw new HTTPException(400, { message: `${appName(connection)} is not available to tools` })
+    throw new HTTPException(400, { message: `${appName(connection)} is not available to apps` })
+  // Its app.json lists the operations it calls: none other, whatever its code asks. The list is
+  // in the hashed files, so a save that widens it waits to be allowed again (callableAccount).
+  if (!declaresOperation(needsOf(tool.manifest, connection), input.operation))
+    throw new HTTPException(403, {
+      message: `The app does not declare ${input.operation} in its ${TOOL_MANIFEST}`,
+      res: Response.json(
+        {
+          error: `The app does not declare ${input.operation} in its ${TOOL_MANIFEST}`,
+          code: 'not_declared',
+        },
+        { status: 403 },
+      ),
+    })
   if (connection.app.disabledTools.includes(input.operation))
     throw new HTTPException(403, { message: `${input.operation} is turned off for this App` })
   const operation = await operationOf(db, scope, connection, input.operation)
@@ -797,7 +905,8 @@ export async function callToolOperation(
       message: `${appName(connection)} has no operation ${input.operation}`,
     })
   if (operation.files)
-    throw new HTTPException(400, { message: `${input.operation} sends files: not from a tool` })
+    throw new HTTPException(400, { message: `${input.operation} sends files: not from an app` })
+  if (operation.write && options.readOnly) throw readOnly(input.operation)
   if (operation.write && attached.access !== 'read_write')
     throw new HTTPException(403, {
       message: `${input.operation} changes things: the account is attached to read only`,
@@ -817,6 +926,7 @@ export async function callToolOperation(
     keepFile: noFiles,
     openFile: noFiles,
     settings: connection.settings,
+    exclusive: leases(scope, connection.id, callId),
     // Gmail reads what Brigade keeps of its mailbox: its workspace and account.
     ...(connection.kind === 'gmail' ? { scope, connectionId: connection.id } : {}),
   }
@@ -852,6 +962,57 @@ export async function callToolOperation(
   }
 }
 
+/** A query an app cannot run: by name, with its code. */
+export const queryRefused = (status: 400 | 403 | 404, message: string, code: string) =>
+  new HTTPException(status, { message, res: Response.json({ error: message, code }, { status }) })
+
+/**
+ * Runs one of an app's named queries (docs/apps.md, Queries) for the member viewing it: its
+ * operation and input as its app.json writes them, the page giving only values for its typed
+ * parameters. With the first attached account whose App the query is of (or the one named). A
+ * query reads: a write goes through `apps.call`, which a person confirms.
+ */
+export async function queryTool(
+  db: ScopedDb,
+  scope: WorkspaceScope,
+  input: ToolQuery,
+): Promise<ToolCallResult> {
+  if (scope.role === 'viewer')
+    throw new HTTPException(403, { message: 'Viewers cannot use the connected apps of apps' })
+  const tool = await toolAt(db, scope, input.path, input.id)
+  const attached = await db.toolAccount.findMany({
+    where: {
+      toolId: tool.entry.id,
+      connection: { status: { not: 'removed' } },
+      ...(input.connectionId && { connectionId: input.connectionId }),
+    },
+    include: { connection: { select: ACCOUNT_SELECT } },
+    orderBy: { createdAt: 'asc' },
+  })
+  const found = attached
+    .map((a) => ({ a, query: queryOf(needsOf(tool.manifest, a.connection), input.name) }))
+    .find((f) => f.query)
+  if (!found)
+    throw queryRefused(404, `The app's ${TOOL_MANIFEST} has no query ${input.name}`, 'no_query')
+  const filled = fillQuery(found.query!.input, input.params)
+  if (!filled.ok) throw queryRefused(400, filled.error, 'bad_params')
+  if (!calls.take(scope.memberId))
+    throw new HTTPException(429, { message: 'Too many calls from apps: wait a minute' })
+  return callToolOperation(
+    db,
+    scope,
+    {
+      path: input.path,
+      id: input.id,
+      connectionId: found.a.connectionId,
+      operation: found.query!.operation,
+      input: filled.input,
+    },
+    // Reads only, counted above.
+    { readOnly: true, revision: tool.codeHash },
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Serving a tool on the sandbox origin
 // ---------------------------------------------------------------------------
@@ -883,11 +1044,19 @@ const MEDIA = /^(audio|video)\//
 const RUNNABLE = /javascript|ecmascript|wasm|jscript|livescript/i
 
 /** A library file a tool reads: as the library serves it, never as a page that runs script. */
-async function serveLibraryFile(c: Context, scope: Scope, row: Row) {
+async function serveLibraryFile(
+  c: Context,
+  scope: Scope,
+  row: Served,
+  /** Through a public link: never kept by a browser, never by a signed address it could reuse. */
+  shared = false,
+) {
   const key = fileKey(scope, row)
   const disposition = `inline; filename*=UTF-8''${encodeURIComponent(row.path.split('/').pop()!)}`
-  // Video and large files from the bucket's own address, which answers a player's ranges.
-  if (directUploads && (MEDIA.test(row.contentType) || row.size > LIBRARY_READ_MAX)) {
+  // Video and large files from the bucket's own address, which answers a player's ranges. Not
+  // through a public link: a signed address would still work for a while once the link is off, so
+  // those go through here (serveObject answers ranges too), checked at each request.
+  if (!shared && directUploads && (MEDIA.test(row.contentType) || row.size > LIBRARY_READ_MAX)) {
     const signed = await presignGet(key, { contentType: row.contentType, disposition })
     c.header('cache-control', `private, max-age=${Math.max(0, signed.seconds - 60)}`)
     return c.redirect(signed.url, 302)
@@ -901,7 +1070,7 @@ async function serveLibraryFile(c: Context, scope: Scope, row: Row) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'access-control-allow-origin': '*',
-    'cache-control': 'private, max-age=60',
+    'cache-control': shared ? 'no-store' : 'private, max-age=60',
   })
 }
 
@@ -925,20 +1094,80 @@ export const toolPages = new Hono().get('/:token/*', async (c) => {
   if (separateHost && c.req.header('host') !== designHost) return c.text('Not found', 404)
   const token = c.req.param('token')
   const claim = readToolToken(token)
-  if (!claim) return c.text('This link has expired. Open the tool again.', 410)
+  if (!claim) return c.text('This link has expired. Open the app again.', 410)
   const rest = askedFile(c.req.path, `/t/${c.req.param('token')}/`)
   if (!rest) return c.text('Not found', 404)
-  const scope = { organizationId: claim.o, workspaceId: claim.w }
+  return serveToolFile(c, {
+    scope: { organizationId: claim.o, workspaceId: claim.w },
+    folder: claim.p,
+    ...(claim.i && { entryId: claim.i }),
+    rest,
+    base: toolScripts(token),
+    key: bridgeKey(token),
+    select: true,
+  })
+})
+
+/**
+ * A file of an app under its address (`base`, ending in `/`): its own files, the library files it
+ * reads under `_library/`, and with `select`, the module that draws an element picked in it. Its
+ * pages get the bridge with `key`. Under its signed address (`/t/`, above), or its public link's
+ * (`/s/`, src/public-tools.ts), which has no select mode.
+ */
+export async function serveToolFile(
+  c: Context,
+  input: {
+    scope: Scope
+    folder: string
+    /** The app's index.html it is for: another app at its folder is never served. */
+    entryId?: string
+    rest: string[]
+    base: string
+    key: string
+    select: boolean
+    /**
+     * Through a public link (src/public-tools.ts): the app as it was checked to be as shared. Its
+     * own files and its manifest come from it, never read again, so what is served and which
+     * folders it reads are those the sharer chose, and nothing is kept by a browser.
+     */
+    snapshot?: Tool
+  },
+) {
+  const { scope, folder, rest, snapshot } = input
   const db = scoped(scope)
-  const folder = claim.p
-  const manifest = await readManifest(scope, await libraryRow(db, `${folder}/${TOOL_MANIFEST}`))
-  if (rest[0] === TOOL_LIBRARY_PREFIX && rest.length > 1) {
-    const path = rest.slice(1).join('/')
-    if (!readable({ folder, manifest }, path)) return c.text('Not found', 404)
-    const row = await libraryRow(db, path)
-    return row ? serveLibraryFile(c, scope, row) : c.text('Not found', 404)
+  // What it serves, read in one query: the app's entry (checked), its manifest and the file asked
+  // for, when it is the app's own (under _library/ too). Made for one app, the address serves
+  // nothing once another is at its folder (it moved, the folder reused), not even when that
+  // happens while this page is asked for. Only those rows, without their search text: a page
+  // loads many assets at once.
+  const library = rest[0] === TOOL_LIBRARY_PREFIX && rest.length > 1
+  const asked = library ? rest.slice(1).join('/') : [folder, ...rest].join('/')
+  const own = asked.startsWith(`${folder}/`)
+  const rows: Served[] = snapshot
+    ? snapshot.rows
+    : await db.document.findMany({
+        where: {
+          kind: 'library',
+          deletedAt: null,
+          path: {
+            in: [`${folder}/${TOOL_ENTRY}`, toolManifestPath(folder), ...(own ? [asked] : [])],
+          },
+        },
+        omit: { text: true },
+      })
+  const rowAt = (path: string) => rows.find((r) => r.path === path)
+  if (input.entryId && rowAt(`${folder}/${TOOL_ENTRY}`)?.id !== input.entryId)
+    return c.text('This app moved. Open it again.', 410)
+  const manifest = snapshot
+    ? snapshot.manifest
+    : await readManifest(scope, rowAt(toolManifestPath(folder)))
+  if (library) {
+    if (!readable({ folder, manifest }, asked)) return c.text('Not found', 404)
+    // Its own folder's from the read above; another folder it reads, on its own.
+    const row = own ? rowAt(asked) : await libraryRow(db, asked)
+    return row ? serveLibraryFile(c, scope, row, !!snapshot) : c.text('Not found', 404)
   }
-  if (rest.join('/') === TOOL_SCREENSHOT)
+  if (input.select && rest.join('/') === TOOL_SCREENSHOT)
     return c.body(SCREENSHOT_MODULE, 200, {
       'content-type': 'text/javascript; charset=utf-8',
       'x-content-type-options': 'nosniff',
@@ -947,7 +1176,7 @@ export const toolPages = new Hono().get('/:token/*', async (c) => {
       'access-control-allow-origin': '*',
       'cache-control': 'private, max-age=3600',
     })
-  const row = await libraryRow(db, [folder, ...rest].join('/'))
+  const row = rowAt(asked)
   if (!row) return c.text('Not found', 404)
   const html = row.contentType === 'text/html'
   const headers = {
@@ -955,22 +1184,24 @@ export const toolPages = new Hono().get('/:token/*', async (c) => {
       ? `${row.contentType}; charset=utf-8`
       : row.contentType,
     // Scripts from the tool's own files only: not the _library files beside them under this address.
-    'content-security-policy': toolCsp(manifest?.hosts, toolScripts(token)),
+    'content-security-policy': toolCsp(manifest?.hosts, input.base),
     'x-content-type-options': 'nosniff',
     // The address carries the token: never sent on to the sites a tool loads from.
     'referrer-policy': 'no-referrer',
     // A sandboxed page's origin is opaque: its module scripts and fonts are cross-origin requests.
     'access-control-allow-origin': '*',
-    'cache-control': html ? 'no-store' : 'private, max-age=60',
+    'cache-control': html || snapshot ? 'no-store' : 'private, max-age=60',
     'x-robots-tag': 'noindex, nofollow',
   }
   if (!html) return serveObject(c, fileKey(scope, row), headers)
   const page = addToHead(
     new TextDecoder().decode(await readLibraryFile(scope, row)),
     // The bridge, then picking elements for the panel's select mode (contracts' element-select.ts).
-    toolBridgeScript(bridgeKey(token)) +
-      `<script data-brigade-select>${elementSelectScript(`${toolScripts(token)}${TOOL_SCREENSHOT}`)}</script>`,
+    toolBridgeScript(input.key) +
+      (input.select
+        ? `<script data-brigade-select>${elementSelectScript(`${input.base}${TOOL_SCREENSHOT}`)}</script>`
+        : ''),
     { first: true },
   )
   return c.body(new TextEncoder().encode(page), 200, headers)
-})
+}

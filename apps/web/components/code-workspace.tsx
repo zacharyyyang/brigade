@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CodeChanges } from '@/components/code-changes'
 import { CodeFile } from '@/components/code-file'
 import { CodeTree } from '@/components/code-tree'
+import { useInSideTabs, useSideAway } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import {
@@ -71,9 +72,12 @@ export function CodeWorkspace({
 }) {
   const state = useCodePanel(threadId)
   const drafts = useDraftKeys()
+  const tabbed = useInSideTabs()
   const root = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(true)
-  const changes = useCodeChanges(threadId, teammateId, shown)
+  // Its thread's panel kept while another shows: not watched meanwhile.
+  const away = useSideAway()
+  const changes = useCodeChanges(threadId, teammateId, shown && !away)
   const statuses = statusByPath(changes.data)
   const bases = baseByPath(changes.data)
   const changed = changes.data?.changes.length ?? 0
@@ -294,16 +298,20 @@ export function CodeWorkspace({
           </Button>
         )}
         {actions}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Close the code"
-          tooltip="Close the code"
-          onClick={onClose ?? (() => setCodePanel(threadId, { open: false }))}
-        >
-          <X aria-hidden />
-        </Button>
+        {/* On its own in the thread's tabs, their bar closes it; beside a preview, this closes
+            the code only. */}
+        {!(tabbed && !inPreview) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close the code"
+            tooltip="Close the code"
+            onClick={onClose ?? (() => setCodePanel(threadId, { open: false }))}
+          >
+            <X aria-hidden />
+          </Button>
+        )}
       </div>
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

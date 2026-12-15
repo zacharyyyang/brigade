@@ -105,6 +105,9 @@ export const KEPT_HEADERS = [
   'x-autorespond',
   'list-id',
   'list-unsubscribe',
+  'list-post',
+  'x-original-sender',
+  'x-original-from',
   'content-type',
   'from',
   'reply-to',
@@ -151,6 +154,51 @@ export function listHeadersOf(headers: Record<string, string | string[]> | null 
     if (text) found[`list-${key.toLowerCase()}`] = text
   }
   return found
+}
+
+/**
+ * A list at the mailbox's own address relayed it (a Google Group at support@acme.com that
+ * forwards to the box): its List-Id names that address (`<support.acme.com>`), or its List-Post
+ * posts to it. Such a list puts its own Precedence and List-* on every mail it relays, whoever
+ * wrote it, and may write it From its own address in the sender's name.
+ */
+export function relayedByOwnList(
+  headers: Record<string, string>,
+  address: string | null | undefined,
+) {
+  if (!address) return false
+  const own = address.toLowerCase()
+  const listId = headers['list-id']?.trim().toLowerCase() ?? ''
+  const id = listId.match(/<([^>]+)>/)?.[1] ?? listId
+  return (
+    id === own.replace('@', '.') ||
+    addressesIn(headers['list-post']?.replace(/mailto:/gi, '')).includes(own)
+  )
+}
+
+/**
+ * Who a list at the mailbox's own address relayed it for, when that is someone else than the
+ * address: the original sender a Google Group names (X-Original-Sender, else X-Original-From).
+ * Null for any other mail, and for the address's own mail the list relayed back (a reply sent
+ * from it with the list in Cc, mail Brigade sent from it). The list's word, never proof: it
+ * decides that a mail is not the address's own, never who may prompt a teammate.
+ */
+export function relayedFor(headers: Record<string, string>, address: string | null | undefined) {
+  if (!address || !relayedByOwnList(headers, address)) return null
+  const original =
+    addressesIn(headers['x-original-sender'])[0] ?? addressesIn(headers['x-original-from'])[0]
+  return original && original !== address.toLowerCase() ? original : null
+}
+
+/**
+ * The headers that say something of who wrote it: those the mailbox's own list added (see
+ * relayedByOwnList) left out, or every mail through it would read as sent to a list.
+ */
+export function senderHeaders(headers: Record<string, string>, address: string | null | undefined) {
+  if (!relayedByOwnList(headers, address)) return headers
+  const kept = { ...headers }
+  for (const name of ['precedence', 'list-id', 'list-unsubscribe', 'list-post']) delete kept[name]
+  return kept
 }
 
 /** Sent by a machine (an out-of-office, a notification), by its headers, as Gmail's trigger tells. */

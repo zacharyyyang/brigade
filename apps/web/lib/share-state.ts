@@ -22,10 +22,14 @@ export function afterReply(state: ShareState, shown: string | null, reply: Share
 export const shownShare = (state: ShareState, shown: string | null | undefined) =>
   state && shown && state.documentId === shown ? state.share : undefined
 
-/** The API, as the bar asks it: a file's link (GET), or turning it on (POST) or off (DELETE). */
+/**
+ * The API, as the bar asks it: a file's link (GET), or turning it on (POST, for an app with what
+ * its link may call in `body`) or off (DELETE).
+ */
 export type AskShare = (
   documentId: string,
   method: 'GET' | 'POST' | 'DELETE',
+  body?: unknown,
 ) => Promise<LibraryShare | null>
 
 /** One bar's link: of the file it shows, read, refreshed and changed. */
@@ -63,10 +67,13 @@ export class ShareLinks {
     if (this.shown) void this.read(this.shown)
   }
 
-  /** Turn a file's link on or off; its reply is the file's link now. */
-  async toggle(documentId: string, on: boolean) {
+  /**
+   * Turn a file's link on or off; its reply is the file's link now. On again, with `body`, changes
+   * what an app's link may call.
+   */
+  async toggle(documentId: string, on: boolean, body?: unknown) {
     try {
-      const share = await this.ask(documentId, on ? 'POST' : 'DELETE')
+      const share = await this.ask(documentId, on ? 'POST' : 'DELETE', on ? body : undefined)
       // Numbered as it lands: newer than any read that started before.
       this.apply({ documentId, share, seq: ++this.seq })
       return share

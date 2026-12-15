@@ -4,13 +4,15 @@
 // - The app's other ports (its API) are served under /__ports/<port>/ on the
 //   same address: one origin, one token from the provider, no CORS.
 // - The dashboard shows the preview in a frame on another site, where a
-//   browser drops SameSite=Lax cookies: over HTTPS, the app's cookies become
+//   browser drops SameSite=Lax cookies: over HTTPS, or at the computer's own
+//   <thread>.localhost on a member's machine, the app's cookies become
 //   SameSite=None; Secure; Partitioned (kept for that frame only) with no
 //   Domain, so signing in works in the frame without changing the app.
 // - While the app starts, restarts or is down, a page that says so and reloads
 //   itself, instead of a blank frame.
 // - Its pages get the script that lets people pick elements in them from the
 //   dashboard (preview-select.ts).
+import type { LookupFunction } from 'node:net'
 import http from 'node:http'
 import net from 'node:net'
 import { pipeline } from 'node:stream'
@@ -28,7 +30,7 @@ export const PORTS_PREFIX = '/__ports/'
 export type ProxyState = 'starting' | 'restarting' | 'running' | 'down'
 
 export type PreviewProxyOptions = {
-  /** Where the app listens: the computer's loopback, or its thread's own (its address). */
+  /** Where the app listens: its thread's own address; unset for the computer's loopback (LOOPBACK). */
   host?: string
   /** Where people reach the proxy: all the computer's addresses (default), or its loopback only. */
   bind?: string
@@ -36,8 +38,13 @@ export type PreviewProxyOptions = {
   port: number
   /** Its other ports, served under PORTS_PREFIX. */
   ports: number[]
-  /** Rewrite cookies for a cross-site frame: the address people open is HTTPS. */
+  /** Rewrite cookies for a cross-site frame: the address people open is HTTPS, or this computer's. */
   crossSiteCookies: boolean
+  /**
+   * Before each rewritten cookie, clear the plain one of its name that a tab still holds: on a
+   * member's machine, runners before this rewrite let the app's own cookies through as they were.
+   */
+  clearPlainCookies?: boolean
   /**
    * The host people open (the preview gateway's, apps/preview-gateway): the app gets it as
    * the Host it was asked for, not the provider's that forwarded it, as on a real deploy.
@@ -63,6 +70,59 @@ export function crossSiteCookie(cookie: string) {
     .map((a) => a.trim())
     .filter((a) => a && !/^(samesite|domain|secure|partitioned)\s*(=|$)/i.test(a))
   return [pair.trim(), ...kept, 'Secure', 'SameSite=None', 'Partitioned'].join('; ')
+}
+
+/**
+ * A Set-Cookie value that removes the plain (unpartitioned) cookie a rewritten one replaces:
+ * in a tab, a browser keeps both, sends the stale one too, and a sign-out cleared only the
+ * partitioned one (Chrome 158). Same name, path (the directory of the address the browser
+ * asked for when it had none, as the browser chose then) and domain; Secure, which
+ * `__Secure-` and `__Host-` names need and this computer's name allows over http, and HttpOnly
+ * when it had it. In the frame, the browser ignores it.
+ */
+export function plainCookieRemoval(cookie: string, requestUrl: string) {
+  const [pair = '', ...attributes] = cookie.split(';').map((a) => a.trim())
+  const name = pair.split('=')[0]!.trim()
+  const attribute = (key: string) =>
+    attributes.find((a) => new RegExp(`^${key}\\s*=`, 'i').test(a))?.replace(/^[^=]*=\s*/, '')
+  const pathname = requestUrl.split('?')[0] ?? '/'
+  const path =
+    attribute('path') ??
+    (pathname.lastIndexOf('/') > 0 ? pathname.slice(0, pathname.lastIndexOf('/')) : '/')
+  const domain = attribute('domain')
+  const httpOnly = attributes.some((a) => /^httponly$/i.test(a))
+  return [
+    `${name}=`,
+    `Path=${path}`,
+    ...(domain ? [`Domain=${domain}`] : []),
+    'Max-Age=0',
+    'Secure',
+    ...(httpOnly ? ['HttpOnly'] : []),
+  ].join('; ')
+}
+
+/** A proxy behind the address people open: cookies for the dashboard's frame, and its host. */
+export function behind(options: PreviewProxyOptions, origin: string) {
+  const url = new URL(origin)
+  // In the dashboard's frame (another site), only Secure, partitioned cookies are kept. They
+  // need HTTPS, or the computer's own name: browsers keep Secure cookies from
+  // http://<thread>.localhost as from HTTPS (Chrome, Brigade.app and WebKit, in a frame and a tab).
+  const loopback = url.hostname === 'localhost' || url.hostname.endsWith('.localhost')
+  options.crossSiteCookies = url.protocol === 'https:' || loopback
+  options.clearPlainCookies = loopback
+  // Behind the preview gateway, the app is asked for the gateway's host, not the provider's.
+  if (url.protocol === 'https:') options.publicHost = url.host
+}
+
+/**
+ * The Origin the app gets behind the preview gateway: the provider refuses any request whose
+ * Origin is not its own address's (WebSockets, and writes: a POST, a DELETE), so the gateway
+ * sends the preview's own pages with that one (apps/preview-gateway). The app checks the
+ * Origin against the address people open (CSRF, Next's server actions, trusted origins): it
+ * gets that one back. Another origin goes as it came.
+ */
+export function appOrigin(origin: string, providerHost: string | undefined, publicHost: string) {
+  return providerHost && origin === `https://${providerHost}` ? `https://${publicHost}` : origin
 }
 
 /** The port a request goes to and the path the app sees; null for an unknown /__ports/ port. */
@@ -99,6 +159,30 @@ function withoutHopHeaders(headers: http.IncomingHttpHeaders) {
   const { connection: _c, 'keep-alive': _k, ...rest } = headers
   return rest
 }
+
+/** The computer's loopback addresses, IPv4 first. */
+const loopbackLookup: LookupFunction = (_hostname, options, callback) => {
+  const all = [
+    { address: '127.0.0.1', family: 4 },
+    { address: '::1', family: 6 },
+  ]
+  if (options.all) callback(null, all)
+  else callback(null, all[0]!.address, all[0]!.family)
+}
+
+/**
+ * Where an app on the computer's loopback is reached, at 127.0.0.1 or ::1, whichever answers
+ * (Node's autoSelectFamily tries one, then the other): a dev server listening on "localhost"
+ * may take only ::1 (Node from 17 on; Metro started with --localhost).
+ */
+export const LOOPBACK = {
+  host: 'localhost',
+  lookup: loopbackLookup,
+  autoSelectFamily: true,
+} as const
+
+/** Where to reach an app: its own address when it has one (a thread's own network), else the loopback. */
+export const appAddress = (host: string | undefined) => (host ? { host } : LOOPBACK)
 
 /** A browser loading a page, as opposed to a script fetching data. */
 const isNavigation = (req: http.IncomingMessage) =>
@@ -203,7 +287,7 @@ export class PreviewProxy {
     const page = req.method === 'GET' && isNavigation(req)
     const upstream = http.request(
       {
-        host: this.options.host ?? '127.0.0.1',
+        ...appAddress(this.options.host),
         port: this.portOf(target.port),
         path: target.path,
         method: req.method,
@@ -212,6 +296,9 @@ export class PreviewProxy {
           ...(this.options.publicHost && {
             host: this.options.publicHost,
             'x-forwarded-host': this.options.publicHost,
+            ...(req.headers.origin && {
+              origin: appOrigin(req.headers.origin, req.headers.host, this.options.publicHost),
+            }),
           }),
           ...(target.prefix && { 'x-forwarded-prefix': target.prefix }),
           ...(page && { 'accept-encoding': 'identity' }),
@@ -231,7 +318,10 @@ export class PreviewProxy {
           response.statusCode !== 304
         if (tagged) delete headers['content-length']
         if (this.options.crossSiteCookies && headers['set-cookie'])
-          headers['set-cookie'] = headers['set-cookie'].map(crossSiteCookie)
+          headers['set-cookie'] = headers['set-cookie'].flatMap((cookie) => [
+            ...(this.options.clearPlainCookies ? [plainCookieRemoval(cookie, req.url ?? '/')] : []),
+            crossSiteCookie(cookie),
+          ])
         // A redirect to the app's own path stays under its prefix.
         const location = headers.location
         if (target.prefix && location?.startsWith('/') && !location.startsWith('//'))
@@ -260,30 +350,31 @@ export class PreviewProxy {
     this.used()
     const target = route(req.url ?? '/', this.options)
     if (!target) return void socket.destroy()
-    const upstream = net.connect(this.portOf(target.port), this.options.host ?? '127.0.0.1', () => {
-      const lines = [`${req.method} ${target.path} HTTP/${req.httpVersion}`]
-      const publicHost = this.options.publicHost
-      // The preview gateway sends a WebSocket with the provider's origin, which refuses any
-      // other: the page's, at the public host, is what the app checks (Next's dev origins).
-      const providerOrigin = `https://${req.headers.host}`
-      for (let i = 0; i < req.rawHeaders.length; i += 2) {
-        const name = req.rawHeaders[i]!
-        let value = req.rawHeaders[i + 1]!
-        if (publicHost && /^(host|x-forwarded-host)$/i.test(name)) value = publicHost
-        else if (publicHost && /^origin$/i.test(name) && value === providerOrigin)
-          value = `https://${publicHost}`
-        lines.push(`${name}: ${value}`)
-      }
-      upstream.write(`${lines.join('\r\n')}\r\n\r\n`)
-      if (head.length) upstream.write(head)
-      upstream.pipe(socket).pipe(upstream)
-      // What the person sends on it is use, and wakes a frozen app; what the app sends
-      // (a dev server's pings) is not, so a tab left open lets it freeze.
-      socket.on('data', () => {
-        this.used()
-        void this.options.wake?.()
-      })
-    })
+    const upstream = net.connect(
+      { ...appAddress(this.options.host), port: this.portOf(target.port) },
+      () => {
+        const lines = [`${req.method} ${target.path} HTTP/${req.httpVersion}`]
+        const publicHost = this.options.publicHost
+        for (let i = 0; i < req.rawHeaders.length; i += 2) {
+          const name = req.rawHeaders[i]!
+          let value = req.rawHeaders[i + 1]!
+          if (publicHost && /^(host|x-forwarded-host)$/i.test(name)) value = publicHost
+          // The page's origin, at the public host, is what the app checks (Next's dev origins).
+          else if (publicHost && /^origin$/i.test(name))
+            value = appOrigin(value, req.headers.host, publicHost)
+          lines.push(`${name}: ${value}`)
+        }
+        upstream.write(`${lines.join('\r\n')}\r\n\r\n`)
+        if (head.length) upstream.write(head)
+        upstream.pipe(socket).pipe(upstream)
+        // What the person sends on it is use, and wakes a frozen app; what the app sends
+        // (a dev server's pings) is not, so a tab left open lets it freeze.
+        socket.on('data', () => {
+          this.used()
+          void this.options.wake?.()
+        })
+      },
+    )
     upstream.on('error', () => socket.destroy())
     socket.on('error', () => upstream.destroy())
   }

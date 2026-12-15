@@ -4,15 +4,20 @@
 // own but noteEvents' failures, which are the running hub's.
 import type { AgentEvent, RunnerToApi, SequencedEvent } from '@brigade/contracts'
 import { noteAccountState } from '../account-health.js'
+import { trackAccountConnected } from '../analytics.js'
 import { prisma, scoped, type Prisma } from '../db.js'
 import type { Session } from '../generated/prisma/client.js'
 import type { AccountStatus, SessionStatus } from '../generated/prisma/enums.js'
 import { autoMergeTurnEnded, resolveTurnEnded } from '../pull-requests.js'
 import type { QueuedMessage } from '../recovery.js'
 import { currentHub } from './context.js'
+import { loginForAccount } from '../logins.js'
+import { noteAiConnected } from '../trial.js'
 
 /** What a run of events opens or closes, tried again this long after it failed. */
 export const NOTE_RETRY_MS = 15_000
+/** How long an answer holds the ticket it is answering (decide.ts claimTicket). */
+export const TICKET_CLAIM_MS = 2 * 60_000
 /** How long it keeps failing before the thread goes on without it. */
 const NOTE_GIVE_UP_MS = 2 * 60_000
 /** When it first failed, by thread and the run's first event: the running hub's. */
@@ -201,6 +206,10 @@ async function noteAccountSwitches(
         where: { sessionId: session.id, type: 'usage_limit', status: 'open' },
       }))
     ) {
+      const fromAccount = await prisma.account.findFirst({
+        where: { id: event.fromAccountId, workspaceId: session.workspaceId },
+        select: { provider: true },
+      })
       await db.ticket.create({
         data: {
           organizationId: session.organizationId,
@@ -208,36 +217,93 @@ async function noteAccountSwitches(
           sessionId: session.id,
           type: 'usage_limit',
           title: 'Paused: every account has run out of usage',
-          payload: { resetsAt: event.resetsAt },
+          payload: {
+            resetsAt: event.resetsAt,
+            accountId: event.fromAccountId,
+            ...(fromAccount ? { provider: fromAccount.provider } : {}),
+            // The provider's own words: a third party's limit may not be out of usage at all.
+            ...(event.message ? { message: event.message } : {}),
+          },
         },
       })
     }
   }
 }
 
-/** Accounts already signed in on a member's own machine. */
+/**
+ * Accounts already signed in on a member's own machine. `keptSignIns`, when called from hello,
+ * names the sign-ins the runner says it is still running: one whose replayed result is on its way
+ * keeps its row `signing_in` so finishLogin owns the transition and records `sign_in` once.
+ */
 export async function syncMachineLogins(
   computer: { id: string; organizationId: string; workspaceId: string; name: string },
   memberId: string,
   logins: NonNullable<Extract<RunnerToApi, { type: 'hello' }>['machineLogins']>,
+  keptSignIns?: ReadonlySet<string>,
 ) {
   for (const login of logins) {
-    const existing = await prisma.account.findFirst({
-      where: { computerId: computer.id, memberId, provider: login.provider, source: 'machine' },
-    })
-    const identity = { email: login.email ?? null, plan: login.plan ?? null }
-    if (existing) {
-      await prisma.account.update({
-        where: { id: existing.id },
-        data: login.loggedIn
-          ? { ...identity, status: existing.status === 'needs_sign_in' ? 'ready' : existing.status }
-          : { status: 'needs_sign_in' },
+    // A machine's own logins are its CLIs' (Claude Code, Codex, Antigravity): an API key is
+    // only ever added through Brigade.
+    if (login.provider === 'openrouter' || login.provider === 'endpoint') continue
+    // What the CLI said of it. Codex's `login status` names no one: what a turn read since
+    // (account.identity) stays rather than being cleared at each connection.
+    const identity = login.email
+      ? { email: login.email, plan: login.plan ?? null, vendorOrg: login.org ?? null }
+      : login.provider === 'claude_code'
+        ? { email: null, plan: login.plan ?? null, vendorOrg: null }
+        : {}
+    // Serialized per computer, member and provider so overlapping hellos cannot each create the
+    // same discovered machine row or emit ai_account_connected twice.
+    const connected = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`machine-login:${computer.id}:${memberId}:${login.provider}`}, 0))`
+      const existing = await tx.account.findFirst({
+        where: { computerId: computer.id, memberId, provider: login.provider, source: 'machine' },
       })
-    } else if (login.loggedIn) {
-      const hasDefault = await prisma.account.count({
+      const active =
+        existing && (!login.loggedIn || (existing.status === 'signing_in' && keptSignIns?.size))
+          ? loginForAccount(existing.id)
+          : undefined
+      // Signed out on the machine while a sign-in from Brigade runs there (the machine's own
+      // Claude login, signing in again): left signing in, its link and code box shown, until it
+      // ends.
+      if (existing && !login.loggedIn && active) return false
+      if (existing) {
+        if (login.loggedIn) {
+          // A Brigade sign-in for this machine login is still running on the runner (e.g. a
+          // dropped socket whose account.login.done is about to replay): update identity only so
+          // finishLogin owns the transition to ready and counts it once as sign_in.
+          if (existing.status === 'signing_in' && active && keptSignIns?.has(active.loginId)) {
+            if (Object.keys(identity).length)
+              await tx.account.update({ where: { id: existing.id }, data: identity })
+            return false
+          }
+          if (existing.status === 'needs_sign_in' || existing.status === 'signing_in') {
+            // Signed in on the machine itself: ready, also when a sign-in from Brigade was left
+            // under way (a runner that connects has lost any it ran, src/hub/runner-messages.ts).
+            const { count } = await tx.account.updateMany({
+              where: { id: existing.id, status: { in: ['needs_sign_in', 'signing_in'] } },
+              data: { ...identity, status: 'ready' },
+            })
+            if (count) return true
+            if (Object.keys(identity).length)
+              await tx.account.updateMany({ where: { id: existing.id }, data: identity })
+            return false
+          }
+          if (Object.keys(identity).length)
+            await tx.account.update({ where: { id: existing.id }, data: identity })
+          return false
+        }
+        await tx.account.update({
+          where: { id: existing.id },
+          data: { status: 'needs_sign_in' },
+        })
+        return false
+      }
+      if (!login.loggedIn) return false
+      const hasDefault = await tx.account.count({
         where: { memberId, provider: login.provider, isDefault: true },
       })
-      await prisma.account.create({
+      await tx.account.create({
         data: {
           organizationId: computer.organizationId,
           workspaceId: computer.workspaceId,
@@ -251,6 +317,17 @@ export async function syncMachineLogins(
           ...identity,
         },
       })
+      return true
+    })
+    if (connected) {
+      trackAccountConnected(
+        { memberId, computerId: computer.id, account: { provider: login.provider } },
+        'machine',
+      )
+      // The free trial's clock starts with the first AI account connected (src/trial.ts).
+      void noteAiConnected(computer.workspaceId).catch((error: unknown) =>
+        console.error(`trial: starting ${computer.workspaceId}'s clock failed`, error),
+      )
     }
     if (login.loggedIn) await preferWorkingDefault(computer, memberId, login.provider)
   }
@@ -291,7 +368,8 @@ async function preferWorkingDefault(
 }
 
 /**
- * An access ask for another teammate (`app.teammate`, by id or name, as the teammate wrote it)
+ * An access ask for another teammate (`app.teammate`, `library.teammate`, or the teammates a
+ * credential is for, `credential.teammates`: by id or name, as the teammate wrote it)
  * names it by id from the start, so the card and the grant always mean the same teammate, even
  * if one is renamed or two share a name: by its id, else the only one of that name. One no
  * teammate matches, or several do, stays as written, and granting it is refused.
@@ -323,7 +401,17 @@ export async function withTeammateIds(
       asks.push(
         ask.type === 'access' && ask.app?.teammate
           ? { ...ask, app: { ...ask.app, teammate: await resolve(ask.app.teammate) } }
-          : ask,
+          : ask.type === 'access' && ask.library?.teammate
+            ? { ...ask, library: { ...ask.library, teammate: await resolve(ask.library.teammate) } }
+            : ask.type === 'access' && ask.credential?.teammates?.length
+              ? {
+                  ...ask,
+                  credential: {
+                    ...ask.credential,
+                    teammates: await Promise.all(ask.credential.teammates.map(resolve)),
+                  },
+                }
+              : ask,
       )
     out.push({ ...e, event: { ...e.event, asks } })
   }
@@ -340,7 +428,8 @@ async function noteTickets(
   events: SequencedEvent[],
 ) {
   const db = scoped(session)
-  for (const { event } of events) {
+  for (let i = 0; i < events.length; i++) {
+    const { event } = events[i]!
     if (event.type === 'approval.requested') {
       // Connector writes already have their ticket; its id is the approval id.
       const exists = await db.ticket.count({ where: { id: event.approvalId } })
@@ -416,11 +505,16 @@ async function noteTickets(
         },
       })
     } else if (event.type === 'ticket.answered') {
+      // One an answer is closing in the API (decide.ts claimTicket) is that answer's to close:
+      // this may tell of another, older one, and closing it here would let the two mix. Only one
+      // with no claim, or a claim left so long its answer is gone, closes here.
+      const now = Date.now()
       await db.ticket.updateMany({
         where: {
           sessionId: session.id,
           status: 'open',
           payload: { path: ['requestId'], equals: event.requestId },
+          OR: [{ resolvedAt: null }, { resolvedAt: { lt: new Date(now - TICKET_CLAIM_MS) } }],
         },
         data: {
           status: event.answer.action === 'declined' ? 'denied' : 'resolved',
@@ -449,6 +543,17 @@ async function noteTickets(
           resolvedByMemberId: event.memberId,
           resolvedAt: new Date(event.at),
         },
+      })
+    } else if (
+      event.type === 'turn.started' &&
+      !events.some(
+        (later, j) => j > i && later.event.type === 'account.switched' && !later.event.toAccountId,
+      )
+    ) {
+      // A resumed turn started running without immediately pausing again: close prior usage-limit tickets.
+      await db.ticket.updateMany({
+        where: { sessionId: session.id, status: 'open', type: 'usage_limit' },
+        data: { status: 'resolved', resolvedAt: new Date(event.at) },
       })
     }
   }

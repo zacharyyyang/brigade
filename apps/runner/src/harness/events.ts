@@ -1,5 +1,6 @@
 // Maps AI SDK harness stream parts to Brigade's AgentEvent. Nothing outside
 // this module sees an AI SDK type.
+import { BRIGADE_CALL_TOOL, unwrapProxyCall } from './antigravity-tools.js'
 import {
   ANSWER_MESSAGE_TOOL,
   Ask,
@@ -18,6 +19,7 @@ import {
   type TicketAnswer,
   type TokenCounts,
 } from '@brigade/contracts'
+import { modelRefused } from '../codex-plan.js'
 import { codexRestartRefused } from './codex-restart.js'
 import { ASK_USER_TOOL, OPEN_TICKET_TOOL } from './tools.js'
 
@@ -161,6 +163,16 @@ export function ticketAsks(input: unknown): { title: string; asks: Ask[] } | und
                 : (a.app as { kind: string }).kind,
           }
         : {}),
+      // A library ask names its folder or the whole document library.
+      ...(!a.what && a.kind === 'library'
+        ? {
+            what:
+              typeof (a.library as { path?: unknown } | undefined)?.path === 'string' &&
+              (a.library as { path: string }).path.trim().replace(/^\/+|\/+$/g, '')
+                ? `${(a.library as { path: string }).path.trim().replace(/^\/+|\/+$/g, '')}/ in the library`
+                : 'the document library',
+          }
+        : {}),
       // An MCP server named by its id: with a URL no server has too, so that an API from before
       // app.server, which drops it, grants nothing rather than the first server of its name.
       ...((a.app as { kind?: string; server?: unknown } | undefined)?.kind === 'mcp' &&
@@ -236,6 +248,19 @@ export function ticketResult(asks: Ask[], answer: TicketAnswer) {
                       : ask.app.repository
                         ? `It reaches ${ask.app.repository}: check it out with checkout_repository and carry on.`
                         : `Its tools (${ask.app.kind}_…) are yours in this thread from now on: carry on with them.`),
+                }
+              : {}),
+            ...(reply.granted && ask.kind === 'library'
+              ? {
+                  note:
+                    `The person gave you ${(ask.library?.scope ?? 'read_write') === 'read' ? 'read' : 'read and write'} access to ` +
+                    (ask.library?.path && reply.libraryScope !== 'library'
+                      ? `${ask.library.path}/ in the document library`
+                      : 'the document library') +
+                    ' from the ticket. ' +
+                    ((ask.library?.scope ?? 'read_write') === 'read_write'
+                      ? 'The library write tools (`save_to_library`, `move_in_library`, `delete_from_library`) are yours in this thread from now on: carry on with them.'
+                      : 'You can search and read it in this thread from now on: carry on.'),
                 }
               : {}),
             ...(reply.granted && reply.credential
@@ -433,10 +458,18 @@ export class EventMapper {
   model: string | undefined
   /** The first error the harness reported during this turn. */
   error: string | undefined
-  /** Set when the account ran out of usage during this turn. */
-  exhausted: { resetsAt: string | null } | undefined
+  /**
+   * Set when the account ran out of usage during this turn, with what the harness said of it
+   * when it did (an error's text: a rate limit event says nothing).
+   */
+  exhausted: { resetsAt: string | null; message?: string } | undefined
   /** The harness no longer has the conversation it was to resume (sessionLost); `error` says so. */
   lost = false
+  /**
+   * Codex refused the model on the account's ChatGPT plan (codex-plan.ts); `error` says so, shown
+   * only if the turn is not run again on another model (HarnessThread.run).
+   */
+  refusedModel = false
   /** Calls of a pausing tool (open_ticket) with input nobody could answer. */
   rejected: { toolCallId: string; toolName: string; error: string }[] = []
   /** Calls already shown as started: one repeated after its result must not show twice. */
@@ -445,6 +478,8 @@ export class EventMapper {
   private readonly streams = new Map<string, MaskedStream>()
   /** answer_message calls recorded as the teammate's message: their result shows nothing. */
   private answers = new Set<string>()
+  /** Proxied Antigravity calls (brigade_call): their real tool name, kept for tool.finished. */
+  private readonly proxied = new Map<string, string>()
   /** Streamed text not sent yet (DELTA_EVERY_MS), with when its first piece came. */
   private pending: { id: string; text: string; at: string } | undefined
   private pendingTimer: ReturnType<typeof setTimeout> | undefined
@@ -460,18 +495,63 @@ export class EventMapper {
   }
 
   /**
-   * Recognise an out-of-usage error from a harness: Claude Code's, Codex's, or Antigravity's
-   * (Google's RESOURCE_EXHAUSTED, its weekly and five-hour quotas).
+   * Recognise an out-of-usage error from a harness: Claude Code's, Codex's, Antigravity's
+   * (Google's RESOURCE_EXHAUSTED, its weekly, five-hour and individual quotas), or OpenRouter's
+   * through Pi (credits spent, or the key's spending limit reached).
    */
-  static exhaustedBy(message: string): { resetsAt: string | null } | undefined {
+  static exhaustedBy(message: string, now = Date.now()): { resetsAt: string | null } | undefined {
     if (
-      !/usage limit|limit reached|hit your (?:[\w-]+ )?limit|out of (usage|credits)|quota exceeded|rate_limit_error|too many requests|resource.?exhausted|exhausted your (?:[\w-]+ )?(?:quota|capacity)|(?:weekly|five-hour|5-hour) quota/i.test(
+      !/usage limit|limit reached|hit your (?:[\w-]+ )?limit|out of (usage|credits)|quota (?:exceeded|reached)|rate_limit_error|too many requests|resource.?exhausted|exhausted your (?:[\w-]+ )?(?:quota|capacity)|(?:weekly|five-hour|5-hour) quota|insufficient credits|requires more credits|key limit exceeded/i.test(
         message,
       )
     )
       return
     const epoch = message.match(/\|(\d{10})\b/)?.[1]
-    return { resetsAt: epoch ? new Date(Number(epoch) * 1000).toISOString() : null }
+    if (epoch) return { resetsAt: new Date(Number(epoch) * 1000).toISOString() }
+    const relative = message.match(
+      /resets?\s+in\s+((?:\d+\s*(?:d(?:ays?)?|h(?:ours?|rs?)?|m(?:in(?:utes?|s)?)?|s(?:ec(?:onds?|s)?)?)\s*)+)/i,
+    )?.[1]
+    if (relative) {
+      let ms = 0
+      for (const [, raw, unit] of relative.matchAll(/(\d+)\s*([dhms])/gi)) {
+        const value = Number(raw)
+        const u = unit!.toLowerCase()
+        if (u === 'd') ms += value * 86_400_000
+        else if (u === 'h') ms += value * 3_600_000
+        else if (u === 'm') ms += value * 60_000
+        else if (u === 's') ms += value * 1_000
+      }
+      if (ms > 0) return { resetsAt: new Date(now + ms).toISOString() }
+    }
+    return { resetsAt: null }
+  }
+
+  /**
+   * An out-of-usage error that no wait ends (402 as its HTTP status, not "retry after 402
+   * seconds"): credits spent (OpenRouter's, an API key's balance),
+   * a key's spending limit, a payment due. Unlike a rate limit, its thread pauses at once.
+   */
+  static outOfCredits(message: string) {
+    return /(?:^|API Error:?|status(?: code)?:?|HTTP(?:\/[\d.]+)?|code:?)\s*402\b|payment required|out of credits|insufficient (?:credits|balance|funds)|requires more credits|credit balance is too low|insufficient_quota|key limit exceeded/i.test(
+      message,
+    )
+  }
+
+  /**
+   * Antigravity's ACP stream reports an individual quota stop as a short warning text block
+   * (`⚠ Individual quota reached. Please upgrade your subscription... Resets in 3h47m25s.`)
+   * rather than an error event. Match only Antigravity's exact `⚠ … quota reached` wording so
+   * warnings like `⚠ GitHub API rate limit reached` are never mistaken for an exhausted account.
+   */
+  static exhaustedReply(text: string, now = Date.now()): { resetsAt: string | null } | undefined {
+    const trimmed = text.trim()
+    if (
+      trimmed.length > 400 ||
+      trimmed.split('\n').length > 4 ||
+      !/^⚠\uFE0F?\s*(?:[\w-]+\s+)?quota reached(?:\.|!|\s|$)/i.test(trimmed)
+    )
+      return
+    return EventMapper.exhaustedBy(trimmed, now)
   }
 
   constructor(
@@ -500,7 +580,33 @@ export class EventMapper {
      * ticket for one is refused. Read at each call, as Codex's ticket tool reads it.
      */
     private readonly closedApps: () => readonly string[] = () => [],
+    /**
+     * Emitted message id for each text block under way (raw harness block id -> unique message id).
+     * Shared with the thread so a block handed over mid-stream finishes under the same id in the
+     * next runner, while harnesses that reset block counters per turn (ACP's `acp-text-N`) never
+     * collide across turns or streams.
+     */
+    private readonly textIds = new Map<string, string>(),
+    /** Builds the emitted message id for a newly started block (defaults to the harness's own id). */
+    private readonly makeMessageId: (raw: string) => string = (raw) => raw,
+    /**
+     * Whether standalone `⚠ … quota reached` text blocks end the turn as out of usage:
+     * enabled for Antigravity only, whose ACP stream reports quota stops as assistant text.
+     */
+    private readonly detectTextQuota = false,
   ) {}
+
+  /**
+   * Emitted message id for a text block under way. A block handed over from an older runner
+   * without `textIds` already streamed under its raw id, so it keeps that id until `text-end`.
+   */
+  private messageId(raw: string): string {
+    const existing = this.textIds.get(raw)
+    if (existing) return existing
+    const id = this.texts.has(raw) ? raw : this.makeMessageId(raw)
+    this.textIds.set(raw, id)
+    return id
+  }
 
   /**
    * Send the streamed text not sent yet, as one message.delta, masked (MaskedStream) as each of
@@ -536,8 +642,10 @@ export class EventMapper {
     const at = new Date().toISOString()
     switch (part.type) {
       case 'text-delta': {
+        const id = this.messageId(part.id)
         const before = this.texts.get(part.id) ?? ''
-        this.texts.set(part.id, before + part.text)
+        const full = before + part.text
+        this.texts.set(part.id, full)
         // Masked with the text before it, a secret over several deltas whole (MaskedStream). A
         // block this mapper did not start (a new turn, a turn handed over) goes on from its text
         // so far, as if it had all gone out: what was held of it shows with its message.done.
@@ -545,23 +653,45 @@ export class EventMapper {
         if (!stream) this.streams.set(part.id, (stream = new MaskedStream(before)))
         const text = stream.next(part.text)
         if (!text) return
+        // Hold back a short block starting with `⚠` on Antigravity until text-end decides whether
+        // it is a CLI quota warning (exhaustedReply), so it never leaks as a stray assistant bubble.
+        const trimmed = full.trimStart()
+        const holdWarning = this.detectTextQuota && trimmed.startsWith('⚠') && trimmed.length <= 400
         // Then grouped (DELTA_EVERY_MS): what goes out of it meanwhile, as one delta.
         const pending = this.pending
-        if (pending && pending.id === part.id) {
+        if (pending && pending.id === id) {
           pending.text += text
+          if (!holdWarning && !this.pendingTimer)
+            this.pendingTimer = setTimeout(() => this.flush(), DELTA_EVERY_MS)
           return
         }
         // Another block's text (two replies in a row): the first one's goes first.
         this.flush()
-        this.pending = { id: part.id, text, at }
-        this.pendingTimer = setTimeout(() => this.flush(), DELTA_EVERY_MS)
+        this.pending = { id, text, at }
+        if (!holdWarning) this.pendingTimer = setTimeout(() => this.flush(), DELTA_EVERY_MS)
         return
       }
       case 'text-end': {
+        const id = this.messageId(part.id)
         this.streams.delete(part.id)
-        const { text, replies, choices, done } = replyCard(this.texts.get(part.id) ?? '')
+        const raw = this.texts.get(part.id) ?? ''
         this.texts.delete(part.id)
-        this.emit({ at, type: 'message.done', id: part.id, text })
+        this.textIds.delete(part.id)
+        const exhaustedReply = this.detectTextQuota ? EventMapper.exhaustedReply(raw) : undefined
+        if (exhaustedReply) {
+          if (this.pending?.id === id) {
+            clearTimeout(this.pendingTimer)
+            this.pendingTimer = undefined
+            this.pending = undefined
+          }
+          this.exhausted = {
+            resetsAt: exhaustedReply.resetsAt ?? this.exhausted?.resetsAt ?? null,
+            message: raw.trim(),
+          }
+          return
+        }
+        const { text, replies, choices, done } = replyCard(raw)
+        this.emit({ at, type: 'message.done', id, text })
         // A card written at the end of the reply, recorded as the card tools recorded one: threads read it as before.
         const card = replies
           ? { toolName: SUGGEST_REPLIES_TOOL, input: replies, shown: replies.replies.length }
@@ -571,7 +701,7 @@ export class EventMapper {
               shown: choices.options.length,
             }
         if (card) {
-          const toolCallId = `${part.id}:${card.toolName}`
+          const toolCallId = `${id}:${card.toolName}`
           this.emit({
             at,
             type: 'tool.started',
@@ -594,7 +724,7 @@ export class EventMapper {
           this.emit({
             at,
             type: 'tool.started',
-            toolCallId: `${part.id}:${COMPLETE_THREAD_TOOL}`,
+            toolCallId: `${id}:${COMPLETE_THREAD_TOOL}`,
             toolName: COMPLETE_THREAD_TOOL,
             input: { summary: doneLine(done, text) },
           })
@@ -614,7 +744,7 @@ export class EventMapper {
           blockKind(signature) === NARRATION &&
           hasVisibleText(text)
         )
-          return this.emit({ at, type: 'message.done', id: part.id, text })
+          return this.emit({ at, type: 'message.done', id: this.makeMessageId(part.id), text })
         this.emit({ at, type: 'raw', source: 'reasoning', value: text })
         return
       }
@@ -622,11 +752,15 @@ export class EventMapper {
         // Adapters may repeat a call around approvals, or after its result.
         if (this.toolCalls.has(part.toolCallId) || this.started.has(part.toolCallId)) return
         this.started.add(part.toolCallId)
-        this.toolCalls.set(part.toolCallId, { toolName: part.toolName, input: part.input })
+        const unwrapped = unwrapProxyCall(part.toolName, part.input)
+        const toolName = unwrapped ? unwrapped.toolName : part.toolName
+        const input = unwrapped ? unwrapped.input : part.input
+        if (unwrapped) this.proxied.set(part.toolCallId, toolName)
+        this.toolCalls.set(part.toolCallId, { toolName, input })
         // An answer to a person's message given to the turn: the teammate's message, which
         // answers the one given to it last, word for word. Without an answer, an error step.
         const answer =
-          bareToolName(part.toolName) === ANSWER_MESSAGE_TOOL ? answerText(part.input) : undefined
+          bareToolName(toolName) === ANSWER_MESSAGE_TOOL ? answerText(input) : undefined
         if (answer) {
           this.answers.add(part.toolCallId)
           const answers = this.steered()
@@ -639,11 +773,11 @@ export class EventMapper {
           })
         }
         // The harness's own question tool: a person answers, then the turn continues.
-        if (part.toolName === QUESTION_TOOL || part.toolName === ASK_USER_TOOL) {
+        if (toolName === QUESTION_TOOL || toolName === ASK_USER_TOOL) {
           const questions =
-            part.toolName === ASK_USER_TOOL
-              ? askUserQuestions(part.input)
-              : Question.array().safeParse(part.input?.questions).data
+            toolName === ASK_USER_TOOL
+              ? askUserQuestions(input)
+              : Question.array().safeParse(input?.questions).data
           if (questions)
             return this.emit({
               at,
@@ -653,9 +787,9 @@ export class EventMapper {
             })
         }
         // Brigade's ticket tool: a person answers every ask, then the turn continues.
-        if (part.toolName === OPEN_TICKET_TOOL) {
-          const refused = ticketRefused(part.input, this.closedApps())
-          const ticket = refused ? undefined : ticketAsks(part.input)
+        if (toolName === OPEN_TICKET_TOOL) {
+          const refused = ticketRefused(input, this.closedApps())
+          const ticket = refused ? undefined : ticketAsks(input)
           if (ticket)
             return this.emit({
               at,
@@ -667,7 +801,7 @@ export class EventMapper {
           // Nobody could answer it: the turn gets the error back instead of waiting.
           this.rejected.push({
             toolCallId: part.toolCallId,
-            toolName: part.toolName,
+            toolName,
             error: refused ?? INVALID_TICKET,
           })
         }
@@ -675,14 +809,14 @@ export class EventMapper {
           at,
           type: 'tool.started',
           toolCallId: part.toolCallId,
-          toolName: part.toolName,
-          input: part.input,
+          toolName,
+          input,
         })
-        if (PLAN_TOOLS.has(part.toolName) && Array.isArray(part.input?.todos)) {
+        if (PLAN_TOOLS.has(toolName) && Array.isArray(input?.todos)) {
           this.emit({
             at,
             type: 'plan.updated',
-            items: part.input.todos.map((t: { content?: string; status?: string }) => ({
+            items: input.todos.map((t: { content?: string; status?: string }) => ({
               content: String(t.content ?? ''),
               status: t.status === 'completed' || t.status === 'in_progress' ? t.status : 'pending',
             })),
@@ -690,55 +824,76 @@ export class EventMapper {
         }
         return
       }
-      case 'tool-approval-request':
+      case 'tool-approval-request': {
+        const unwrapped = unwrapProxyCall(part.toolCall.toolName, part.toolCall.input)
         return this.emit({
           at,
           type: 'approval.requested',
           approvalId: part.approvalId,
           toolCallId: part.toolCall.toolCallId,
-          toolName: part.toolCall.toolName,
-          input: part.toolCall.input,
+          toolName: unwrapped ? unwrapped.toolName : part.toolCall.toolName,
+          input: unwrapped ? unwrapped.input : part.toolCall.input,
         })
+      }
       case 'tool-result': {
         const call = this.toolCalls.get(part.toolCallId)
         this.toolCalls.delete(part.toolCallId)
+        const proxied =
+          this.proxied.get(part.toolCallId) ??
+          (bareToolName(part.toolName) === BRIGADE_CALL_TOOL ? call?.toolName : undefined)
+        this.proxied.delete(part.toolCallId)
+        const toolName = proxied ?? part.toolName
         if (this.answers.delete(part.toolCallId)) return
         this.emit({
           at,
           type: 'tool.finished',
           toolCallId: part.toolCallId,
-          toolName: part.toolName,
+          toolName,
           output: part.output,
           isError: false,
         })
         const path = call?.input as
           { file_path?: string; notebook_path?: string; path?: string } | undefined
         const file = path?.file_path ?? path?.notebook_path ?? path?.path
-        if (FILE_TOOLS.has(part.toolName) && file)
-          this.emit({ at, type: 'file.changed', path: file, toolName: part.toolName })
+        if (FILE_TOOLS.has(toolName) && file)
+          this.emit({ at, type: 'file.changed', path: file, toolName })
         return
       }
-      case 'tool-error':
+      case 'tool-error': {
+        const call = this.toolCalls.get(part.toolCallId)
         this.toolCalls.delete(part.toolCallId)
+        const proxied =
+          this.proxied.get(part.toolCallId) ??
+          (bareToolName(part.toolName) === BRIGADE_CALL_TOOL ? call?.toolName : undefined)
+        this.proxied.delete(part.toolCallId)
+        const toolName = proxied ?? part.toolName
         if (this.answers.delete(part.toolCallId)) return
         return this.emit({
           at,
           type: 'tool.finished',
           toolCallId: part.toolCallId,
-          toolName: part.toolName,
+          toolName,
           output: toolErrorText(part.error),
           isError: true,
         })
-      case 'tool-output-denied':
+      }
+      case 'tool-output-denied': {
+        const call = this.toolCalls.get(part.toolCallId)
         this.toolCalls.delete(part.toolCallId)
+        const proxied =
+          this.proxied.get(part.toolCallId) ??
+          (bareToolName(part.toolName) === BRIGADE_CALL_TOOL ? call?.toolName : undefined)
+        this.proxied.delete(part.toolCallId)
+        const toolName = proxied ?? part.toolName
         return this.emit({
           at,
           type: 'tool.finished',
           toolCallId: part.toolCallId,
-          toolName: part.toolName,
+          toolName,
           output: 'Denied',
           isError: true,
         })
+      }
       case 'finish': {
         this.finishReason = part.finishReason
         const usage = tokenCounts(part.totalUsage, this.model)
@@ -758,10 +913,12 @@ export class EventMapper {
         if (exhausted)
           return void (this.exhausted = {
             resetsAt: exhausted.resetsAt ?? this.exhausted?.resetsAt ?? null,
+            message,
           })
         this.error ??= message
         // No failure of the teammate's: the thread goes on in a new session (HarnessThread.run).
         if (EventMapper.sessionLost(message)) return void (this.lost = true)
+        if (modelRefused(message)) return void (this.refusedModel = true)
         return this.emit({ at, type: 'error', message })
       }
       case 'raw': {
@@ -779,6 +936,7 @@ export class EventMapper {
           if (status === 'rejected') {
             this.exhausted = {
               resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000).toISOString() : null,
+              ...(this.exhausted?.message ? { message: this.exhausted.message } : {}),
             }
           }
           return this.emit({ at, type: 'usage.updated', status, limits: limits(info) })

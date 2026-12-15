@@ -44,9 +44,11 @@ import { dueSnoozes, wakeDueSnoozes } from './later.js'
 import { dueGoals, measureDueGoals } from './goals.js'
 import { dueActions, runDueActions } from './initiatives.js'
 import { sendAdConversions } from './google-ads.js'
+import { sendComputerReminders } from './finish-on-computer.js'
 import { sweepIdleGuests } from './guests.js'
 import { sealMcpClients } from './connectors/mcp.js'
 import { dueWorkspaceCleanups, sweepDeletedWorkspaces } from './workspace-delete.js'
+import { runStaggeredUsageResume } from './usage-resume.js'
 
 /** One run of a job: for a workspace, for one row (an event a webhook kept), or for all (null). */
 export type JobMessage = { job: string; key: string | null }
@@ -132,6 +134,12 @@ export const JOBS = {
   // Every 10 minutes: sign-ups and subscriptions of people who came from a Google ad, to Google
   // Ads (src/google-ads.ts). Nothing without its settings.
   'ad-conversions': { every: 600, run: (_key, now) => sendAdConversions(now) },
+  // Every 10 minutes: the one reminder to finish setting up on a computer, for people who reached
+  // onboarding's computer step on a phone a day ago (src/finish-on-computer.ts).
+  'computer-reminders': {
+    every: 600,
+    run: (_key, now) => sendComputerReminders(now).then(() => {}),
+  },
   // Hourly: uploads abandoned mid-way or never sent with a message; files no document refers
   // to; library files in the trash long enough; images a runner uploaded after their thread was
   // deleted; finished rows of the work kept in the database; mail left in its box past its time.
@@ -168,6 +176,10 @@ export const JOBS = {
   // One row each, when asked for (enqueue): a webhook's event kept, a received mail kept.
   'inbound-event': { run: (key) => (key ? processInbound(key) : Promise.resolve()) },
   'received-mail': { run: (key) => (key ? processMail(key) : Promise.resolve()) },
+  // One paused thread in a staggered bulk resume after a usage limit clears (src/usage-resume.ts).
+  'usage-resume': {
+    run: (key) => (key ? runStaggeredUsageResume(key).then(() => {}) : Promise.resolve()),
+  },
 } satisfies Record<string, Job>
 
 export type JobName = keyof typeof JOBS

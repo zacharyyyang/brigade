@@ -19,7 +19,7 @@ export type DocumentDiscussion = {
 }
 
 /** A passage as a quote, a line each, blank lines dropped. */
-const quote = (passage: string) =>
+export const quote = (passage: string) =>
   passage
     .split('\n')
     .map((line) => line.trim())

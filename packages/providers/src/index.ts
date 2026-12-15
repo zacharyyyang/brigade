@@ -1,6 +1,15 @@
 // ComputerProvider implementations. No code outside this package names a provider.
 import { createBoatLedger, createBoatMachines, createBoatProvider } from './boat/index.js'
 export { MACHINE_COMPUTER_SIZE } from './boat/index.js'
+import { createBoatWindows, type WindowsMachines } from './boat/windows.js'
+export {
+  WINDOWS_VIEWER_PORT,
+  encodePowerShell,
+  saveWindowsTemplate,
+  windowsCommand,
+  type WindowsMachines,
+  type WindowsStep,
+} from './boat/windows.js'
 import type { ComputerProvider, MachineProvider, ProviderLedger } from './types.js'
 
 export { DesktopNotReady } from './types.js'
@@ -64,6 +73,15 @@ export function machinesFromEnv(env: Record<string, string | undefined>): Machin
 export function ledgerFromEnv(env: Record<string, string | undefined>): ProviderLedger | null {
   if (!env.BOAT_API_KEY) return null
   return createBoatLedger({
+    apiKey: env.BOAT_API_KEY,
+    ...(env.BOAT_BASE_URL ? { basePath: env.BOAT_BASE_URL } : {}),
+  })
+}
+
+/** Windows machines made from templates (docs/windows-vms.md), or null without a provider. */
+export function windowsFromEnv(env: Record<string, string | undefined>): WindowsMachines | null {
+  if (!env.BOAT_API_KEY) return null
+  return createBoatWindows({
     apiKey: env.BOAT_API_KEY,
     ...(env.BOAT_BASE_URL ? { basePath: env.BOAT_BASE_URL } : {}),
   })

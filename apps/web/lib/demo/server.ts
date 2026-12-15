@@ -13,6 +13,7 @@ import fixtures from './fixtures.json'
 import { demoUsage } from './usage'
 import { DEMO_API, DEMO_THREAD } from './flag'
 import { demoLists } from './lists'
+import { LIST_TITLE } from './tour'
 import { demoPulls, mergedPull, newPull, type DemoPull, type NewPull } from './pulls'
 import { afterDecision, replyTo, type Run } from './scripts'
 import { keyOf, reviveDates } from './shared'
@@ -849,7 +850,22 @@ const routes: [string, RegExp, Handler][] = [
   // Lists (docs/lists.md) were recorded before they existed: lib/demo/lists.ts reads them from
   // the library's files, and keeps in memory the work on their lines.
   ['GET', /^\/lists$/, () => lists.summaries()],
-  ['GET', /^\/lists\/pins$/, () => []],
+  // The launch checklist is pinned: the sidebar's row is how the list walkthrough opens it
+  // (lib/demo/tour.ts), the sidebar having no Lists link.
+  [
+    'GET',
+    /^\/lists\/pins$/,
+    () =>
+      lists
+        .summaries()
+        .filter((l) => l.title === LIST_TITLE)
+        .map((l, position) => ({
+          documentId: l.documentId,
+          title: l.title,
+          pinnedAt: '2026-01-01T00:00:00.000Z',
+          position,
+        })),
+  ],
   ['GET', /^\/lists\/threads\/([^/]+)$/, ([threadId]) => lists.ofThread(threadId)],
   [
     'GET',

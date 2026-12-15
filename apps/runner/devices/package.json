@@ -1,0 +1,9 @@
+{
+  "name": "brigade-runner-devices",
+  "private": true,
+  "description": "Device simulator tools (expo-device-hub, agent-device), installed on first use rather than bundled in the runner.",
+  "dependencies": {
+    "agent-device": "0.21.41",
+    "expo-device-hub": "0.26.1"
+  }
+}

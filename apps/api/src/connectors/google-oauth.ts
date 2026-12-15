@@ -11,8 +11,9 @@ export type GoogleKind =
   | 'google_search_console'
   | 'google_analytics'
   | 'google_ads'
+  | 'google_play'
 
-// Neither Search Console, Analytics nor Google Ads says whose account it is, and Calendar's list can be left
+// Neither Search Console, Analytics, Google Ads nor Google Play says whose account it is, and Calendar's list can be left
 // unticked: the address comes from userinfo.
 const EMAIL = 'https://www.googleapis.com/auth/userinfo.email'
 
@@ -44,6 +45,13 @@ export const GOOGLE_SCOPES: Record<GoogleKind, string[]> = {
   google_analytics: ['https://www.googleapis.com/auth/analytics.readonly', EMAIL],
   // adwords is Google Ads' only scope: it reads and changes campaigns. Sensitive, not restricted.
   google_ads: ['https://www.googleapis.com/auth/adwords', EMAIL],
+  // androidpublisher: releases, listings, reviews and products. playdeveloperreporting: the app
+  // list (androidpublisher has none) and Android vitals.
+  google_play: [
+    'https://www.googleapis.com/auth/androidpublisher',
+    'https://www.googleapis.com/auth/playdeveloperreporting',
+    EMAIL,
+  ],
 }
 
 export const isGoogleKind = (kind: string): kind is GoogleKind => kind in GOOGLE_SCOPES
@@ -131,6 +139,7 @@ export async function googleAccount(kind: GoogleKind, accessToken: string) {
     kind === 'google_search_console' ||
     kind === 'google_analytics' ||
     kind === 'google_ads' ||
+    kind === 'google_play' ||
     kind === 'google_calendar'
   ) {
     const user = (await fetch('https://openidconnect.googleapis.com/v1/userinfo', {

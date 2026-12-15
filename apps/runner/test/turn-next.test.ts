@@ -90,8 +90,8 @@ test.after(async () => {
 })
 
 const team = [
-  { id: 'chief', name: 'Chief', harness: 'claude-code' },
-  { id: 'riley', name: 'Riley', harness: 'claude-code' },
+  { id: 'chief', name: 'Chief', harness: 'claude_code' },
+  { id: 'riley', name: 'Riley', harness: 'claude_code' },
   { id: 'cody', name: 'Cody', harness: 'codex' },
 ]
 const spec = (sessionId: string, teammateId: string) =>

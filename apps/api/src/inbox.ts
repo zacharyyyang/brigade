@@ -30,7 +30,7 @@ import { attachmentLink } from './connectors/email.js'
 import { gmailFile } from './connectors/gmail.js'
 import { addressOf, bareAddress } from './mail/names.js'
 import { domainOf, mutableDomain, mutedSender, noiseOf, type Noise } from './mail/noise.js'
-import { bounceOf, bulkHeaders } from './mail/text.js'
+import { bounceOf, bulkHeaders, senderHeaders } from './mail/text.js'
 import { holdGmail } from './mail/gmail-outbound.js'
 import { readReceived, unread } from './mail/inbound.js'
 import { whenToReply } from './mail/guidance.js'
@@ -181,10 +181,19 @@ const WAITING = sql`(h."doneAt" is null and h."sessionId" is null and h.noise is
   and (coalesce(h.route, '') in (${Prisma.join(WAITING_ROUTES)}) or h.status in ('pending', 'failed')))`
 
 /**
- * Other: nobody took it, and it waits for nobody (h: a head): a newsletter, a machine's or a
- * muted sender's mail (src/mail/noise.ts). Not To do; done once a person marks it so.
+ * Its thread failed (h: a head): nobody works on it any more, so a person should look at it (To
+ * do). Retrying the thread gives it back to it.
  */
-const OTHER = sql`(h."doneAt" is null and h."sessionId" is null and h.noise is not null)`
+const FAILED = sql`(h."doneAt" is null and h."sessionId" is not null and exists (
+  select 1 from "Session" f where f.id = h."sessionId" and f.status = 'failed'))`
+
+/**
+ * Other: nobody took it, and it waits for nobody (h: a head): a newsletter, a machine's or a
+ * muted sender's mail (src/mail/noise.ts), and mail no thread works on that is not To do either
+ * (a copy of a reply sent from the address itself, a duplicate, a test). Not To do; done once a
+ * person marks it so.
+ */
+const OTHER = sql`(h."doneAt" is null and h."sessionId" is null and not ${WAITING})`
 
 /**
  * Its thread chose not to reply (email_no_reply), and nothing was sent in it since (h: a head):
@@ -226,19 +235,22 @@ const scheduledSql = (scope: WorkspaceScope) => sql`exists (select 1 from "MailM
 const laterThan = () => new Date(Date.now() + UNDO_SECONDS * 1000)
 
 /**
- * To do: nobody took it, its thread chose not to reply, or a reply waits for this member. With a
- * teammate: none of these, not done.
+ * To do: nobody took it, its thread failed or chose not to reply, or a reply waits for this
+ * member. In
+ * progress: a teammate's thread has it, and none of these, not done. Other: no thread has it,
+ * and it waits for nobody. Each conversation shows in one of them, or in Done.
  */
 const statusSql = (scope: WorkspaceScope, status: InboxFilters['status']) =>
   status === 'waiting'
-    ? sql`(${WAITING} or ${declinedSql(scope)} or (h."doneAt" is null and ${draftSql(scope)}))`
+    ? sql`(${WAITING} or ${FAILED} or ${declinedSql(scope)}
+        or (h."doneAt" is null and ${draftSql(scope)}))`
     : status === 'done'
       ? sql`h."doneAt" is not null`
       : status === 'handled'
-        ? sql`(h."doneAt" is null and not ${WAITING} and not ${OTHER} and not ${declinedSql(scope)}
-            and not ${draftSql(scope)})`
+        ? sql`(h."doneAt" is null and h."sessionId" is not null and not ${FAILED}
+            and not ${declinedSql(scope)} and not ${draftSql(scope)})`
         : status === 'other'
-          ? OTHER
+          ? sql`(${OTHER} and not ${declinedSql(scope)} and not ${draftSql(scope)})`
           : status === 'scheduled'
             ? scheduledSql(scope)
             : sql`true`
@@ -467,9 +479,9 @@ async function toItems(
       at: m.receivedAt.toISOString(),
       status: m.doneAt
         ? 'done'
-        : waiting(m) || outcome?.kind === 'no_reply'
+        : waiting(m) || m.session?.status === 'failed' || outcome?.kind === 'no_reply'
           ? 'waiting'
-          : !m.sessionId && m.noise
+          : !m.sessionId
             ? 'other'
             : 'handled',
       noise: !m.doneAt && !m.sessionId ? ((m.noise as Noise | null) ?? null) : null,
@@ -912,6 +924,7 @@ export async function replyItem(db: ScopedDb, scope: WorkspaceScope, itemId: str
 function reasonOf(m: Row, rules: number) {
   if (m.status === 'pending') return 'Brigade has not delivered it yet.'
   if (m.status === 'failed') return 'Brigade could not read or deliver it.'
+  if (m.session?.status === 'failed') return 'Its thread failed: hand it to a teammate again.'
   if (m.route === 'cap') return 'Its rule already started its threads for the day.'
   if (m.route === 'kept') return 'Its rule keeps it here for a person: hand it to a teammate.'
   if (m.route === 'loop')
@@ -993,6 +1006,18 @@ export async function muteSender(
 ) {
   const m = await load(db, scope, itemId)
   const address = bareAddress(m.fromAddress)
+  // A mailbox's own address is never muted, nor what comes From it under a domain's mute: a list
+  // at it (a Google Group) writes everyone's mail From it (mutedSender).
+  const own = (
+    await db.mailAddress.findMany({
+      where: { publicAddress: { not: null } },
+      select: { publicAddress: true },
+    })
+  ).map((a) => a.publicAddress!.toLowerCase())
+  if (own.includes(address))
+    throw new HTTPException(400, {
+      message: 'This is a mailbox’s own address: a list at it relays others’ mail under it.',
+    })
   const value = kind === 'address' ? address : domainOf(address)
   if (!value || (kind === 'domain' && !mutableDomain(value)))
     throw new HTTPException(400, {
@@ -1015,7 +1040,7 @@ export async function muteSender(
       doneAt: null,
       sessionId: null,
       noise: null,
-      AND: [fromWhere(kind, value)],
+      AND: [fromWhere(kind, value), { fromAddress: { notIn: own } }],
     },
     data: { noise: 'muted' },
   })
@@ -1055,14 +1080,22 @@ export async function unmuteSender(db: ScopedDb, scope: WorkspaceScope, itemId: 
       doneAt: null,
       OR: removed.map((r) => fromWhere(r.kind, r.value)),
     },
-    select: { id: true, fromAddress: true, aliasId: true, automatic: true, headers: true },
+    select: {
+      id: true,
+      fromAddress: true,
+      aliasId: true,
+      automatic: true,
+      headers: true,
+      address: { select: { publicAddress: true } },
+    },
   })
   for (const row of held) {
     const headers = (row.headers ?? {}) as Record<string, string>
     const noise = await noiseOf(db, {
       fromAddress: row.fromAddress,
       aliasId: row.aliasId,
-      bulk: row.automatic || bulkHeaders(headers),
+      // Not the list headers a list at the mailbox's own address put on everything it relays.
+      bulk: row.automatic || bulkHeaders(senderHeaders(headers, row.address?.publicAddress)),
       bounce: bounceOf(row.fromAddress, headers),
     })
     if (noise !== 'muted')

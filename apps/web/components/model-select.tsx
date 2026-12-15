@@ -5,15 +5,15 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   CODEX_DEFAULT_MODEL,
-  HARNESS_MODELS,
-  isHarnessModel,
   modelLabel,
   PI_DEFAULT_MODEL,
+  piOpen,
   type TeammateHarness,
 } from '@brigade/contracts'
 import { Fragment, useState } from 'react'
 import { isAdmin, useDashboard } from '@/components/dashboard'
 import { HarnessLogo } from '@/components/harness-logo'
+import { ModelSearchField, modelMatches, NoModelFound } from '@/components/model-search'
 import {
   Select,
   SelectContent,
@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { api, harnessLabel, teammateModelLabel, type Teammate } from '@/lib/api'
+import { pickableModels, piDefaultOpen, useEndpointModels } from '@/lib/endpoint-models'
 import { cn } from '@/lib/utils'
 
 type Harness = TeammateHarness
@@ -46,7 +47,7 @@ function choiceOf(value: string): ModelChoice {
 const CAVEATS: Partial<Record<Harness, string>> = {
   codex: 'Runs commands and edits files without asking.',
   antigravity: 'Runs commands and edits files without asking.',
-  pi: 'The providers may suspend accounts used through Pi.',
+  pi: 'Claude and ChatGPT may suspend accounts used through Pi (OpenRouter keys are fine).',
 }
 
 /** The Default option's line: Codex's, Pi's and Antigravity's model is Brigade's, Claude Code's the account's. */
@@ -58,6 +59,9 @@ const defaultLine = (h: Harness) =>
       : h === 'antigravity'
         ? modelLabel(h, ANTIGRAVITY_DEFAULT_MODEL)
         : 'The account’s default model'
+
+/** The line of a model saved before the list, no longer in it. */
+const LEGACY_LINE = 'Saved earlier; not in the current list'
 
 /**
  * The model picker. `saved` is what the teammate was saved with: a model saved before the list
@@ -80,7 +84,8 @@ export function ModelSelect({
   variant?: 'field' | 'inline'
   disabled?: boolean
 }) {
-  // Pi only with the pi_harness feature (docs/harnesses.md), or for a teammate already on it.
+  // Pi only where it is open (piOpen: pi_harness or pi_api_keys, docs/harnesses.md), or for a
+  // teammate already on it.
   const { me } = useDashboard()
   // Antigravity likewise, with the antigravity_harness feature.
   const harnesses: Harness[] = [
@@ -88,15 +93,41 @@ export function ModelSelect({
     ...(me.features?.includes('antigravity_harness') || saved?.harness === 'antigravity'
       ? (['antigravity'] as const)
       : []),
-    ...(me.features?.includes('pi_harness') || saved?.harness === 'pi' ? (['pi'] as const) : []),
+    ...(piOpen(me.features) || saved?.harness === 'pi' ? (['pi'] as const) : []),
   ]
-  const legacy = saved?.model && !isHarnessModel(saved.harness, saved.model) ? saved : null
+  const endpoints = useEndpointModels()
+  // A model not in the list (saved before it, or an endpoint since removed) stays until changed.
+  const legacy =
+    saved?.model &&
+    !pickableModels(saved.harness, endpoints, me.features).some((m) => m.id === saved.model)
+      ? saved
+      : null
   const inline = variant === 'inline'
+  const [query, setQuery] = useState('')
+  // Each agent's models the search finds: its Default, its list, and a model saved before the list.
+  const groups = harnesses
+    .map((h) => {
+      const found = (label: string, line: string) =>
+        modelMatches(query, label, line, harnessLabel(h))
+      return {
+        harness: h,
+        // Pi's Default is a Claude model: offered only where Pi runs on a Claude login.
+        default: (h !== 'pi' || piDefaultOpen(me.features)) && found('Default', defaultLine(h)),
+        models: pickableModels(h, endpoints, me.features).filter((m) =>
+          found(m.label, m.description),
+        ),
+        legacy: legacy?.harness === h && found(legacy.model!, LEGACY_LINE) ? legacy : null,
+      }
+    })
+    .filter((g) => g.default || g.models.length || g.legacy)
 
   return (
     <Select
       value={valueOf(value)}
       onValueChange={(next) => onChange(choiceOf(next))}
+      onOpenChange={(open) => {
+        if (!open) setQuery('')
+      }}
       disabled={disabled}
     >
       <SelectTrigger
@@ -122,7 +153,9 @@ export function ModelSelect({
         </SelectValue>
       </SelectTrigger>
       <SelectContent position="popper" align="start" className={cn('max-h-96', inline && 'w-80')}>
-        {harnesses.map((h, i) => (
+        <ModelSearchField query={query} onQuery={setQuery} />
+        {groups.length === 0 && <NoModelFound />}
+        {groups.map(({ harness: h, ...found }, i) => (
           <Fragment key={h}>
             {i > 0 && <SelectSeparator />}
             <SelectGroup>
@@ -134,17 +167,19 @@ export function ModelSelect({
               {inline && CAVEATS[h] && (
                 <p className="px-2 pb-1 text-xs text-warning">{CAVEATS[h]}</p>
               )}
-              <ModelOption value={`${h}:${DEFAULT_MODEL}`} label="Default">
-                {defaultLine(h)}
-              </ModelOption>
-              {HARNESS_MODELS[h].map((m) => (
+              {found.default && (
+                <ModelOption value={`${h}:${DEFAULT_MODEL}`} label="Default">
+                  {defaultLine(h)}
+                </ModelOption>
+              )}
+              {found.models.map((m) => (
                 <ModelOption key={m.id} value={`${h}:${m.id}`} label={m.label}>
                   {m.description}
                 </ModelOption>
               ))}
-              {legacy && legacy.harness === h && (
-                <ModelOption value={`${h}:${legacy.model}`} label={legacy.model!}>
-                  Saved earlier; not in the current list
+              {found.legacy && (
+                <ModelOption value={`${h}:${found.legacy.model}`} label={found.legacy.model!}>
+                  {LEGACY_LINE}
                 </ModelOption>
               )}
             </SelectGroup>

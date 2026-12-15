@@ -13,6 +13,7 @@ import { audit } from './audit.js'
 import { attachmentKey, directUploads, presignGet } from './bucket.js'
 import { FILE_LINK_SECONDS } from './file-links.js'
 import { connectors } from './connectors/index.js'
+import { leases } from './connector-leases.js'
 import {
   GitHubInstallationGone,
   githubHeaders,
@@ -515,6 +516,7 @@ export async function handleConnectorCall(
         fetch,
         callId: call.callId,
         settings: connection.settings,
+        exclusive: leases(scope, connection.id, call.callId),
         keepFile: async (file) => {
           const ref = await keepConnectorFile(db, scope, session, connection.id, file, { fetch })
           kept.push(ref)

@@ -108,7 +108,8 @@ address's journal (`GET /api/email/addresses/:id/journal`):
    sign-up's mail whose conversation has mail that stays: it marks the conversation as its thread's.
 
 Before these: a copy of a reply a person sent from the mailbox itself (`own_copy`, its From is the
-inbox's public address), the same `Message-ID` already delivered from another address of the
+inbox's public address; not when a list at that address, such as a Google Group, relayed it in
+someone else's name: `relayedFor`, by its `X-Original-Sender` or `X-Original-From`), the same `Message-ID` already delivered from another address of the
 workspace (`duplicate`), a conversation that sent mail to threads 8 times within the hour (`loop`),
 and Brigade's test mail (`test`, `X-Brigade-Test`). A rule past its threads for the day (`perDay`,
 50 by default) leaves the mail in the box and opens one ticket (`cap`).
@@ -203,9 +204,13 @@ has to keep its messages there.
   whatever the view): `waiting` (nobody took it: `box`, `cap`, `loop`, or not delivered yet, and not
   done), `handled` (a thread has it, or its route needs nobody), `done` (`MailMessage.doneAt`, set on
   all its received mails; its next mail waits again). Brigade marks it done itself once its thread's
-  turn ends idle after replying to its head (a reply sent or on its way) or saying it handled it
-  (`closeAnswered`, `src/mail/outcomes.ts`), with no `doneByMemberId`; cancelling that reply before
-  it leaves gives it back to the teammate. A person's Done or Not done keeps their `doneByMemberId`
+  turn ends idle after replying to its head (a reply sent or on its way), saying it handled it, or
+  receiving a sign-up's mail it waited for (its code or link, used once read) (`closeAnswered`,
+  `src/mail/outcomes.ts`), and once its thread is declared done, unless it chose not to reply
+  (`closeThreadMail`), with no `doneByMemberId`; cancelling that reply before it leaves gives it
+  back to the teammate. A reply to mail a thread sent (`awaited`) is asked about at its turn's end,
+  as mail a thread took; a sign-up's mail is not. A head whose thread failed is To do: nobody works
+  on it; retrying the thread gives it back. A person's Done or Not done keeps their `doneByMemberId`
   on the head, and Brigade leaves that head as they set it.
 - **Where its teammate is** (`InboxItem.activity`), on its row while it is not done: at work in its
   thread (`starting`, `running`), waiting on a person there (`waiting`, or an open ticket), or
@@ -221,14 +226,20 @@ has to keep its messages there.
 - **Its next step** (`InboxItem.next`), on its row: a teammate's reply waiting for approval (an open
   `email_send` ticket of its thread answering one of its mails), else the next reply set to leave
   later (sent, `scheduled`, past the 30 seconds to cancel any mail).
-- **Tabs**: To do (`waiting`: nobody took it, its thread chose not to reply, or a reply waits for
-  this member's approval: they started its thread, or are an admin, as `decide.ts` says), In progress (`handled`, but those),
-  Scheduled (a reply set for later), Done, Other (`other`), All. The sidebar counts the To do, last 30 days.
+- **Tabs**: To do (`waiting`: nobody took it, its thread failed or chose not to reply, or a reply waits for
+  this member's approval: they started its thread, or are an admin, as `decide.ts` says), In progress (`handled`: a
+  teammate's thread has it, and none of those), Scheduled (a reply set for later), Done, Other (`other`: no thread has
+  it and it waits for nobody, by its `noise` or its route, such as `own_copy`, `duplicate` or `test`), All. The sidebar counts the To do, last 30 days.
 - **Other** (`MailMessage.noise`, src/mail/noise.ts): mail nobody took that waits for nobody, kept out
   of To do and its count. Decided once, as a mail is left in its box: `muted` (a sender in
   `MailMute`, by address or by a domain or one above it; never a public provider's domain),
   `sign_up` (to a sign-up address whose thread no longer waits), `automatic` (Auto-Submitted,
-  Precedence bulk or list, List-Id or List-Unsubscribe). A mail server's bounce stays To do. Gmail's mail keeps the same few headers (`keptHeaders`). It never
+  Precedence bulk or list, List-Id or List-Unsubscribe; not those a list at the mailbox's own
+  address added, such as a Google Group at `support@acme.com` forwarding to it, which puts them on
+  every mail it relays: `senderHeaders`). A Google Group writes a sender with a strict DMARC policy
+  From its own address ("'Name' via group"): such a mail is never a member's (the mail server
+  proved the group, not its writer) nor a contact's (everyone the group relays shares that From),
+  and a mailbox's own address is never muted, by address or under a domain's mute (`mutedSender`). A mail server's bounce stays To do. Gmail's mail keeps the same few headers (`keptHeaders`). It never
   changes where a mail goes. Resend gives the List-* headers folded into one `list` header (a JSON
   object), read back under their names (`listHeadersOf`). Move to To do clears it for the
   conversation; muting moves what waits from that sender; unmuting sorts each of its mails again (another mute that still holds, a sign-up's, a list's). Mail to a sign-up

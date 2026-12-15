@@ -109,7 +109,7 @@ export const SETTINGS_SECTIONS = [
   },
   {
     section: 'connections',
-    label: 'Apps',
+    label: 'Connected apps',
     group: 'Teammates',
     keywords: 'connections connect integrations mcp triggers github gmail',
     settings: [],
@@ -122,10 +122,25 @@ export const SETTINGS_SECTIONS = [
     settings: [],
   },
   {
+    section: 'memory',
+    label: 'Memory',
+    group: 'Teammates',
+    keywords: 'learned knowledge facts summaries',
+    settings: [],
+  },
+  {
     section: 'vault',
     label: 'Secrets',
     group: 'Teammates',
     keywords: 'vault credentials passwords logins keys',
+    settings: [],
+  },
+  {
+    section: 'browsers',
+    label: 'Browsers',
+    group: 'Teammates',
+    keywords: 'browser chrome profile profiles shared sessions cookies reddit sign in',
+    feature: 'shared_browsers',
     settings: [],
   },
   {
@@ -141,6 +156,7 @@ export const SETTINGS_SECTIONS = [
   group: string
   keywords: string
   search?: string
+  feature?: string
   settings: readonly SettingEntry[]
 }[]
 
@@ -208,6 +224,7 @@ export function searchSettings(query: string, features: readonly string[] = []) 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = (text: string) => words.every((w) => text.toLowerCase().includes(w))
   return SETTINGS_SECTIONS.flatMap((s) => {
+    if ('feature' in s && s.feature && !features.includes(s.feature)) return []
     const settings: FoundSetting[] = !words.length
       ? []
       : (s.settings as readonly SettingEntry[])

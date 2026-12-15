@@ -1,11 +1,11 @@
 // Pi's package: installed by the runner on first use, not carried in its bundle (pi-package.ts).
 // The install itself (pnpm from npm) runs with PI_TEST_INSTALL_ROOT in pi-harness.test.ts.
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { PI_MANIFEST_DIR, loadPi, piInstallDir } from '../src/pi-package.js'
+import { PI_MANIFEST_DIR, installFailure, loadPi, piInstallDir } from '../src/pi-package.js'
 
 const runner = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
   dependencies: Record<string, string>
@@ -63,4 +63,34 @@ test('a new lockfile installs in a folder of its own', async () => {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('a failed install says why: a manifest that does not match the lockfile', async () => {
+  // As on a cloud computer whose restore brought back an older runner's pi/package.json.
+  const dir = await mkdtemp(join(tmpdir(), 'pi-package-'))
+  try {
+    const manifestDir = join(dir, 'manifest')
+    await mkdir(manifestDir)
+    await copyFile(join(PI_MANIFEST_DIR, 'pnpm-lock.yaml'), join(manifestDir, 'pnpm-lock.yaml'))
+    await writeFile(
+      join(manifestDir, 'package.json'),
+      JSON.stringify({
+        name: 'brigade-runner-pi',
+        private: true,
+        dependencies: { '@ai-sdk/harness-pi': '1.0.0' },
+      }),
+    )
+    await assert.rejects(
+      loadPi({ fromPackage: false, manifestDir, root: join(dir, 'pi') }),
+      /^Error: Pi could not be installed: ERR_PNPM_OUTDATED_LOCKFILE /,
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failure pnpm printed nothing for still says something', () => {
+  assert.equal(installFailure({ stdout: '', stderr: '', code: 1 }), 'pnpm exited with code 1')
+  assert.equal(installFailure({ stdout: 'a\nb\nc\nd\n' }), 'b c d')
+  assert.equal(installFailure({ killed: true }, 60_000), 'no end within 60 seconds')
 })

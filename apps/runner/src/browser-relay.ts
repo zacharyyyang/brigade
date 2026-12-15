@@ -10,12 +10,25 @@
 // harness's handshake and tool list with the server's answers from an earlier
 // turn, kept beside the tabs files (in .mcp).
 //
-// Usage (as the MCP server command): browser-relay <chrome-port> <tabs-file> <mcp-cli> [args...]
-// Runs as the teammate's Linux user, the only user that can reach its browser.
+// Usage (as the MCP server command):
+//   Direct (private browser):  browser-relay <chrome-port> <tabs-file> <mcp-cli> [args...]
+//   Shared profile (in thread): browser-relay --socket <socket-path> <cache-file> <mcp-cli> [args...]
+//   Shared profile (on host):   browser-relay --host-bridge <chrome-port> <tabs-file> <socket-path> [lock-file] [session-id]
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
+import { isHostBridgeDenied, isHostBridgeInitMethod } from './browser-policy.js'
 import { chromeLog, chromeLogErrors } from './chrome-log.js'
 import { serveMcpLazily } from './lazy-mcp.js'
 
@@ -28,8 +41,12 @@ type Message = {
   sessionId?: string
 }
 
-const [chromePort, tabsFile, cli, ...cliArgs] = process.argv.slice(2)
-if (!chromePort || !tabsFile || !cli) {
+const args = process.argv.slice(2)
+const mode =
+  args[0] === '--host-bridge' ? 'host-bridge' : args[0] === '--socket' ? 'socket' : 'direct'
+const [chromePort, tabsFile, cli, ...cliArgs] =
+  mode === 'direct' ? args : mode === 'host-bridge' ? args.slice(1) : ['', '', '', ...[]]
+if (mode === 'direct' && (!chromePort || !tabsFile || !cli)) {
   console.error('usage: browser-relay <chrome-port> <tabs-file> <mcp-cli> [args...]')
   process.exit(2)
 }
@@ -81,7 +98,18 @@ function notStarted() {
   return `Your browser did not start on this computer${why ? `: ${why}` : ''}. Try again in a moment.`
 }
 
-function relay(client: WebSocket, upstream: WebSocket) {
+type RelayOptions = {
+  /** Shared browser profile host bridge: deny cookie exfiltration and browser-wide destructive calls. */
+  hostBridge?: boolean
+  /**
+   * Exclusive shared profile: checked before every client CDP message, even on an already-open
+   * socket. `requireLock` is true for all non-handshake messages so a thread must actively hold the
+   * lock (not merely see an empty lock file) before driving the shared browser.
+   */
+  waitExclusive?: (requireLock: boolean) => Promise<string | null>
+}
+
+function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {}) {
   const owned = new Set(readTabs(tabsFile!)) // target ids this thread opened, across turns
   const sessions = new Set<string>() // protocol sessions attached to those targets
   const methods = new Map<number, string>() // client request id -> method
@@ -172,7 +200,7 @@ function relay(client: WebSocket, upstream: WebSocket) {
     }
   })
 
-  const onClientMessage = (raw: Buffer) => {
+  const processClientMessage = (raw: Buffer) => {
     const m = JSON.parse(String(raw)) as Message
     const deny = (message: string) =>
       toClient({
@@ -180,6 +208,8 @@ function relay(client: WebSocket, upstream: WebSocket) {
         error: { code: -32000, message },
         ...(m.sessionId ? { sessionId: m.sessionId } : {}),
       })
+    if (options.hostBridge && isHostBridgeDenied(m.method))
+      return deny(`${m.method} is not allowed on a shared browser profile`)
     if (m.sessionId && !sessions.has(m.sessionId)) return deny('No such session')
     const target = m.params?.targetId as string | undefined
     if (
@@ -192,6 +222,41 @@ function relay(client: WebSocket, upstream: WebSocket) {
     if (m.id !== undefined && m.method) methods.set(m.id, m.method)
     if (m.method === 'Target.createTarget') creating++
     toUpstream(m)
+  }
+
+  let messageChain: Promise<void> = Promise.resolve()
+  const onClientMessage = (raw: Buffer) => {
+    if (!options.waitExclusive) {
+      processClientMessage(raw)
+      return
+    }
+    const wait = options.waitExclusive
+    messageChain = messageChain.then(async () => {
+      if (client.readyState !== WebSocket.OPEN || upstream.readyState !== WebSocket.OPEN) return
+      const m = JSON.parse(String(raw)) as Message
+      if (options.hostBridge && isHostBridgeDenied(m.method)) {
+        toClient({
+          id: m.id,
+          error: {
+            code: -32000,
+            message: `${m.method} is not allowed on a shared browser profile`,
+          },
+          ...(m.sessionId ? { sessionId: m.sessionId } : {}),
+        })
+        return
+      }
+      const busy = await wait(!isHostBridgeInitMethod(m.method))
+      if (busy) {
+        toClient({
+          id: m.id,
+          error: { code: -32000, message: busy },
+          ...(m.sessionId ? { sessionId: m.sessionId } : {}),
+        })
+        return
+      }
+      if (client.readyState !== WebSocket.OPEN || upstream.readyState !== WebSocket.OPEN) return
+      processClientMessage(raw)
+    })
   }
   client.on('message', onClientMessage)
 
@@ -280,4 +345,161 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => mcp.stop(signal))
 }
 
-void main()
+/**
+ * Host-side filtered CDP bridge for a shared browser profile (`bp-<id>`). Listens on a per-thread
+ * Unix socket owned by `bp-<id>:<teammateUser>` (0660) so the teammate can reach only its own
+ * thread's tabs without ever accessing Chrome's raw CDP port or `~/.browser` on disk.
+ */
+async function mainHostBridge() {
+  const [, port, tabs, socketPath, lockFile, sessionId] = args
+  if (!port || !tabs || !socketPath) {
+    console.error(
+      'usage: browser-relay --host-bridge <chrome-port> <tabs-file> <socket-path> [lock-file] [session-id]',
+    )
+    process.exit(2)
+  }
+  void closeStaleTabs().catch(() => undefined)
+  rmSync(socketPath, { force: true })
+  const httpServer = createServer()
+  const server = new WebSocketServer({ server: httpServer })
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once('error', reject)
+    httpServer.listen(socketPath, () => {
+      chmodSync(socketPath, 0o660)
+      resolve()
+    })
+  })
+  const waitExclusive = async (requireLock: boolean) => {
+    if (!lockFile || !sessionId) return null
+    const timeoutMs = Number(process.env.BRIGADE_BROWSER_LOCK_WAIT_MS) || 60_000
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      let holder: string | undefined
+      try {
+        holder = readFileSync(lockFile, 'utf8').trim() || undefined
+      } catch {
+        holder = undefined
+      }
+      if (holder === sessionId || (!requireLock && !holder)) return null
+      if (Date.now() > deadline)
+        return 'This shared browser profile allows one thread at a time and is currently in use by another thread. Try again shortly.'
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+  server.on('connection', (client) => {
+    const early: Buffer[] = []
+    const keep = (raw: Buffer) => early.push(raw)
+    client.on('message', keep)
+    const failEarly = (message: string) => {
+      for (const raw of early) {
+        const m = JSON.parse(String(raw)) as Message
+        if (m.id !== undefined)
+          client.send(JSON.stringify({ id: m.id, error: { code: -32000, message } }))
+      }
+      client.close()
+    }
+    void waitExclusive(false)
+      .then((busy) => {
+        if (busy) return failEarly(busy)
+        return startedEndpoint().then(
+          (endpoint) => {
+            const upstream = new WebSocket(endpoint)
+            upstream.once('open', () => {
+              client.off('message', keep)
+              const onMessage = relay(client, upstream, {
+                hostBridge: true,
+                ...(lockFile && sessionId ? { waitExclusive } : {}),
+              })
+              early.forEach(onMessage)
+            })
+            upstream.once('error', () => client.close())
+          },
+          () => failEarly(notStarted()),
+        )
+      })
+      .catch((error) => failEarly(String(error)))
+  })
+  const cleanup = () => {
+    server.close()
+    httpServer.close()
+    rmSync(socketPath, { force: true })
+    process.exit(0)
+  }
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cleanup)
+}
+
+/**
+ * Thread-side proxy for a shared browser profile: exposes a local loopback WS endpoint for
+ * `@playwright/mcp` and pipes WebSocket messages over the host-filtered Unix socket.
+ */
+async function mainSocket() {
+  const [, socketPath, cacheFile, mcpCli, ...mcpArgs] = args
+  if (!socketPath || !cacheFile || !mcpCli) {
+    console.error('usage: browser-relay --socket <socket-path> <cache-file> <mcp-cli> [args...]')
+    process.exit(2)
+  }
+  const token = randomBytes(24).toString('hex')
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0, path: `/${token}` })
+  await new Promise<void>((resolve) => server.once('listening', resolve))
+  server.on('connection', (client) => {
+    const early: Buffer[] = []
+    const keep = (raw: Buffer) => early.push(raw)
+    client.on('message', keep)
+    const waitSocket = async () => {
+      const deadline = Date.now() + START_MS
+      while (!existsSync(socketPath)) {
+        if (Date.now() > deadline) throw new Error('Shared browser relay did not start in time')
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+    }
+    void waitSocket().then(
+      () => {
+        if (client.readyState !== WebSocket.OPEN) return
+        const upstream = new WebSocket(`ws+unix://${socketPath}:/`)
+        upstream.once('open', () => {
+          client.off('message', keep)
+          const forward = (raw: Buffer) =>
+            upstream.readyState === WebSocket.OPEN && upstream.send(String(raw))
+          client.on('message', forward)
+          early.forEach(forward)
+        })
+        upstream.on('message', (raw) => {
+          if (client.readyState === WebSocket.OPEN) client.send(String(raw))
+        })
+        client.on('close', () => upstream.close())
+        upstream.on('close', () => client.close())
+        client.on('error', () => client.close())
+        upstream.on('error', () => client.close())
+      },
+      (error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        for (const raw of early) {
+          const m = JSON.parse(String(raw)) as Message
+          if (m.id !== undefined)
+            client.send(JSON.stringify({ id: m.id, error: { code: -32000, message } }))
+        }
+        client.close()
+      },
+    )
+  })
+  const { port } = server.address() as { port: number }
+  const settings = Object.entries(process.env)
+    .filter(([name]) => name.startsWith('PLAYWRIGHT_MCP_'))
+    .sort(([a], [b]) => a.localeCompare(b))
+  const configured =
+    process.env.PLAYWRIGHT_MCP_CONFIG !== undefined ||
+    mcpArgs.some((arg) => arg === '--config' || arg.startsWith('--config='))
+  const mcp = serveMcpLazily({
+    command: process.execPath,
+    args: [mcpCli, ...mcpArgs, '--cdp-endpoint', `ws://127.0.0.1:${port}/${token}`],
+    identity: [mcpCli, mcpArgs, settings, 'socket'],
+    dir: configured ? undefined : join(dirname(cacheFile), '.mcp'),
+    onExit: (code) => {
+      server.close()
+      process.exit(code)
+    },
+  })
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => mcp.stop(signal))
+}
+
+void (mode === 'host-bridge' ? mainHostBridge() : mode === 'socket' ? mainSocket() : main())

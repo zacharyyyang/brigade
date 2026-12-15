@@ -45,10 +45,10 @@ export function DesktopScreen({
   toolbar,
 }: {
   /**
-   * Whose view of the workspace computer: a thread's, which may take control, or
-   * a teammate's, to watch or to record a task (the same screen).
+   * Whose view of the workspace computer: a thread's, which may take control, a
+   * teammate's, to watch or to record a task, or a shared browser profile's, to sign in.
    */
-  source: { thread: string } | { teammate: string }
+  source: { thread: string } | { teammate: string } | { browserProfile: string }
   teammateName: string
   /** This member has taken over: the screen takes the mouse and keyboard (open only). */
   control: boolean
@@ -63,9 +63,12 @@ export function DesktopScreen({
   onConnect?: () => void
 }) {
   const threadId = 'thread' in source ? source.thread : undefined
-  const base = threadId
-    ? `/threads/${threadId}`
-    : `/teammates/${'teammate' in source ? source.teammate : ''}`
+  const base =
+    'thread' in source
+      ? `/threads/${source.thread}`
+      : 'browserProfile' in source
+        ? `/browser-profiles/${source.browserProfile}`
+        : `/teammates/${source.teammate}`
   const [connection, setConnection] = useState<DesktopConnection>()
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)

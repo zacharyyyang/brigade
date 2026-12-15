@@ -22,6 +22,87 @@ test('lays boards out in a row, in their order', () => {
   )
 })
 
+test('lays many boards out in rows, wider than tall', () => {
+  const boards = Array.from({ length: 13 }, (_, i) => ({
+    file: `s${i}.html`,
+    title: `${i + 1} · Screen`,
+  }))
+  const placed = designBoards(DesignManifest.parse({ boards }))
+  // In reading order, three to a row: 1280 + 80 + 1280 + 80 + 1280, then the next row.
+  assert.deepEqual(
+    placed.slice(0, 4).map((b) => [b.file, b.x, b.y, b.row]),
+    [
+      ['s0.html', 0, 0, 0],
+      ['s1.html', 1360, 0, 0],
+      ['s2.html', 2720, 0, 0],
+      ['s3.html', 0, 960, 1],
+    ],
+  )
+  assert.equal(placed.at(-1).row, 4)
+  const right = Math.max(...placed.map((b) => b.x + b.width))
+  const bottom = Math.max(...placed.map((b) => b.y + 800))
+  assert.ok(right > bottom * 0.8, `${right} wide, ${bottom} tall`)
+})
+
+test('keeps a few boards in one row', () => {
+  const placed = designBoards(
+    DesignManifest.parse({
+      boards: [{ file: 'a.html' }, { file: 'b.html' }, { file: 'phone.html', width: 390 }],
+    }),
+  )
+  assert.deepEqual(
+    placed.map((b) => [b.x, b.y, b.row]),
+    [
+      [0, 0, 0],
+      [1360, 0, 0],
+      [2720, 0, 0],
+    ],
+  )
+})
+
+test("puts a section's boards together, each section on rows of its own", () => {
+  const placed = designBoards(
+    DesignManifest.parse({
+      boards: [
+        { file: 'home.html', section: 'Public' },
+        { file: 'signin.html', section: 'Account' },
+        { file: 'pricing.html', section: 'Public' },
+        { file: 'settings.html', section: 'Account' },
+        { file: 'loose.html' },
+        { file: 'bad.html', section: '' },
+      ],
+    }),
+  )
+  // Each keeps its place in the list, whatever the order it is drawn in.
+  assert.deepEqual(
+    placed.map((b) => b.index),
+    [0, 2, 1, 3, 4, 5],
+  )
+  assert.deepEqual(
+    placed.map((b) => [b.file, b.section, b.row, b.x]),
+    [
+      ['home.html', 'Public', 0, 0],
+      ['pricing.html', 'Public', 0, 1360],
+      ['signin.html', 'Account', 1, 0],
+      ['settings.html', 'Account', 1, 1360],
+      ['loose.html', undefined, 2, 0],
+      ['bad.html', undefined, 2, 1360],
+    ],
+  )
+})
+
+test('keeps the extra fields of a knob, a bad one dropped', async () => {
+  const { DesignKnobs } = await import('../dist/design.js')
+  const parsed = DesignKnobs.parse({
+    knobs: [
+      { var: '--brand', value: '#000', boards: ['index.html'] },
+      { var: '--radius', value: '4px', boards: ['../x.html'] },
+    ],
+  })
+  assert.deepEqual(parsed.knobs[0].boards, ['index.html'])
+  assert.equal(parsed.knobs[1].boards, undefined)
+})
+
 test('leaves out a bad board, not the manifest', () => {
   const manifest = DesignManifest.parse({
     title: 'Pricing',

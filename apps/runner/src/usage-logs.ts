@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LoggedResponse, LOGGED_RESPONSES_MAX } from '@brigade/contracts'
+import { BRIGADE_CODEX_HOME, machineCodexHome } from './codex-home.js'
 import { ACCOUNTS_DIR, CLOUD, HOME } from './config.js'
 import { teammateHome, teammateUser } from './teammates.js'
 import {
@@ -68,10 +69,14 @@ export function cloudThread(folder: string) {
   return match ? { teammateId: match[1]!, sessionId: match[2]! } : undefined
 }
 
-/** The computer's own Claude and Codex logins, which a member's machine may run turns on. */
+/**
+ * The computer's own Claude and Codex logins, which a member's machine may run turns on: Codex's
+ * in Brigade's own home for it (codex-home.ts), and in the machine's for threads started before.
+ */
 const machineConfigs = () => [
   { dir: process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), account: null },
-  { dir: process.env.CODEX_HOME || join(homedir(), '.codex'), account: null },
+  { dir: machineCodexHome(), account: null },
+  { dir: BRIGADE_CODEX_HOME, account: null },
 ]
 
 /** A teammate's own logs on a cloud computer, read as its user. */

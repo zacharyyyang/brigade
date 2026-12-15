@@ -12,7 +12,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { finished } from 'node:stream/promises'
 import { run } from './repos.js'
-import { ensureUser, teammateHome, userServices } from './teammates.js'
+import { ensureProfileUser, ensureUser, teammateHome, userServices } from './teammates.js'
 
 /** A browser profile's sign-ins larger than this are not backed up (IndexedDB left out first). */
 const BROWSER_MAX = 1024 ** 3
@@ -213,9 +213,10 @@ export async function packBrowser(runAs: string, file: string): Promise<number |
   return null
 }
 
-/** Put the profile's sign-ins back, as the teammate, before its Chrome first starts here. */
+/** Put the profile's sign-ins back, as the teammate or shared profile user, before its Chrome starts. */
 export async function unpackBrowser(runAs: string, file: string) {
-  await ensureUser(runAs)
+  if (runAs.startsWith('bp-')) await ensureProfileUser(runAs)
+  else await ensureUser(runAs)
   await run('sh', ['-c', 'mkdir -p -m 700 "$HOME/.browser" && tar -xzf - -C "$HOME/.browser"'], {
     runAs,
     stdin: createReadStream(file),

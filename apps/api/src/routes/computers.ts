@@ -4,7 +4,14 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { personOfMember, trackLater } from '../analytics.js'
 import { audit } from '../audit.js'
-import { billingEnabled, cloudAccess, planOf, requireCloudPlan, starterUsage } from '../billing.js'
+import {
+  billingEnabled,
+  cloudAccess,
+  hoursOfTier,
+  planOf,
+  requireCloudPlan,
+  starterUsage,
+} from '../billing.js'
 import { cloudAvailable, createWorkspaceComputer, desktopUrl } from '../cloud.js'
 import { lastReplacement, replaceComputer } from '../cloud-replace.js'
 import { env } from '../config.js'
@@ -41,10 +48,10 @@ export const computers = new Hono<AppEnv>()
     const served = await runnerBundle()
     const presence = await hubs.get(c.var.scope.workspaceId).presence(rows.map((r) => r.id))
     const access = await cloudAccess(c.var.scope.workspaceId)
-    // On Starter, its hours this period, for the sidebar's card once they run low.
+    // On Starter or AI included, its hours this period, for the sidebar's card once they run low.
     const { tier, plan } = await planOf(c.var.scope.workspaceId)
     const usage =
-      tier === 'starter' && plan ? await starterUsage(c.var.scope.workspaceId, plan) : null
+      hoursOfTier(tier) !== null && plan ? await starterUsage(c.var.scope.workspaceId, plan) : null
     return c.json({
       cloudAvailable: cloudAvailable(),
       // With billing on, the cloud computer comes with the workspace's Cloud plan.

@@ -56,7 +56,7 @@ const ids = (list: ThreadSummary[] | undefined) => list?.map((t) => t.id)
 
 test('its row is titled by its first line, a command and mentions as the API reads them', () => {
   assert.equal(pendingRow('c1', sent()).title, 'Make the sidebar instant')
-  assert.equal(pendingRow('c1', sent({ text: '/visual a calmer card' })).title, 'a calmer card')
+  assert.equal(pendingRow('c1', sent({ text: '/sketch a calmer card' })).title, 'a calmer card')
   assert.equal(
     pendingRow('c1', sent({ text: '', files: [{ name: 'brief.pdf' }, { name: 'logo.png' }] }))
       .title,

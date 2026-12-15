@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# winvm: a Windows VM inside this Linux machine, for tests (docs/windows-vms.md).
+#
+# Windows runs in QEMU under KVM, in dockur/windows' container, with its disk in $ROOT/storage.
+# A template machine is built once (`winvm build`), sealed, and saved at the provider; each copy
+# of it boots that Windows in a minute rather than installing it for an hour or more.
+#
+#   winvm build            install Windows, run the profiles in $PROFILES, then seal
+#   winvm up               boot Windows and wait until it answers over SSH
+#   winvm down             shut Windows down cleanly
+#   winvm reset            down, then back to the template's Windows (drops every change since)
+#   winvm ssh [command]    run a PowerShell command in Windows (a shell without one)
+#   winvm cp SRC DEST      copy files with scp; prefix the Windows side with `win:` (win:C:/x)
+#   winvm profile FILE     run a PowerShell script in Windows (provisioning)
+#   winvm seal             clean Windows, shut it down and make its disk the template's base
+#   winvm status           JSON: running, answering, disk sizes
+#   winvm logs             the container's log (the install's progress)
+set -euo pipefail
+
+ROOT=${WINVM_ROOT:-/opt/winvm}
+ENV_FILE=$ROOT/winvm.env
+STORAGE=$ROOT/storage
+KEY=$ROOT/ssh/id_ed25519
+
+die() {
+  echo "winvm: $*" >&2
+  exit 1
+}
+log() { echo "[winvm $(date -u +%H:%M:%S)] $*" >&2; }
+
+[ -f "$ENV_FILE" ] || die "no $ENV_FILE: this machine has no Windows VM (see docs/windows-vms.md)"
+# shellcheck disable=SC1090
+set -a && . "$ENV_FILE" && set +a
+: "${SSH_PORT:=2222}" "${USERNAME:?}" "${IMAGE:?}"
+
+compose() { docker compose -f "$ROOT/compose.yml" --env-file "$ENV_FILE" --project-directory "$ROOT" "$@"; }
+
+# Windows listens on 127.0.0.1 only, and every copy of a template has the same host key.
+OPTS=(-i "$KEY" -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=15)
+SSH_OPTS=("${OPTS[@]}" -p "$SSH_PORT")
+SCP_OPTS=("${OPTS[@]}" -P "$SSH_PORT")
+
+running() { [ "$(docker inspect -f '{{.State.Running}}' winvm 2>/dev/null)" = true ]; }
+answers() { running && ssh "${SSH_OPTS[@]}" "$USERNAME@127.0.0.1" 'exit 0' </dev/null >/dev/null 2>&1; }
+
+# Waits until Windows answers over SSH, for up to $1 seconds.
+wait_ssh() {
+  local limit=$1 start=$SECONDS last=''
+  until answers; do
+    running || die "the VM stopped before Windows answered: $(docker logs --tail 5 winvm 2>&1 | tr '\n' ' ')"
+    ((SECONDS - start < limit)) || die "Windows did not answer over SSH within ${limit}s"
+    # The install's own progress, one line each time it changes.
+    local line
+    line=$(docker logs --tail 5 winvm 2>&1 | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 || true)
+    [ "$line" != "$last" ] && [ -n "$line" ] && log "$line" && last=$line
+    sleep 5
+  done
+}
+
+# The template's disk is base.qcow2, never written to; Windows runs on data.qcow2, an overlay on it.
+overlay() {
+  [ -f "$STORAGE/base.qcow2" ] || return 0
+  [ -f "$STORAGE/data.qcow2" ] && return 0
+  qemu-img create -q -f qcow2 -F qcow2 -b base.qcow2 "$STORAGE/data.qcow2"
+}
+
+cmd_up() {
+  if answers; then
+    log 'Windows is up'
+    return
+  fi
+  overlay
+  local start=$SECONDS
+  compose up -d --no-recreate >/dev/null
+  wait_ssh "${1:-900}"
+  log "Windows answers over SSH ($((SECONDS - start))s)"
+}
+
+cmd_down() {
+  running || return 0
+  if answers; then
+    ssh "${SSH_OPTS[@]}" "$USERNAME@127.0.0.1" 'Stop-Computer -Force' </dev/null >/dev/null 2>&1 || true
+    # dockur's container ends once Windows has shut down.
+    timeout 180 docker wait winvm >/dev/null 2>&1 || true
+  fi
+  compose down --timeout 120 >/dev/null 2>&1
+  log 'Windows is down'
+}
+
+cmd_reset() {
+  [ -f "$STORAGE/base.qcow2" ] || die 'no template disk to go back to (winvm seal makes it)'
+  cmd_down
+  rm -f "$STORAGE/data.qcow2"
+  overlay
+  log 'back to the template'
+}
+
+cmd_ssh() {
+  if [ $# -eq 0 ]; then exec ssh "${SSH_OPTS[@]}" -t "$USERNAME@127.0.0.1"; fi
+  exec ssh "${SSH_OPTS[@]}" "$USERNAME@127.0.0.1" "$*"
+}
+
+cmd_cp() {
+  [ $# -eq 2 ] || die 'usage: winvm cp SRC DEST (win:C:/path for the Windows side)'
+  local args=()
+  for a in "$@"; do
+    case $a in
+    win:*) args+=("$USERNAME@127.0.0.1:${a#win:}") ;;
+    *) args+=("$a") ;;
+    esac
+  done
+  scp -r "${SCP_OPTS[@]}" "${args[@]}"
+}
+
+# Runs a PowerShell script in Windows; fails when it throws (a profile sets $ErrorActionPreference).
+cmd_profile() {
+  local file=${1:-} name
+  [ -f "$file" ] || die "no profile $file"
+  name=$(basename "$file")
+  log "profile $name"
+  scp -q "${SCP_OPTS[@]}" "$file" "$USERNAME@127.0.0.1:C:/Windows/Temp/$name"
+  # shellcheck disable=SC2029 # $name is meant to expand here.
+  ssh "${SSH_OPTS[@]}" "$USERNAME@127.0.0.1" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Windows/Temp/$name; exit \$LASTEXITCODE" </dev/null
+}
+
+cmd_seal() {
+  cmd_up
+  log 'cleaning Windows'
+  # TRIM at the end: QEMU passes it to the qcow2 file, which drops the freed clusters.
+  ssh "${SSH_OPTS[@]}" "$USERNAME@127.0.0.1" "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue \$env:TEMP\\*, C:\\Windows\\Temp\\*, C:\\Windows\\SoftwareDistribution\\Download\\*; Clear-RecycleBin -Force -ErrorAction SilentlyContinue; Optimize-Volume -DriveLetter C -ReTrim" </dev/null >/dev/null ||
+    log 'cleaning failed; sealing anyway'
+  cmd_down
+  # The install's ISO is not needed to boot (dockur keeps its own state files, which are).
+  find "$STORAGE" -maxdepth 1 -type f -name '*.iso' -delete
+  if [ -f "$STORAGE/base.qcow2" ]; then
+    # Re-sealing a copy: fold its changes into a new base.
+    log 'merging the changes into the template disk'
+    qemu-img convert -O qcow2 "$STORAGE/data.qcow2" "$STORAGE/base.next.qcow2"
+    mv -f "$STORAGE/base.next.qcow2" "$STORAGE/base.qcow2"
+  else
+    log 'compacting the disk'
+    qemu-img convert -O qcow2 "$STORAGE/data.qcow2" "$STORAGE/base.qcow2"
+  fi
+  rm -f "$STORAGE/data.qcow2"
+  overlay
+  sync
+  log "sealed: $(du -h --apparent-size "$STORAGE/base.qcow2" | cut -f1) template disk"
+}
+
+cmd_build() {
+  [ -f "$STORAGE/base.qcow2" ] && die "already built (winvm reset, or delete $ROOT/storage to start over)"
+  mkdir -p "$ROOT/ssh" "$STORAGE"
+  [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C winvm -f "$KEY"
+  cp "$KEY.pub" "$ROOT/oem/authorized_keys"
+  local start=$SECONDS
+  log "installing Windows $VERSION (an hour or more)"
+  compose pull -q
+  compose up -d >/dev/null
+  wait_ssh "${BUILD_TIMEOUT:-14400}"
+  log "Windows installed ($(((SECONDS - start) / 60)) min)"
+  for p in ${PROFILES:-}; do
+    case $p in /*) ;; *) p=$ROOT/profiles/$p.ps1 ;; esac
+    cmd_profile "$p"
+  done
+  cmd_seal
+  log "built in $(((SECONDS - start) / 60)) min"
+}
+
+cmd_status() {
+  local run=false ans=false base=0 data=0
+  running && run=true
+  answers && ans=true
+  [ -f "$STORAGE/base.qcow2" ] && base=$(stat -c %s "$STORAGE/base.qcow2")
+  [ -f "$STORAGE/data.qcow2" ] && data=$(stat -c %s "$STORAGE/data.qcow2")
+  printf '{"version":"%s","running":%s,"answers":%s,"baseBytes":%s,"changesBytes":%s,"sshPort":%s,"viewerPort":8006}\n' \
+    "$VERSION" "$run" "$ans" "$base" "$data" "$SSH_PORT"
+}
+
+command=${1:-}
+shift || true
+case $command in
+build) cmd_build ;;
+up) cmd_up "$@" ;;
+down) cmd_down ;;
+reset) cmd_reset ;;
+ssh) cmd_ssh "$@" ;;
+cp) cmd_cp "$@" ;;
+profile) cmd_profile "$@" ;;
+seal) cmd_seal ;;
+status) cmd_status ;;
+logs) docker logs "$@" winvm ;;
+*) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' && [ -z "$command" ] ;;
+esac

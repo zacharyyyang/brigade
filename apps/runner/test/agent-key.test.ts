@@ -59,3 +59,11 @@ test('a teammate moved to another harness gets a new agent; Claude Code keeps it
   assert.notEqual(spec('codex'), spec('claude_code'))
   assert.equal(spec('claude_code'), JSON.stringify([null, [], undefined]))
 })
+
+test('a model picked for the thread makes the session anew; none keeps the key as before', () => {
+  const spec = (model: string | null) =>
+    agentKey({ connectors: [], effort: null, model } as unknown as ThreadSpec)
+  assert.notEqual(spec('claude-haiku-5-5'), spec(null))
+  assert.notEqual(spec('claude-haiku-5-5'), spec('claude-sonnet-5-5'))
+  assert.equal(spec(null), JSON.stringify([null, [], undefined]))
+})

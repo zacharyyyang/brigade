@@ -5,7 +5,17 @@
 // Preview, a shell, the run log) and what it made. Beside the list, what the teammate is
 // on now. Both end with the teammate: routines, settings.
 import type { BillingResponse } from '@brigade/contracts'
-import { AlarmClock, ArrowRight, Globe, Hand, Settings, SquareTerminal, X } from 'lucide-react'
+import {
+  AlarmClock,
+  ArrowRight,
+  ChevronDown,
+  Globe,
+  Hand,
+  MessagesSquare,
+  Settings,
+  SquareTerminal,
+  X,
+} from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -21,8 +31,16 @@ import { ThreadMenu } from '@/components/thread-menu'
 import { ThreadOutputs, type ChangedFiles, type ThreadOutput } from '@/components/thread-outputs'
 import { ProviderLogo } from '@/components/provider-logo'
 import { wakeTime } from '@/components/wakeup-icon'
-import { PanelResizeHandle, useEscapeToClose, usePanelStack } from '@/components/side-panel'
+import {
+  PanelResizeHandle,
+  SideTabsBarSlot,
+  useEscapeToClose,
+  useInSideTabs,
+  usePanelStack,
+  useSideAway,
+} from '@/components/side-panel'
 import { ChildrenList } from '@/components/thread-children'
+import { TreeList, treeTitle, useThreadTree } from '@/components/thread-tree'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import {
@@ -35,25 +53,48 @@ import {
 } from '@/lib/api'
 import { changeControl, useControlError, useControlPending } from '@/lib/control'
 import { savedReplies } from '@/lib/ticket-replies'
+import { useRememberedFlag } from '@/lib/use-remembered'
+import { cn } from '@/lib/utils'
 
 function Section({
   title,
   action,
+  folded,
+  onFold,
   children,
 }: {
   title: string
   action?: React.ReactNode
+  /** Given with `onFold`, its title is a button that folds it to that line alone. */
+  folded?: boolean
+  onFold?: (folded: boolean) => void
   children: React.ReactNode
 }) {
+  const heading = 'text-xs font-semibold tracking-wider text-muted-foreground uppercase'
   return (
     <section className="flex flex-col gap-2">
       <div className="flex min-h-8 items-center gap-2">
-        <h2 className="flex-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-          {title}
-        </h2>
+        {onFold ? (
+          <h2 className="flex min-w-0 flex-1">
+            <button
+              type="button"
+              aria-expanded={!folded}
+              onClick={() => onFold(!folded)}
+              className={cn(heading, 'group flex min-w-0 items-center gap-1 hover:text-foreground')}
+            >
+              <ChevronDown
+                className={cn('size-3.5 shrink-0 transition-transform', folded && '-rotate-90')}
+                aria-hidden
+              />
+              <span className="truncate">{title}</span>
+            </button>
+          </h2>
+        ) : (
+          <h2 className={cn('flex-1', heading)}>{title}</h2>
+        )}
         {action}
       </div>
-      {children}
+      {!folded && children}
     </section>
   )
 }
@@ -77,18 +118,25 @@ function Frame({
   children: ReactNode
 }) {
   const panel = useRef<HTMLElement>(null)
-  const stack = usePanelStack()
-  useEscapeToClose(panel, stack.front ? onEscape : undefined)
+  // Its thread away (kept in the page while another shows): hidden, as it was left.
+  const away = useSideAway()
+  const stack = usePanelStack(!away)
+  const tabbed = useInSideTabs()
+  useEscapeToClose(panel, stack.front && !tabbed && !away ? onEscape : undefined)
   return (
     <aside
       ref={panel}
-      data-desktop-panel
-      data-details-panel
+      data-desktop-panel={away ? undefined : ''}
+      data-details-panel={away ? undefined : ''}
       style={stack.style}
-      className="fixed inset-0 z-(--sheet-z) flex flex-col overflow-hidden bg-card md:left-auto md:w-(--desktop-w) md:border-l md:shadow-lg lg:shadow-none xl:z-(--panel-z) xl:overflow-visible"
+      className={cn(
+        'fixed inset-0 z-(--sheet-z) flex flex-col overflow-hidden bg-card md:left-auto md:w-(--desktop-w) md:border-l md:shadow-lg lg:shadow-none xl:z-(--panel-z) xl:overflow-visible',
+        away && 'hidden',
+      )}
       aria-label={`About ${teammate.name}`}
     >
       <PanelResizeHandle />
+      <SideTabsBarSlot />
       <div className="flex h-14 shrink-0 flex-nowrap items-center gap-3 px-4">
         <TeammateAvatar teammate={teammate} className="size-7" />
         <div className="min-w-0 flex-1 leading-tight">
@@ -102,7 +150,9 @@ function Frame({
             subtitle
           )}
         </div>
-        <CloseButton label={`Close ${teammate.name}'s panel`} title="Close" onClick={onClose} />
+        {!tabbed && (
+          <CloseButton label={`Close ${teammate.name}'s panel`} title="Close" onClick={onClose} />
+        )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">{children}</div>
     </aside>
@@ -531,6 +581,31 @@ function SentMail({ thread, onChange }: { thread: Thread; onChange: () => void }
 }
 
 /**
+ * Its sub-threads and theirs, at their levels (docs/sub-threads.md): what each is at, where, what
+ * it made and its tokens. From an API before the tree, its sub-threads' lines, as before.
+ */
+function Tree({ thread, onChange }: { thread: Thread; onChange: () => void }) {
+  const tree = useThreadTree(thread.id)
+  // Folded or not, per thread, in this browser.
+  const [folded, setFolded] = useRememberedFlag(`brigade.treeFolded.${thread.id}`, false)
+  const reload = () => {
+    void tree.reload()
+    onChange()
+  }
+  if (!tree.data || tree.error)
+    return (
+      <Section title={`Sub-threads · ${thread.children.length}`} folded={folded} onFold={setFolded}>
+        <ChildrenList children={thread.children} />
+      </Section>
+    )
+  return (
+    <Section title={treeTitle(tree.data)} folded={folded} onFold={setFolded}>
+      <TreeList threadId={thread.id} tree={tree.data} onChange={reload} />
+    </Section>
+  )
+}
+
+/**
  * Beside an expanded thread, everything that is not the conversation: its
  * computer (a thumbnail of the screen that opens it, Preview, the shell, the run
  * log), the thread's details, and what it made.
@@ -545,9 +620,12 @@ export function ComputerPanel({
   changes,
   details,
   onChange,
+  onOpenSideChat,
 }: {
   thread: Thread
   memberId: string
+  /** One of its side chats, as a tab of its panel (docs/side-panel.md). */
+  onOpenSideChat?: (id: string) => void
   /** The computer open, in the conversation's place. */
   onOpenComputer: () => void
   onClose: () => void
@@ -614,9 +692,25 @@ export function ComputerPanel({
 
       {thread.mailMessages?.length > 0 && <SentMail thread={thread} onChange={onChange} />}
 
-      {thread.children.length > 0 && (
-        <Section title={`Sub-threads · ${thread.children.length}`}>
-          <ChildrenList children={thread.children} />
+      {thread.children.length > 0 && <Tree thread={thread} onChange={onChange} />}
+
+      {onOpenSideChat && !!thread.sideChats?.length && (
+        <Section title={`Side chats · ${thread.sideChats.length}`}>
+          <div className="flex flex-col gap-1">
+            {thread.sideChats.map((chat) => (
+              <button
+                key={chat.id}
+                type="button"
+                onClick={() => onOpenSideChat(chat.id)}
+                className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent"
+              >
+                <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+                {!chat.used && <span className="text-xs text-muted-foreground">Not used</span>}
+                <StatusBadge status={chat.status} />
+              </button>
+            ))}
+          </div>
         </Section>
       )}
 

@@ -29,6 +29,396 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-11',
+    version: '0.9.0',
+    title: 'Tabs beside a thread, side chats and silent routines',
+    summary:
+      'The panel beside a thread becomes tabs: preview, changes, files, terminal and a side chat to ask a question while the thread keeps working, with a real browser tab in Brigade.app. Routines can stay silent until they need you, and a routine whose computer was off runs once it is back. Teammates show live pages of your real components with /ui, and read the Board as you see it.',
+    sections: [
+      {
+        heading: 'Highlights',
+        items: [
+          {
+            title: 'Tabs beside a thread',
+            text: 'The panel on a thread’s right is now made of tabs, remembered per thread: Preview, Changes, Files, Terminal, Computer, Thread details and the files a teammate names, opened from + and shown or hidden with ⌥⌘B. In Brigade.app, a Browser tab opens a real browser beside the thread, with its own cookies, element picking and screenshots to the composer. Going to another thread and back shows the panel at once, as it was left.',
+            prs: [1115, 1127],
+          },
+          {
+            title: 'Side chats',
+            text: 'Open a Side chat from the panel’s + menu to ask a question beside a thread while it keeps working. It runs on the same computer and teammate, in the thread’s own folder, so it sees what the thread made.',
+            prs: [1115],
+          },
+          {
+            title: 'Silent routines',
+            text: 'Make a routine silent and its runs stay out of the sidebar, Today and notifications until they need a person. Failures still reach you under Needs you, and every run stays on its Routines row.',
+            prs: [1091],
+          },
+          {
+            title: 'Missed routines catch up',
+            text: 'A routine whose computer was off no longer just loses its run: you get one ticket per computer naming the routines it missed, and once the computer is back each of them runs once, however many times it was due, unless its next run is minutes away or its last one is still going. A routine whose last run still waits on you is not started again within 20 hours, so it no longer opens the same ticket on every run; a daily routine is not held this way.',
+            prs: [1089, 1081],
+          },
+          {
+            title: 'Live pages of real components',
+            text: 'Teammates can show a page built from your repository’s real components with sample data, live in the thread and full screen, beside the sketches they draw. Ask for one with /ui, or for a sketch with /sketch (formerly /visual).',
+            prs: [1108],
+          },
+          {
+            title: 'Teammates read the Board',
+            text: 'A teammate can read the Board as the person its thread works for sees it: what waits on a person and why, what moves, what was done this week and how each routine’s runs went, or one thread’s sub-threads. It sees only what its library access allows, and another member’s private threads only by their titles.',
+            prs: [1081],
+          },
+        ],
+      },
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Getting started',
+            text: 'Starting on a phone, Email me the link sends you the link to finish on a computer, with one reminder a day later. A credential you give in a ticket can go to several teammates at once and hold more than one labelled value, such as a key and its secret.',
+            prs: [1092],
+          },
+          {
+            title: 'Signing in to Claude and Codex',
+            text: 'A sign-in survives a dropped connection or a laptop’s sleep instead of being cancelled, and one on a computer that went away and never came back ends after 20 minutes rather than staying “signing in”. When the computer has to install the CLI first, the card says so and how long it takes.',
+            prs: [1123, 1106],
+          },
+          {
+            title: 'Model changes in a thread',
+            text: 'When a teammate’s turn runs on another model, harness or effort than its turn before, the thread marks it: “Now on Opus 5.5 · Max”.',
+            prs: [1126],
+          },
+          {
+            title: 'Images',
+            text: 'Download and Copy an image shown in a thread or open in the image panel.',
+            prs: [1083],
+          },
+          {
+            title: 'Library on your computers',
+            text: 'Videos, audio and files over 100 MB are no longer copied to every computer: a teammate downloads one only when it needs it, which keeps the library’s copy small.',
+            prs: [1109],
+          },
+          {
+            title: 'Around the dashboard',
+            text: 'The window’s top controls sit on one line under the macOS window buttons, the timeline’s hover card is lighter, with the time above the text, and Brigade.app shows a sidebar card when an update is ready to install, with Restart.',
+            prs: [1110, 1113, 1116],
+          },
+        ],
+      },
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Threads that could not start',
+            text: 'A turn whose folder could not be restored now fails with an error you can see, and is tried again on its own when the error was passing, instead of a thread left running for hours with nothing happening. In a routine’s run, a tool call quiet for 45 minutes ends the turn the same way.',
+            prs: [1082],
+          },
+          {
+            title: 'Computers',
+            text: 'A Brigade Cloud computer whose runner a disk restore broke reinstalls it on its own, the library’s files on a computer are linked to their store again after the runner lost track of them, and a damaged cache of a repository repairs itself.',
+            prs: [1087, 1090, 1111],
+          },
+          {
+            title: 'Sidebar',
+            text: 'Deleting the open thread keeps the teammate or project you filtered the sidebar by, instead of going back to Home.',
+            prs: [1085],
+          },
+        ],
+      },
+      {
+        heading: 'Brigade.app',
+        items: [
+          {
+            title: '0.4.12',
+            text: 'Prepares Brigade.app for a feature still being tried; nothing changes in how you use it yet.',
+            prs: [1024],
+          },
+          {
+            title: '0.4.13',
+            text: 'A Browser tab beside a thread opens a real browser in the app, with its own cookies, element picking and screenshots to the composer.',
+            prs: [1115],
+          },
+          {
+            title: '0.4.14',
+            text: 'The dashboard’s sidebar says when an update is downloaded, with Restart, and the app keeps your computer online when another runner runs on the Mac, instead of stopping until it is restarted.',
+            prs: [1116, 1118],
+          },
+          {
+            title: '0.4.15',
+            text: 'A browser tab opened on a link loads its page instead of staying blank.',
+            prs: [1121],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: '2026-12-04',
+    version: '0.8.0',
+    title: 'Sub-threads two levels deep, a model per thread and a new Library',
+    summary:
+      'Teammates split big work into sub-threads that start their own, each on the computer that fits, and you can pick any model you have an account for for one thread. Teammates also run on Antigravity, and on Pi with an OpenRouter key or an OpenAI-compatible endpoint, and Gmail and Google Drive are open to everyone. The Library has cards with previews, pinned files in the sidebar and one viewer for every file.',
+    sections: [
+      {
+        heading: 'Highlights',
+        items: [
+          {
+            title: 'Sub-threads two levels deep',
+            text: 'A sub-thread can start sub-threads of its own, two levels deep, with up to eight at work in one tree. Each runs on the computer that fits: its parent’s, Brigade Cloud for long or heavy work, or your own computer, only when you asked for it. Thread details show the tree, folded from its title, and the sidebar marks sub-threads that run on a member’s computer.',
+            prs: [1003, 1009, 1010],
+          },
+          {
+            title: 'A model for one thread',
+            text: 'Pick a model for one thread from the composer’s + menu, of any provider you have an account for on the thread’s computer; it applies from the next turn, and the menu’s Model line names the model in use. Owners and admins can keep it as the teammate’s own. A field searches the model lists, and a routine can name the model and effort its runs start on.',
+            prs: [1034, 1038, 1052, 1043],
+          },
+          {
+            title: 'Antigravity, and Pi on your own keys',
+            text: 'Teammates on a Mac, on Linux or on Brigade Cloud can run on Antigravity, Google’s own CLI, on a Google account with an AI Pro or Ultra plan that you sign in to under Accounts. Google allows other apps to drive it only while a person is in the session, so it may suspend an account used by routines or background work. Teammates can also run on Pi with an OpenRouter key or an OpenAI-compatible endpoint you pay for; on Brigade Cloud, endpoints must be public https addresses.',
+            prs: [1036, 1056, 1058, 1061, 1045, 1049, 1050, 1051, 1064],
+          },
+          {
+            title: 'Gmail and Google Drive for everyone',
+            text: 'Brigade passed Google’s CASA security assessment, so everyone can now connect Gmail and Google Drive.',
+            prs: [1029],
+          },
+          {
+            title: 'A new Library',
+            text: 'The Library shows files as cards with previews, starts new files from Make something new, and keeps its actions in one toolbar. Pin a file to the sidebar, where it sits and drags among pinned threads and lists and has its own ⋯ menu, and filter the Library to files with a public link. Every file opens in one frame, with Share, Rename, Move and Duplicate, zoom for images and PDFs, and playback for videos. Memory moves to Settings, beside Skills.',
+            prs: [1016, 1018, 1019, 1020],
+          },
+          {
+            title: 'Design canvas',
+            text: 'Screens sit in rows and sections instead of one long strip. Open one screen alone from the screen list and step through them with the arrow keys, zoom from a menu, and find your way with a minimap. A design’s public link now shows every screen on a read-only canvas.',
+            prs: [1017, 1021],
+          },
+        ],
+      },
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'One row per subscription',
+            text: 'A plan signed in on several computers is one row in the Usage menu, and a limit reached on one computer counts on all of them, so the next thread no longer goes into the same limit.',
+            prs: [1014],
+          },
+          {
+            title: 'Usage limits',
+            text: 'Once you upgrade, add an account or the limit resets, resume every thread an account’s limit paused in one click, from Needs you, the thread or Accounts. A temporary rate limit that does not say when it ends is tried again on its own after 1, 5, 15 and 30 minutes before the thread pauses.',
+            prs: [1062, 1073],
+          },
+          {
+            title: 'Signing in again',
+            text: 'A Claude login that reached its time limit shows Sign in again rather than only Try again, and a Claude login on your own computer that expired can be signed in again from Brigade, from the thread or Accounts.',
+            prs: [1075, 1078],
+          },
+          {
+            title: 'Library access',
+            text: 'New teammates can read and write the library. A teammate without access asks in a ticket, where an owner or admin grants a folder or the whole library in one click.',
+            prs: [1067],
+          },
+          {
+            title: 'Files in threads',
+            text: 'A Markdown file a teammate names from its working folder opens in the document panel like a library document, with the editor, Ask, Undo and Redo, and edits save to the teammate’s folder. Images a Markdown file links by a relative path show inline.',
+            prs: [1065, 1063],
+          },
+          {
+            title: 'Previews on your computer',
+            text: 'A preview running on your own computer shows in the Preview pane: Chrome asks for access to your local network, and Safari opens it in a new tab.',
+            prs: [1005],
+          },
+          {
+            title: 'Questions from Claude Code',
+            text: 'A teammate on Claude Code asks its questions as Codex does: the question opens and your answer reaches it as a message, instead of a turn that could hang when nobody answered within 10 minutes.',
+            prs: [1011],
+          },
+          {
+            title: 'Codex',
+            text: 'New Codex threads on a Mac or Linux computer no longer show up in your own ChatGPT and Codex apps, and a Codex teammate on ChatGPT Free or Go runs GPT-6 Luna on Default instead of failing every turn.',
+            prs: [1040, 1054],
+          },
+          {
+            title: 'Inbox and email',
+            text: 'In progress holds only conversations a teammate’s thread has. Mail a Google Group relays to a mailbox from its own address is read as its sender’s, so teammates can answer it.',
+            prs: [1076, 1077],
+          },
+          {
+            title: 'Around the dashboard',
+            text: 'The thread’s pill shows who leads it in a small badge under the avatars, project pages load faster, and a sidebar card shows where Give feedback lives. Claude Code 2.1.336 and Codex 0.173.0 run teammates.',
+            prs: [1074, 1071, 1070, 1072, 1013],
+          },
+          {
+            title: 'Site',
+            text: 'On phones, the landing page offers a sign-up instead of a download, Get your 24/7 AI team goes straight to the sign-up, and the pricing, changelog, guides and legal pages share the landing’s header and footer. Made with Brigade shows on public links on phones too.',
+            prs: [999, 1004, 1024],
+          },
+        ],
+      },
+      {
+        heading: 'Security',
+        items: [
+          {
+            title: 'After the CASA assessment',
+            text: 'The sign-in routes kept only for the assessment’s scanner are closed, and a session can no longer be sent as a bearer token.',
+            prs: [1029],
+          },
+        ],
+      },
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Previews',
+            text: 'Every write from a preview at brigade.surf failed with “cross-origin request denied”: previews work again.',
+            prs: [1015],
+          },
+          {
+            title: 'Threads',
+            text: 'A thread opened from cache or reconnecting no longer flashes Not delivered, long suggested replies stay on one line with the whole text on hover, the composer no longer locks the page in an update loop, and Rename in a thread’s panel menu works in Brigade.app.',
+            prs: [1059, 1057, 1031, 1025],
+          },
+          {
+            title: 'Replaced videos',
+            text: 'A library video saved again at the same path plays its new version instead of the one the browser kept.',
+            prs: [1069],
+          },
+          {
+            title: 'After sleep',
+            text: 'A computer that slept reconnects to Brigade when it wakes.',
+            prs: [1037],
+          },
+        ],
+      },
+      {
+        heading: 'Brigade.app',
+        items: [
+          {
+            title: '0.4.11',
+            text: 'Prepares Brigade.app for a feature still being tried; nothing changes in how you use it yet.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: '2026-11-27',
+    version: '0.7.0',
+    title: 'Chief’s first meeting, Profile and a signed Windows app',
+    summary:
+      'Getting started is shorter and ends on Chief’s first meeting: tell it what you build and it does a first job, then proposes your team, and each new teammate greets you with jobs to start with. Change your name and picture in Settings › Profile, pick a teammate’s model under its name, and send feedback from your menu. Brigade.app for Windows is now signed.',
+    sections: [
+      {
+        heading: 'Highlights',
+        items: [
+          {
+            title: 'Chief’s first meeting',
+            text: 'Onboarding no longer asks what you are building: your first workspace is made at once, named after you, and renamable in Settings › Workspace. It ends on Chief’s first meeting, where Chief asks for your website, your repository or a line on what you build, does a first small job you can see, and proposes your team. In Brigade.app, onboarding links your computer as soon as you agree and skips the questions.',
+            prs: [972, 973, 987, 996],
+          },
+          {
+            title: 'A teammate’s first meeting',
+            text: 'Before a teammate’s first thread, it greets you with three jobs to start with, chosen for its role, and Connect apps. Pick a job and the thread starts at once, or write something else in place.',
+            prs: [982],
+          },
+          {
+            title: 'Profile',
+            text: 'Settings › Profile: change your name and picture and see your email. A name you chose stays after a Google sign-in, Delete my account moves there, and the top row of your menu shows your email and opens Profile.',
+            prs: [989],
+          },
+          {
+            title: 'Teammates over the page',
+            text: 'A teammate’s settings open in a dialog over the page you are on, and so does the new-teammate form, which then lands you on a new thread with the teammate. Owners and admins pick a teammate’s model from the line under its name, in its panel and in a thread’s.',
+            prs: [984, 988, 979, 981, 983],
+          },
+        ],
+      },
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Feedback and docs',
+            text: 'Give feedback from your menu: write a message, attach files, and it reaches the team. Documentation sits beside it and Keyboard shortcuts.',
+            prs: [985, 990],
+          },
+          {
+            title: 'Teammates',
+            text: 'A teammate passes word on to another thread it works in, archived ones too, instead of asking you to copy it there, and says why when it may not. Asked about Brigade itself, teammates check Brigade’s docs first.',
+            prs: [947, 949, 954],
+          },
+          {
+            title: 'Sign-in on a Mac',
+            text: 'Sign in with Claude works on a Mac with only the Claude app, a retry reuses its card instead of adding one, and a Claude login already on the Mac is found and used when yours does not work. Chief moves to Codex when that is the only login ready, Codex sign-ins work with older Codex versions, and on a Mac that reaches the internet through a VPN app’s HTTP or HTTPS proxy, Claude Code and Codex go through it too.',
+            prs: [975, 976, 962, 992],
+          },
+          {
+            title: 'Brigade Cloud where you need it',
+            text: 'A teammate with no computer to run on offers Wake it up on Cloud instead of an error, and the Cloud offers in onboarding, a teammate’s panel and the Inbox are Starter at $15 a month.',
+            prs: [978, 979, 996],
+          },
+          {
+            title: 'Faster and calmer',
+            text: 'Ask on a file opens at once, the side panel resizes smoothly beside a long library, the dashboard reads in Geist, and the composer drops its purple focus border.',
+            prs: [970, 955, 951, 950],
+          },
+          {
+            title: 'Site',
+            text: 'A redesigned landing page, with a live demo tour that also plays on phones.',
+          },
+        ],
+      },
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Your edits stay',
+            text: 'A teammate no longer saves a library file over edits a person made since its last save: it starts again from the library’s copy.',
+            prs: [969],
+          },
+          {
+            title: 'Quiet turns',
+            text: 'A turn whose model sends nothing for 20 minutes, with no tool or approval running, stops with an error in the thread instead of hanging.',
+            prs: [958],
+          },
+          {
+            title: 'Reconnect',
+            text: 'Reconnect from a ticket answers the ticket once the account is back, without adding a second nameless account, and Neon accounts show their name again.',
+            prs: [948],
+          },
+          {
+            title: 'Threads',
+            text: 'A thread opened again no longer flashes Not delivered on a message that was sent, and the home page no longer breaks on a reply cut off in transit.',
+            prs: [971, 953],
+          },
+          {
+            title: 'Brigade.app sign-in',
+            text: 'Brigade.app’s sign-in window signs you in through your browser, without the in-app links that led nowhere.',
+            prs: [961],
+          },
+        ],
+      },
+      {
+        heading: 'Brigade.app',
+        items: [
+          {
+            title: '0.4.8',
+            text: 'Opened from the website’s onboarding, Brigade.app signs in to the workspace whose teammates the computer runs, and says whose teammates a new link would stop.',
+            prs: [956],
+          },
+          {
+            title: '0.4.9',
+            text: 'Connect in the setup checklist links this computer in the app’s own window instead of the browser, and a new install opens the dashboard rather than the checklist.',
+            prs: [974],
+          },
+          {
+            title: '0.4.10',
+            text: 'Brigade.app for Windows, its installer and the app, is signed with a timestamped CHAINDESK signature.',
+            prs: [993, 994],
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-11-20',
     version: '0.6.0',
     title: 'Brigade.app everywhere, Snooze and Starter',

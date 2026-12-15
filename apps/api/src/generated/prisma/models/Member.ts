@@ -40,6 +40,8 @@ export type MemberMinAggregateOutputType = {
   chiefPass: boolean | null
   chiefRules: string | null
   timezone: string | null
+  computerReminderAt: Date | null
+  computerRemindedAt: Date | null
 }
 
 export type MemberMaxAggregateOutputType = {
@@ -58,6 +60,8 @@ export type MemberMaxAggregateOutputType = {
   chiefPass: boolean | null
   chiefRules: string | null
   timezone: string | null
+  computerReminderAt: Date | null
+  computerRemindedAt: Date | null
 }
 
 export type MemberCountAggregateOutputType = {
@@ -78,6 +82,8 @@ export type MemberCountAggregateOutputType = {
   chiefRules: number
   chiefRulesRefused: number
   timezone: number
+  computerReminderAt: number
+  computerRemindedAt: number
   _all: number
 }
 
@@ -98,6 +104,8 @@ export type MemberMinAggregateInputType = {
   chiefPass?: true
   chiefRules?: true
   timezone?: true
+  computerReminderAt?: true
+  computerRemindedAt?: true
 }
 
 export type MemberMaxAggregateInputType = {
@@ -116,6 +124,8 @@ export type MemberMaxAggregateInputType = {
   chiefPass?: true
   chiefRules?: true
   timezone?: true
+  computerReminderAt?: true
+  computerRemindedAt?: true
 }
 
 export type MemberCountAggregateInputType = {
@@ -136,6 +146,8 @@ export type MemberCountAggregateInputType = {
   chiefRules?: true
   chiefRulesRefused?: true
   timezone?: true
+  computerReminderAt?: true
+  computerRemindedAt?: true
   _all?: true
 }
 
@@ -229,6 +241,8 @@ export type MemberGroupByOutputType = {
   chiefRules: string | null
   chiefRulesRefused: string[]
   timezone: string | null
+  computerReminderAt: Date | null
+  computerRemindedAt: Date | null
   _count: MemberCountAggregateOutputType | null
   _min: MemberMinAggregateOutputType | null
   _max: MemberMaxAggregateOutputType | null
@@ -270,6 +284,8 @@ export type MemberWhereInput = {
   chiefRules?: Prisma.StringNullableFilter<"Member"> | string | null
   chiefRulesRefused?: Prisma.StringNullableListFilter<"Member">
   timezone?: Prisma.StringNullableFilter<"Member"> | string | null
+  computerReminderAt?: Prisma.DateTimeNullableFilter<"Member"> | Date | string | null
+  computerRemindedAt?: Prisma.DateTimeNullableFilter<"Member"> | Date | string | null
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   computers?: Prisma.ComputerListRelationFilter
@@ -310,6 +326,8 @@ export type MemberOrderByWithRelationInput = {
   chiefRules?: Prisma.SortOrderInput | Prisma.SortOrder
   chiefRulesRefused?: Prisma.SortOrder
   timezone?: Prisma.SortOrderInput | Prisma.SortOrder
+  computerReminderAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  computerRemindedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   organization?: Prisma.OrganizationOrderByWithRelationInput
   user?: Prisma.UserOrderByWithRelationInput
   computers?: Prisma.ComputerOrderByRelationAggregateInput
@@ -354,6 +372,8 @@ export type MemberWhereUniqueInput = Prisma.AtLeast<{
   chiefRules?: Prisma.StringNullableFilter<"Member"> | string | null
   chiefRulesRefused?: Prisma.StringNullableListFilter<"Member">
   timezone?: Prisma.StringNullableFilter<"Member"> | string | null
+  computerReminderAt?: Prisma.DateTimeNullableFilter<"Member"> | Date | string | null
+  computerRemindedAt?: Prisma.DateTimeNullableFilter<"Member"> | Date | string | null
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   computers?: Prisma.ComputerListRelationFilter
@@ -394,6 +414,8 @@ export type MemberOrderByWithAggregationInput = {
   chiefRules?: Prisma.SortOrderInput | Prisma.SortOrder
   chiefRulesRefused?: Prisma.SortOrder
   timezone?: Prisma.SortOrderInput | Prisma.SortOrder
+  computerReminderAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  computerRemindedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.MemberCountOrderByAggregateInput
   _max?: Prisma.MemberMaxOrderByAggregateInput
   _min?: Prisma.MemberMinOrderByAggregateInput
@@ -420,6 +442,8 @@ export type MemberScalarWhereWithAggregatesInput = {
   chiefRules?: Prisma.StringNullableWithAggregatesFilter<"Member"> | string | null
   chiefRulesRefused?: Prisma.StringNullableListFilter<"Member">
   timezone?: Prisma.StringNullableWithAggregatesFilter<"Member"> | string | null
+  computerReminderAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Member"> | Date | string | null
+  computerRemindedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Member"> | Date | string | null
 }
 
 export type MemberCreateInput = {
@@ -438,6 +462,8 @@ export type MemberCreateInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -478,6 +504,8 @@ export type MemberUncheckedCreateInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -514,6 +542,8 @@ export type MemberUpdateInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -554,6 +584,8 @@ export type MemberUncheckedUpdateInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -592,6 +624,8 @@ export type MemberCreateManyInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
 }
 
 export type MemberUpdateManyMutationInput = {
@@ -610,6 +644,8 @@ export type MemberUpdateManyMutationInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type MemberUncheckedUpdateManyInput = {
@@ -630,6 +666,8 @@ export type MemberUncheckedUpdateManyInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type MemberListRelationFilter = {
@@ -673,6 +711,8 @@ export type MemberCountOrderByAggregateInput = {
   chiefRules?: Prisma.SortOrder
   chiefRulesRefused?: Prisma.SortOrder
   timezone?: Prisma.SortOrder
+  computerReminderAt?: Prisma.SortOrder
+  computerRemindedAt?: Prisma.SortOrder
 }
 
 export type MemberMaxOrderByAggregateInput = {
@@ -691,6 +731,8 @@ export type MemberMaxOrderByAggregateInput = {
   chiefPass?: Prisma.SortOrder
   chiefRules?: Prisma.SortOrder
   timezone?: Prisma.SortOrder
+  computerReminderAt?: Prisma.SortOrder
+  computerRemindedAt?: Prisma.SortOrder
 }
 
 export type MemberMinOrderByAggregateInput = {
@@ -709,6 +751,8 @@ export type MemberMinOrderByAggregateInput = {
   chiefPass?: Prisma.SortOrder
   chiefRules?: Prisma.SortOrder
   timezone?: Prisma.SortOrder
+  computerReminderAt?: Prisma.SortOrder
+  computerRemindedAt?: Prisma.SortOrder
 }
 
 export type MemberNullableScalarRelationFilter = {
@@ -1097,6 +1141,8 @@ export type MemberCreateWithoutUserInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountCreateNestedManyWithoutMemberInput
@@ -1135,6 +1181,8 @@ export type MemberUncheckedCreateWithoutUserInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -1202,6 +1250,8 @@ export type MemberScalarWhereInput = {
   chiefRules?: Prisma.StringNullableFilter<"Member"> | string | null
   chiefRulesRefused?: Prisma.StringNullableListFilter<"Member">
   timezone?: Prisma.StringNullableFilter<"Member"> | string | null
+  computerReminderAt?: Prisma.DateTimeNullableFilter<"Member"> | Date | string | null
+  computerRemindedAt?: Prisma.DateTimeNullableFilter<"Member"> | Date | string | null
 }
 
 export type MemberCreateWithoutOrganizationInput = {
@@ -1220,6 +1270,8 @@ export type MemberCreateWithoutOrganizationInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountCreateNestedManyWithoutMemberInput
@@ -1258,6 +1310,8 @@ export type MemberUncheckedCreateWithoutOrganizationInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -1320,6 +1374,8 @@ export type MemberCreateWithoutComputersInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   accounts?: Prisma.AccountCreateNestedManyWithoutMemberInput
@@ -1359,6 +1415,8 @@ export type MemberUncheckedCreateWithoutComputersInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutCreatedByInput
@@ -1410,6 +1468,8 @@ export type MemberUpdateWithoutComputersInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutMemberNestedInput
@@ -1449,6 +1509,8 @@ export type MemberUncheckedUpdateWithoutComputersInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutCreatedByNestedInput
@@ -1484,6 +1546,8 @@ export type MemberCreateWithoutThreadReadsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -1523,6 +1587,8 @@ export type MemberUncheckedCreateWithoutThreadReadsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -1574,6 +1640,8 @@ export type MemberUpdateWithoutThreadReadsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -1613,6 +1681,8 @@ export type MemberUncheckedUpdateWithoutThreadReadsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -1648,6 +1718,8 @@ export type MemberCreateWithoutThreadPinsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -1687,6 +1759,8 @@ export type MemberUncheckedCreateWithoutThreadPinsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -1738,6 +1812,8 @@ export type MemberUpdateWithoutThreadPinsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -1777,6 +1853,8 @@ export type MemberUncheckedUpdateWithoutThreadPinsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -1812,6 +1890,8 @@ export type MemberCreateWithoutSidebarOrdersInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -1851,6 +1931,8 @@ export type MemberUncheckedCreateWithoutSidebarOrdersInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -1902,6 +1984,8 @@ export type MemberUpdateWithoutSidebarOrdersInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -1941,6 +2025,8 @@ export type MemberUncheckedUpdateWithoutSidebarOrdersInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -1976,6 +2062,8 @@ export type MemberCreateWithoutThreadLatersInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2015,6 +2103,8 @@ export type MemberUncheckedCreateWithoutThreadLatersInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -2066,6 +2156,8 @@ export type MemberUpdateWithoutThreadLatersInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -2105,6 +2197,8 @@ export type MemberUncheckedUpdateWithoutThreadLatersInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -2140,6 +2234,8 @@ export type MemberCreateWithoutHomeDismissalsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2179,6 +2275,8 @@ export type MemberUncheckedCreateWithoutHomeDismissalsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -2230,6 +2328,8 @@ export type MemberUpdateWithoutHomeDismissalsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -2269,6 +2369,8 @@ export type MemberUncheckedUpdateWithoutHomeDismissalsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -2304,6 +2406,8 @@ export type MemberCreateWithoutSessionsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2343,6 +2447,8 @@ export type MemberUncheckedCreateWithoutSessionsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutCreatedByInput
@@ -2394,6 +2500,8 @@ export type MemberUpdateWithoutSessionsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -2433,6 +2541,8 @@ export type MemberUncheckedUpdateWithoutSessionsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutCreatedByNestedInput
@@ -2468,6 +2578,8 @@ export type MemberCreateWithoutTasksInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2507,6 +2619,8 @@ export type MemberUncheckedCreateWithoutTasksInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -2558,6 +2672,8 @@ export type MemberUpdateWithoutTasksInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -2597,6 +2713,8 @@ export type MemberUncheckedUpdateWithoutTasksInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -2632,6 +2750,8 @@ export type MemberCreateWithoutSchedulesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2671,6 +2791,8 @@ export type MemberUncheckedCreateWithoutSchedulesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -2722,6 +2844,8 @@ export type MemberUpdateWithoutSchedulesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -2761,6 +2885,8 @@ export type MemberUncheckedUpdateWithoutSchedulesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -2796,6 +2922,8 @@ export type MemberCreateWithoutChiefDecisionsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2835,6 +2963,8 @@ export type MemberUncheckedCreateWithoutChiefDecisionsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -2886,6 +3016,8 @@ export type MemberUpdateWithoutChiefDecisionsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -2925,6 +3057,8 @@ export type MemberUncheckedUpdateWithoutChiefDecisionsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -2960,6 +3094,8 @@ export type MemberCreateWithoutChiefPassesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -2999,6 +3135,8 @@ export type MemberUncheckedCreateWithoutChiefPassesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -3050,6 +3188,8 @@ export type MemberUpdateWithoutChiefPassesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -3089,6 +3229,8 @@ export type MemberUncheckedUpdateWithoutChiefPassesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -3124,6 +3266,8 @@ export type MemberCreateWithoutAccountsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -3163,6 +3307,8 @@ export type MemberUncheckedCreateWithoutAccountsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutCreatedByInput
@@ -3214,6 +3360,8 @@ export type MemberUpdateWithoutAccountsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -3253,6 +3401,8 @@ export type MemberUncheckedUpdateWithoutAccountsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutCreatedByNestedInput
@@ -3288,6 +3438,8 @@ export type MemberCreateWithoutListPinsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -3327,6 +3479,8 @@ export type MemberUncheckedCreateWithoutListPinsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -3378,6 +3532,8 @@ export type MemberUpdateWithoutListPinsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -3417,6 +3573,8 @@ export type MemberUncheckedUpdateWithoutListPinsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -3452,6 +3610,8 @@ export type MemberCreateWithoutDocumentPinsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -3491,6 +3651,8 @@ export type MemberUncheckedCreateWithoutDocumentPinsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -3542,6 +3704,8 @@ export type MemberUpdateWithoutDocumentPinsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -3581,6 +3745,8 @@ export type MemberUncheckedUpdateWithoutDocumentPinsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -3616,6 +3782,8 @@ export type MemberCreateWithoutThemesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -3655,6 +3823,8 @@ export type MemberUncheckedCreateWithoutThemesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -3706,6 +3876,8 @@ export type MemberUpdateWithoutThemesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -3745,6 +3917,8 @@ export type MemberUncheckedUpdateWithoutThemesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -3780,6 +3954,8 @@ export type MemberCreateWithoutThemeChangesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -3819,6 +3995,8 @@ export type MemberUncheckedCreateWithoutThemeChangesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -3870,6 +4048,8 @@ export type MemberUpdateWithoutThemeChangesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -3909,6 +4089,8 @@ export type MemberUncheckedUpdateWithoutThemeChangesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -3944,6 +4126,8 @@ export type MemberCreateWithoutPushNoticesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -3983,6 +4167,8 @@ export type MemberUncheckedCreateWithoutPushNoticesInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -4034,6 +4220,8 @@ export type MemberUpdateWithoutPushNoticesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -4073,6 +4261,8 @@ export type MemberUncheckedUpdateWithoutPushNoticesInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -4108,6 +4298,8 @@ export type MemberCreateWithoutPlaybookInstallationsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   organization: Prisma.OrganizationCreateNestedOneWithoutMembersInput
   user: Prisma.UserCreateNestedOneWithoutMembersInput
   computers?: Prisma.ComputerCreateNestedManyWithoutMemberInput
@@ -4147,6 +4339,8 @@ export type MemberUncheckedCreateWithoutPlaybookInstallationsInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
   computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutMemberInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutMemberInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutStartedByInput
@@ -4198,6 +4392,8 @@ export type MemberUpdateWithoutPlaybookInstallationsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
@@ -4237,6 +4433,8 @@ export type MemberUncheckedUpdateWithoutPlaybookInstallationsInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -4273,6 +4471,8 @@ export type MemberCreateManyUserInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
 }
 
 export type MemberUpdateWithoutUserInput = {
@@ -4291,6 +4491,8 @@ export type MemberUpdateWithoutUserInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutMemberNestedInput
@@ -4329,6 +4531,8 @@ export type MemberUncheckedUpdateWithoutUserInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -4366,6 +4570,8 @@ export type MemberUncheckedUpdateManyWithoutUserInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type MemberCreateManyOrganizationInput = {
@@ -4385,6 +4591,8 @@ export type MemberCreateManyOrganizationInput = {
   chiefRules?: string | null
   chiefRulesRefused?: Prisma.MemberCreatechiefRulesRefusedInput | string[]
   timezone?: string | null
+  computerReminderAt?: Date | string | null
+  computerRemindedAt?: Date | string | null
 }
 
 export type MemberUpdateWithoutOrganizationInput = {
@@ -4403,6 +4611,8 @@ export type MemberUpdateWithoutOrganizationInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   user?: Prisma.UserUpdateOneRequiredWithoutMembersNestedInput
   computers?: Prisma.ComputerUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutMemberNestedInput
@@ -4441,6 +4651,8 @@ export type MemberUncheckedUpdateWithoutOrganizationInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   computers?: Prisma.ComputerUncheckedUpdateManyWithoutMemberNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutMemberNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutStartedByNestedInput
@@ -4478,6 +4690,8 @@ export type MemberUncheckedUpdateManyWithoutOrganizationInput = {
   chiefRules?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   chiefRulesRefused?: Prisma.MemberUpdatechiefRulesRefusedInput | string[]
   timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  computerReminderAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  computerRemindedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 
@@ -4682,6 +4896,8 @@ export type MemberSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   chiefRules?: boolean
   chiefRulesRefused?: boolean
   timezone?: boolean
+  computerReminderAt?: boolean
+  computerRemindedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   computers?: boolean | Prisma.Member$computersArgs<ExtArgs>
@@ -4723,6 +4939,8 @@ export type MemberSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
   chiefRules?: boolean
   chiefRulesRefused?: boolean
   timezone?: boolean
+  computerReminderAt?: boolean
+  computerRemindedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["member"]>
@@ -4745,6 +4963,8 @@ export type MemberSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
   chiefRules?: boolean
   chiefRulesRefused?: boolean
   timezone?: boolean
+  computerReminderAt?: boolean
+  computerRemindedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["member"]>
@@ -4767,9 +4987,11 @@ export type MemberSelectScalar = {
   chiefRules?: boolean
   chiefRulesRefused?: boolean
   timezone?: boolean
+  computerReminderAt?: boolean
+  computerRemindedAt?: boolean
 }
 
-export type MemberOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "userId" | "role" | "createdAt" | "removingAt" | "notify" | "suggestions" | "autoMerge" | "previewMachines" | "chiefAnswers" | "chiefAuto" | "chiefAutoChangedAt" | "chiefPass" | "chiefRules" | "chiefRulesRefused" | "timezone", ExtArgs["result"]["member"]>
+export type MemberOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "userId" | "role" | "createdAt" | "removingAt" | "notify" | "suggestions" | "autoMerge" | "previewMachines" | "chiefAnswers" | "chiefAuto" | "chiefAutoChangedAt" | "chiefPass" | "chiefRules" | "chiefRulesRefused" | "timezone" | "computerReminderAt" | "computerRemindedAt", ExtArgs["result"]["member"]>
 export type MemberInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -4893,6 +5115,16 @@ export type $MemberPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
      * Their timezone (IANA), as their browser said it: their pass runs in their morning.
      */
     timezone: string | null
+    /**
+     * They reached onboarding's computer step on a phone (src/finish-on-computer.ts): when the one
+     * reminder to finish on a computer is due, unless their teammates can run by then. Cleared once
+     * sent or no longer needed.
+     */
+    computerReminderAt: Date | null
+    /**
+     * When that reminder went (or was no longer needed): never another.
+     */
+    computerRemindedAt: Date | null
   }, ExtArgs["result"]["member"]>
   composites: {}
 }
@@ -5353,6 +5585,8 @@ export interface MemberFieldRefs {
   readonly chiefRules: Prisma.FieldRef<"Member", 'String'>
   readonly chiefRulesRefused: Prisma.FieldRef<"Member", 'String[]'>
   readonly timezone: Prisma.FieldRef<"Member", 'String'>
+  readonly computerReminderAt: Prisma.FieldRef<"Member", 'DateTime'>
+  readonly computerRemindedAt: Prisma.FieldRef<"Member", 'DateTime'>
 }
     
 

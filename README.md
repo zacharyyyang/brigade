@@ -7,8 +7,6 @@
   Brigade is an open source, self-hosted alternative to Grok Bot.
 </p>
 
-
-
 <p align="center">
   <a href="https://www.brigade.lol"><strong>Website</strong></a> &middot;
   <!-- <a href="https://demo.brigade.lol"><strong>Live demo</strong></a> &middot; -->
@@ -409,8 +407,8 @@ How Brigade compares with the tools people weigh it against, with sources:
 - [Brigade vs Manus](https://www.brigade.lol/compare/manus) and
   [vs Relevance AI](https://www.brigade.lol/compare/relevance-ai): agents billed in credits, versus your own Claude or
   ChatGPT plan
-- [Brigade vs Paperclip](https://www.brigade.lol/compare/paperclip): governing agents as a board, versus approving
-  the actions themselves
+- [Brigade vs Paperclip](https://www.brigade.lol/compare/paperclip): agents governed as a board on your own server,
+  versus teammates your team works with in threads
 - [Brigade vs Lindy](https://www.brigade.lol/compare/lindy) and [vs Sintra](https://www.brigade.lol/compare/sintra):
   credits on a second bill, versus your own Claude or ChatGPT plan
 - [Brigade vs Polsia](https://www.brigade.lol/compare/polsia): a company run overnight for a share of revenue, versus

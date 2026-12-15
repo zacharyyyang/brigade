@@ -2,6 +2,7 @@
 import {
   type Effort,
   TeammateHarness,
+  loginOf,
   modelLabel,
   playbookApprovalOf,
   type FolderRule,
@@ -28,6 +29,7 @@ import type {
   ChiefDecisionView,
   GoalView,
   PullReview,
+  ResumeUsagePausedResult,
   RunOutcome,
   ReviewPolicy,
   SkillProposalPayload,
@@ -52,15 +54,33 @@ export class ApiError extends Error {
   }
 }
 
+/** The header that makes a call one workspace's, whatever the session shows (src/scope.ts in the API). */
+export const WORKSPACE_PIN_HEADER = 'x-brigade-workspace'
+
+/**
+ * The workspace this page's calls are bound to: an installed app's window in Brigade.app
+ * (/app/apps/window?workspace=…, docs/apps.md) works in the workspace the app came from, even
+ * when the session shows another one, or switches while the window is open.
+ */
+export function pinnedWorkspace(location?: { pathname: string; search: string }) {
+  const where = location ?? (typeof window === 'undefined' ? undefined : window.location)
+  if (!where || where.pathname !== '/app/apps/window') return undefined
+  return new URLSearchParams(where.search).get('workspace') || undefined
+}
+
 /** Call the Brigade API with the session cookie. */
 export async function api<T = unknown>(
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
+  const pinned = pinnedWorkspace()
   const response = await fetch(`${API_URL}/api${path}`, {
     method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
     credentials: 'include',
-    headers: init.body === undefined ? {} : { 'content-type': 'application/json' },
+    headers: {
+      ...(init.body !== undefined && { 'content-type': 'application/json' }),
+      ...(pinned && { [WORKSPACE_PIN_HEADER]: pinned }),
+    },
     body: init.body === undefined ? null : JSON.stringify(init.body),
   })
   if (response.status === 204) return undefined as T
@@ -216,6 +236,41 @@ export function blobOfDataUrl(dataUrl: string): Blob {
 export async function uploadToLibrary(path: string, file: File): Promise<LibraryFile> {
   const upload = await uploadFile('library', file, { name: path })
   return api<LibraryFile>('/library/files', { body: { path, uploadId: upload.id } })
+}
+
+/**
+ * A new library file at the first free path of `pathFor(1)`, `pathFor(2)`…: skips those in
+ * `taken`, and tries the next when the API answers 409 (a file made there meanwhile), so it never
+ * replaces one. `save` writes it create-only at a path.
+ */
+export async function createInLibrary(
+  pathFor: (n: number) => string,
+  taken: ReadonlySet<string>,
+  save: (path: string) => Promise<LibraryFile>,
+): Promise<LibraryFile> {
+  for (let n = 1, tries = 0; tries < 20; n++) {
+    const path = pathFor(n)
+    if (taken.has(path)) continue
+    tries++
+    try {
+      return await save(path)
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 409)) throw e
+    }
+  }
+  throw new Error('No free name was found for it. Try again.')
+}
+
+/** A copy of a file's bytes as a new library file, at the first free path (createInLibrary). */
+export async function uploadNewToLibrary(
+  file: File,
+  pathFor: (n: number) => string,
+  taken: ReadonlySet<string>,
+): Promise<LibraryFile> {
+  const upload = await uploadFile('library', file, { name: pathFor(1) })
+  return createInLibrary(pathFor, taken, (path) =>
+    api<LibraryFile>('/library/files', { body: { path, uploadId: upload.id, createOnly: true } }),
+  )
 }
 
 /**
@@ -532,6 +587,7 @@ export type Teammate = {
   permissionPolicy: { connectorWrites?: 'allow' | 'ask' | 'deny' } | null
   caps: Caps | null
   libraryAccess?: 'read' | 'read_write'
+  defaultBrowserProfileId?: string | null
   createdAt: string
 }
 
@@ -658,6 +714,8 @@ export type SidebarChild = {
   unread: boolean
   /** Its preview is starting or running, on a computer that is up. */
   previewRunning?: boolean
+  /** Where it runs: the workspace computer, or a member's own machine. Missing from an older API. */
+  computer?: { kind: string; name: string }
   /** When its next wake-up fires (a teammate checks on something then), while one is pending. */
   wakeAt?: string | null
   /** Its own child threads, for a thread under a list's row (lib/list-groups.ts). */
@@ -702,6 +760,15 @@ export type ThreadChild = {
   tickets: { id: string; type: string; title: string; createdAt: string }[]
 }
 
+/** A side chat beside a thread (docs/side-panel.md): `used` once a message was sent in it. */
+export type SideChatSummary = {
+  id: string
+  title: string
+  status: string
+  createdAt: string
+  used: boolean
+}
+
 export type Thread = Omit<ThreadSummary, 'teammates' | 'replies' | 'lastReplyAt'> & {
   /** Its latest goal (docs/goals.md), for its banner; null when it never had one. */
   goal?: GoalView | null
@@ -711,8 +778,22 @@ export type Thread = Omit<ThreadSummary, 'teammates' | 'replies' | 'lastReplyAt'
   private: boolean
   /** How hard its teammates think, from the next turn on; null: the harness's default. */
   effort: Effort | null
+  /** The harness and model its starting teammate runs on in it, from the next turn on; null: its own. */
+  harness: string | null
+  model: string | null
+  /** Shared browser profile explicitly chosen for this thread; null inherits the teammate's default. */
+  browserProfileId?: string | null
+  /** Explicitly forces the teammate's private browser, overriding its default shared profile. */
+  browserPrivate?: boolean
+  browserProfile?: { id: string; name: string; oneThreadAtATime: boolean } | null
   controlledByMemberId: string | null
   mayPrompt: boolean
+  /**
+   * Whether this member may open a terminal in it now: on the cloud computer when they may take
+   * control (with or without it), on a member's own computer when it is theirs. Unset from an
+   * older API.
+   */
+  mayTerminal?: boolean
   lastSeq: number
   /** In a child a person talked with: when its last message goes to the parent, unless sent sooner. */
   reportDueAt: string | null
@@ -720,7 +801,15 @@ export type Thread = Omit<ThreadSummary, 'teammates' | 'replies' | 'lastReplyAt'
   doneBy?: string | null
   /** The choices card a person dismissed without picking: it and those before it are closed. */
   choicesDismissedSeq?: number | null
-  teammate: { id: string; name: string; title: string; harness: string; model: string | null }
+  teammate: {
+    id: string
+    name: string
+    title: string
+    harness: string
+    model: string | null
+    defaultBrowserProfileId?: string | null
+    defaultBrowserProfile?: { id: string; name: string; oneThreadAtATime: boolean } | null
+  }
   teammates: {
     joinedAt: string
     lastTurnAt: string
@@ -735,7 +824,13 @@ export type Thread = Omit<ThreadSummary, 'teammates' | 'replies' | 'lastReplyAt'
     online: boolean
     restarting: boolean
   }
-  account: { id: string; label: string; status: string } | null
+  account: {
+    id: string
+    label: string
+    status: string
+    /** The model Claude Code ran on it when asked for none; unset from an older API. */
+    defaultModel?: string | null
+  } | null
   origin: 'member' | 'trigger' | 'schedule' | 'child'
   trigger: { id: string; label: string; event: string } | null
   schedule: { id: string; title: string } | null
@@ -745,6 +840,13 @@ export type Thread = Omit<ThreadSummary, 'teammates' | 'replies' | 'lastReplyAt'
   followers: { id: string; title: string }[]
   /** Its child threads, newest first. */
   children: ThreadChild[]
+  /**
+   * A side chat (docs/side-panel.md): a conversation beside its parent (`parent`), in a tab of
+   * the parent's panel. An older API says nothing: none.
+   */
+  side?: boolean
+  /** Its side chats, oldest first, each a tab of its panel. An older API sends none. */
+  sideChats?: SideChatSummary[]
   /** Chief's answers in the person's name here (docs/chief-answers.md), each beside its note. */
   chiefDecisions?: ChiefDecisionView[]
   /** Schedules whose runs report here, as its children. */
@@ -829,10 +931,18 @@ export type Schedule = {
   recentRuns: { id: string; outcome: RunOutcome; createdAt: string }[]
   /** The thread its runs report to, as its children; null: each run is a thread of its own. */
   parentSession: { id: string; title: string } | null
+  /** The harness and model its runs start on; null: the teammate's own. */
+  harness: Teammate['harness'] | null
+  model: string | null
+  /** How hard its runs think; null: the harness's default. */
+  effort: Effort | null
+  /** Silent: its runs stay out of the sidebar until a person takes part or one needs a person. */
+  quiet: boolean
 }
 
 export type AccountLogin = {
-  state: 'starting' | 'open_url' | 'verifying' | 'done' | 'failed'
+  /** installing: its computer installs the vendor's CLI first, once, before the link. */
+  state: 'starting' | 'installing' | 'open_url' | 'verifying' | 'done' | 'failed'
   url?: string
   userCode?: string
   flow?: 'paste' | 'device'
@@ -841,8 +951,15 @@ export type AccountLogin = {
 
 export type Account = {
   id: string
-  provider: 'claude_code' | 'codex' | 'antigravity'
+  provider: 'claude_code' | 'codex' | 'antigravity' | 'openrouter' | 'endpoint'
   source: 'machine' | 'brigade'
+  /** An OpenAI-compatible endpoint's address and the models it listed at its sign-in. */
+  endpoint?: { baseUrl: string; models: string[] } | null
+  /**
+   * AI included's account (provider openrouter): it runs the included models only, Claude Code's
+   * and Codex's own included model too (accountRuns, runningAccounts).
+   */
+  included?: boolean
   label: string
   email: string | null
   plan: string | null
@@ -850,6 +967,15 @@ export type Account = {
   exhaustedUntil: string | null
   isDefault: boolean
   lastUsage: { window: string; utilization: number; resetsAt: string | null }[] | null
+  /** When lastUsage was read (ISO). */
+  lastUsageAt?: string | null
+  /** The model Claude Code ran on it when asked for none (its own default); unset until one ran. */
+  defaultModel?: string | null
+  /**
+   * Its subscription, by the id of one of its logins: a subscription signed in on several
+   * computers is one row per computer, and shows once. Unset from an older API.
+   */
+  subscription?: string
   computer: { id: string; name: string; kind: 'cloud' | 'member_machine' }
   login: AccountLogin | null
   /** Added by the signed-in member. */
@@ -858,6 +984,8 @@ export type Account = {
   shared: boolean
   /** Who added it. */
   addedBy: string
+  /** Paused threads waiting on a usage limit for this account's provider that the member can resume. */
+  pausedThreads?: number
 }
 
 export type ComputersResponse = {
@@ -908,13 +1036,23 @@ export async function openStripe(address: () => Promise<string>) {
   }
 }
 
-/** Stripe Checkout for the workspace's Cloud plan: opens it, coming back to `from` after. */
+/**
+ * Stripe Checkout for the workspace's Cloud plan: opens it, coming back to `from` after. Max
+ * (`cloud`), Your own AI (`starter`) or AI included (`included`).
+ */
 export function subscribeToCloud(
   from: 'billing' | 'onboarding' = 'billing',
-  tier: 'cloud' | 'starter' = 'cloud',
+  tier: 'cloud' | 'starter' | 'included' = 'cloud',
 ) {
   return openStripe(
     async () => (await api<{ url: string }>('/billing/checkout', { body: { from, tier } })).url,
+  )
+}
+
+// Stripe collects the card before the trial starts. Open the tab during the click.
+export function startTrial(from: 'billing' | 'onboarding') {
+  return openStripe(
+    async () => (await api<{ url: string }>(`/billing/trial?from=${from}`, { method: 'POST' })).url,
   )
 }
 
@@ -971,6 +1109,7 @@ export type Connection = {
     | 'google_search_console'
     | 'google_analytics'
     | 'google_ads'
+    | 'google_play'
     | 'meta_ads'
     | 'stripe'
     | 'github'
@@ -1224,6 +1363,14 @@ export type ConnectionCall = {
   teammate: { name: string }
 }
 
+/** A computer's routines that did not run while it was off: the latest missed firing of each. */
+export type OfflineRunsPayload = {
+  computerId: string
+  missed: { scheduleId: string; title: string; dueAt: string; due: string }[]
+  /** Brigade Cloud is sold here: it keeps routines running while the computer is off. */
+  cloudOffer: boolean
+}
+
 export type Ticket = {
   id: string
   type: 'approval' | 'question' | 'request' | 'sign_in' | 'cap' | 'usage_limit' | 'disk_full'
@@ -1236,6 +1383,8 @@ export type Ticket = {
     target?: string
     input?: unknown
     resetsAt?: string
+    /** usage_limit: what the provider said when it refused the turn. */
+    message?: string
     reason?: string
     /** A mission action's draft to approve before its deadline (docs/missions.md). */
     missionAction?: {
@@ -1270,9 +1419,13 @@ export type Ticket = {
     limit?: number
     used?: number
     accountId?: string
+    provider?: Account['provider']
     memberId?: string
     triggerId?: string
     pullRequest?: { repository: string; number: number }
+    /** Routines a computer that was off missed (apps/api/src/offline-runs.ts). */
+    offlineRuns?: OfflineRunsPayload
+    scheduleIds?: string[]
     /** A credential's ticket: use one, grant one, keep one a teammate saved, or change one. */
     credentialAction?: 'use' | 'grant' | 'create' | 'update'
     credentialId?: string
@@ -1293,7 +1446,10 @@ export type Ticket = {
     id: string
     title: string
     origin: 'member' | 'trigger' | 'schedule' | 'child'
+    status?: string
+    accountId?: string | null
     startedByMemberId: string
+    othersMayPrompt?: boolean
     projectId: string | null
     /** A child thread's parent: out of the sidebar, its ticket marks the parent there. */
     parentId: string | null
@@ -1306,7 +1462,7 @@ export type Ticket = {
     archivedAt: string | null
     /** Its thread (a child's: its parent) put away for later by this member: none waits on them. */
     laterAt?: string | null
-    teammate: { id: string; name: string }
+    teammate: { id: string; name: string; harness?: string; model?: string | null }
     /** Where it runs, and who has taken it over: Home's takeover from a ticket. */
     computer?: { kind: string }
     controlledByMemberId?: string | null
@@ -1318,13 +1474,39 @@ export type Ticket = {
   playbook?: { id: string; name: string; count: number; yours: number } | null
 }
 
+/** Which login provider a usage-limit ticket belongs to. */
+export function usageLimitProvider(t: Ticket): Account['provider'] {
+  if (t.payload.provider) return t.payload.provider
+  const harness = TeammateHarness.safeParse(t.session?.teammate.harness)
+  if (harness.success) return loginOf(harness.data, t.session?.teammate.model ?? null)
+  return 'claude_code'
+}
+
 /**
  * What a ticket is one item of, wherever things waiting on a person are listed or counted
- * (Home, the sidebar's count, the badge): itself, or its playbook's approvals, all as one.
+ * (Home, the sidebar's count, the badge): itself, its playbook's approvals all as one, or
+ * a provider's usage-limit pauses all as one.
  */
 export const waitingItemKey = (t: Ticket) => {
   const playbook = playbookApprovalOf(t)
-  return playbook ? `playbook:${playbook.installationId}` : `ticket:${t.id}`
+  if (playbook) return `playbook:${playbook.installationId}`
+  if (t.type === 'usage_limit') return `usage_limit:${usageLimitProvider(t)}`
+  return `ticket:${t.id}`
+}
+
+/** Clear out-of-usage marks and resume paused threads for an account or provider. */
+export const resumeUsagePaused = (input: { accountId?: string; provider?: Account['provider'] }) =>
+  api<ResumeUsagePausedResult>('/accounts/resume-paused', { body: input })
+
+/** One-line summary of a bulk usage-limit resume for status banners. */
+export function resumeSummary(result: ResumeUsagePausedResult) {
+  if (result.total === 0) {
+    if (result.offline > 0)
+      return `${result.offline} paused ${result.offline === 1 ? 'thread' : 'threads'} on an offline computer`
+    return 'Usage marked as back'
+  }
+  const base = result.total === 1 ? 'Resumed 1 thread' : `Resuming ${result.total} threads`
+  return result.offline > 0 ? `${base} · ${result.offline} offline` : base
 }
 
 /** A pull request that waits on a person, from /pulls/attention, with where its review stands. */
@@ -1468,6 +1650,16 @@ export const isViewer = (me: Me) => me.role === 'viewer'
 export const credentialManagersOnly = (t: Ticket) =>
   t.payload.credentialAction === 'grant' || t.payload.credentialAction === 'update'
 
+/** Whether this member may write in / resume this ticket's thread (mirrors API's mayWrite). */
+export function mayPromptTicketSession(session: NonNullable<Ticket['session']>, me: Me): boolean {
+  if (me.role === 'viewer') return false
+  return (
+    session.startedByMemberId === me.memberId ||
+    Boolean(session.othersMayPrompt) ||
+    session.computer?.kind === 'cloud'
+  )
+}
+
 /** Whether an open ticket waits on this member: the same rules that give them actions below. */
 export function waitsOn(t: Ticket, me: Me) {
   if (t.status !== 'open' || t.session?.archivedAt || t.session?.laterAt) return false
@@ -1497,7 +1689,11 @@ export const harnessLabel = (harness: string) =>
       ? 'Pi'
       : harness === 'antigravity'
         ? 'Antigravity'
-        : 'Claude'
+        : harness === 'openrouter'
+          ? 'OpenRouter'
+          : harness === 'endpoint'
+            ? 'OpenAI-compatible'
+            : 'Claude'
 
 /**
  * What a teammate runs on, as people name it: its model ("Opus 5.5"), else the
@@ -1560,7 +1756,7 @@ export type { ProjectSummary }
 /** A project as rows that belong to one name it. */
 export type ProjectRef = { id: string; name: string; icon: string | null; logo?: string | null }
 
-/** A project page's data: its repositories with their saved previews, and its week. */
+/** A project page's data: its repositories with their saved previews, memory and file count. */
 export type ProjectDetail = ProjectSummary & {
   brief: string
   /** The website the project is about. */
@@ -1571,13 +1767,10 @@ export type ProjectDetail = ProjectSummary & {
   reviewPolicy: ReviewPolicy
   repositories: {
     repository: string
-    /** Null when GitHub could not be asked. */
-    reachable: boolean | null
     preview: { command: string; cwd: string | null; port: number } | null
   }[]
   memory: { documentId: string; lines: number } | null
   files: number
-  week: { threads: number; merged: number; workingHours: number }
 }
 
 /** `?project=` for a list: a project's id, "none", or nothing for all. */

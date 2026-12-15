@@ -12,7 +12,6 @@ import {
 import { HTTPException } from 'hono/http-exception'
 import { audit, type Actor } from './audit.js'
 import { projectLogoKey } from './bucket.js'
-import { projectWorkingSeconds } from './caps.js'
 import { prisma, type ScopedDb } from './db.js'
 import { workspaceRepositories } from './git.js'
 import { hubs, projectsUpdated } from './hub.js'
@@ -80,44 +79,33 @@ export async function listProjects(db: ScopedDb, repository?: string) {
   return rows.map(summary)
 }
 
-/** A project with its repositories, each with its saved preview, and what fills its overview. */
-export async function getProject(db: ScopedDb, scope: WorkspaceScope, id: string) {
-  const project = await db.project.findFirst({
-    where: { id },
-    include: { repositories: { orderBy: { repository: 'asc' } } },
-  })
+/** A project with its repositories, each with its saved preview, and what fills its header and settings. */
+export async function getProject(db: ScopedDb, id: string) {
+  const [project, memory] = await Promise.all([
+    db.project.findFirst({
+      where: { id },
+      include: { repositories: { orderBy: { repository: 'asc' } } },
+    }),
+    readMemory(db, { kind: 'project_memory', projectId: id }),
+  ])
   if (!project) throw new HTTPException(404, { message: 'Project not found' })
   const names = project.repositories.map((r) => r.repository)
-  const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000)
-  const [reachable, recipes, memory, files, connections, threadsThisWeek, merged, seconds] =
-    await Promise.all([
-      // Null when GitHub could not be asked: then nothing is marked unreachable.
-      names.length
-        ? workspaceRepositories(db, scope)
-            .then((list) => new Set(list.map((r) => r.repository)))
-            .catch(() => null)
-        : Promise.resolve(null),
-      db.previewRecipe.findMany({ where: { repository: { in: names } } }),
-      readMemory(db, { kind: 'project_memory', projectId: project.id }),
-      project.folder
-        ? db.document.count({
-            where: { kind: 'library', deletedAt: null, path: { startsWith: `${project.folder}/` } },
-          })
-        : Promise.resolve(0),
-      db.connection.findMany({
-        where: { id: { in: project.preferredConnectionIds }, status: { not: 'removed' } },
-        select: { id: true, label: true, kind: true },
-      }),
-      db.session.count({ where: { projectId: project.id, createdAt: { gte: weekAgo } } }),
-      db.pullRequest.count({
-        where: {
-          state: 'merged',
-          updatedAt: { gte: weekAgo },
-          OR: [{ repository: { in: names } }, { session: { projectId: project.id } }],
-        },
-      }),
-      projectWorkingSeconds(db, project.id, weekAgo),
-    ])
+  const [recipes, files, connections] = await Promise.all([
+    names.length
+      ? db.previewRecipe.findMany({ where: { repository: { in: names } } })
+      : Promise.resolve([]),
+    project.folder
+      ? db.document.count({
+          where: { kind: 'library', deletedAt: null, path: { startsWith: `${project.folder}/` } },
+        })
+      : Promise.resolve(0),
+    project.preferredConnectionIds.length
+      ? db.connection.findMany({
+          where: { id: { in: project.preferredConnectionIds }, status: { not: 'removed' } },
+          select: { id: true, label: true, kind: true },
+        })
+      : Promise.resolve([]),
+  ])
   return {
     ...summary(project),
     brief: project.brief,
@@ -130,7 +118,6 @@ export async function getProject(db: ScopedDb, scope: WorkspaceScope, id: string
       const recipe = row ? PreviewRecipe.safeParse(row.recipe) : null
       return {
         repository,
-        reachable: reachable ? reachable.has(repository) : null,
         preview: recipe?.success
           ? { command: recipe.data.command, cwd: recipe.data.cwd || null, port: recipe.data.port }
           : null,
@@ -143,7 +130,6 @@ export async function getProject(db: ScopedDb, scope: WorkspaceScope, id: string
         }
       : null,
     files,
-    week: { threads: threadsThisWeek, merged, workingHours: Math.round(seconds / 360) / 10 },
   }
 }
 

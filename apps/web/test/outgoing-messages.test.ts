@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Outgoing } from '../components/queued-messages'
-import { expireAttempt, inThread, outgoingOf, updateOutgoing } from '../lib/outgoing-messages'
+import {
+  expireAttempt,
+  inThread,
+  outgoingOf,
+  showNotThrough,
+  updateOutgoing,
+} from '../lib/outgoing-messages'
+import { STALE_HIDDEN_MS, shouldReconnectOnVisible, threadSync } from '../lib/use-thread-events'
 
 const message = (messageId: string): Outgoing => ({
   messageId,
@@ -63,4 +70,74 @@ test('a message sent during a turn shows in the thread, as one sent to an idle t
   assert.equal(inThread({ ...sent, state: 'unsent' }), true)
   // Going with its thread to another computer: above the composer until the thread is there.
   assert.equal(inThread({ ...sent, state: 'moving', movingTo: 'My Mac' }), false)
+})
+
+// A message marked failed while the thread was closed or disconnected holds its error until the
+// server's fresh events arrive; one the API refused (`unsent`) shows its error immediately.
+test('showNotThrough holds failed alerts until fresh events are in, but shows unsent at once', () => {
+  const failed: Outgoing = { ...message('m5'), state: 'failed' }
+  const unsent: Outgoing = { ...message('m6'), state: 'unsent', error: 'Offline' }
+  const sent: Outgoing = { ...message('m7'), state: 'sent' }
+  assert.equal(showNotThrough(failed, false), false)
+  assert.equal(showNotThrough(failed, true), true)
+  assert.equal(showNotThrough(unsent, false), true)
+  assert.equal(showNotThrough(unsent, true), true)
+  assert.equal(showNotThrough(sent, false), false)
+  assert.equal(showNotThrough(sent, true), false)
+})
+
+// Reopening a thread from `shownLast` renders the cached snapshot at once (`loaded`) without
+// treating it as up to date (`fresh`) until the latest page or socket replay lands.
+test('threadSync distinguishes cached shownLast snapshots from fresh server events', () => {
+  const sync = threadSync()
+  // Hydrated from shownLast: loaded at once, not yet fresh.
+  sync.openPage(1, 10, false)
+  assert.deepEqual(
+    sync.onEvents((seq) => seq <= 10),
+    { loaded: true, fresh: false, pageEnd: 10 },
+  )
+
+  // Latest page arrives from the server: now fresh.
+  sync.openPage(1, 12, true)
+  assert.deepEqual(
+    sync.onEvents((seq) => seq <= 12),
+    { loaded: true, fresh: true, pageEnd: 12 },
+  )
+
+  // Socket drops after having been open: stale until reconnect replay finishes, even if older
+  // pages load meanwhile.
+  sync.onSocketOpen()
+  assert.deepEqual(sync.onSocketDrop(), { loaded: true, fresh: false, pageEnd: 12 })
+  assert.deepEqual(
+    sync.onEvents((seq) => seq <= 12),
+    { loaded: true, fresh: false, pageEnd: 12 },
+  )
+
+  // Reconnect replay completes (end-of-subscribe `thread.updated` with `computer`): fresh again.
+  assert.deepEqual(sync.onSubscribed(), { loaded: true, fresh: true, pageEnd: 12 })
+})
+
+test('threadSync handles cached snapshot when HTTP events fail and socket replays instead', () => {
+  const sync = threadSync()
+  sync.openPage(1, 10, false)
+  sync.onEvents((seq) => seq <= 10)
+  assert.equal(sync.state().fresh, false)
+  // Subscribe replays events after 10 and finishes with `thread.updated` (`computer`).
+  assert.deepEqual(sync.onSubscribed(), { loaded: true, fresh: true, pageEnd: 10 })
+})
+
+test('threadSync does not clear fresh if a socket never opened', () => {
+  const sync = threadSync()
+  sync.openPage(1, 0, true)
+  assert.equal(sync.state().fresh, true)
+  assert.equal(sync.onSocketDrop().fresh, true)
+})
+
+test('shouldReconnectOnVisible reconnects when closed or hidden long enough to go stale', () => {
+  assert.equal(shouldReconnectOnVisible(undefined, 0), false)
+  assert.equal(shouldReconnectOnVisible(WebSocket.OPEN, 1_000), false)
+  assert.equal(shouldReconnectOnVisible(WebSocket.CONNECTING, 1_000), false)
+  assert.equal(shouldReconnectOnVisible(WebSocket.CLOSED, 1_000), true)
+  assert.equal(shouldReconnectOnVisible(WebSocket.CLOSING, 1_000), true)
+  assert.equal(shouldReconnectOnVisible(WebSocket.OPEN, STALE_HIDDEN_MS), true)
 })

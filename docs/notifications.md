@@ -36,7 +36,9 @@ in the dashboard.
   most. Today's Needs you shows the card itself, picked or dismissed there as in
   the thread.
 - **A routine waits on its owner** when its last firing could not start (unless
-  the question ticket it opened is still open: that ticket is the item), or its
+  the question ticket it opened is still open: that ticket is the item; for a
+  computer that was off, its computer's ticket, one for all the routines it
+  missed), or its
   latest run failed (with the same wait after a passing error), until it runs
   again or is paused. One item per routine ("Routine Morning digest failed").
 - **Sparse.**

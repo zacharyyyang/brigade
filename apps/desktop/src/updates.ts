@@ -2,12 +2,14 @@
 // latest-linux.yml of the latest release (app-update.yml, written by electron-builder, says
 // where), downloads a newer Brigade.app and installs it on restart. Checked at launch and every
 // six hours; from the menu, every outcome shows: the menu closes on the click, so the item's own
-// text would go unseen. A newer version found then asks to restart now.
+// text would go unseen. A newer version found then asks to restart now. Once one is downloaded,
+// the dashboard shows a card to restart too (its sidebar, `update` in the bridge).
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { ctx } from './context.js'
 import { alert, confirm } from './dialogs.js'
 import { stopForQuit } from './lifecycle.js'
+import { dashboardContents } from './windows.js'
 
 const EVERY_MS = 6 * 60 * 60_000
 
@@ -29,9 +31,15 @@ export function menuItem() {
   }
 }
 
+/** The version downloaded and waiting for a restart, for the dashboard's card; null before. */
+export function readyVersion() {
+  return state.phase === 'ready' ? state.version : null
+}
+
 function set(next: State) {
   state = next
   ctx.refreshMenu()
+  dashboardContents()?.send('brigade:update', readyVersion())
 }
 
 /** The runner stops, then the new version starts in this one's place. */

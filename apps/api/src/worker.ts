@@ -122,7 +122,13 @@ export class Api extends DurableObject<Env> {
  * here), not of an object: a client of its own for each run, as connections cannot outlive it,
  * and its failures counted in the Api object, where the checks run.
  */
-async function stateless<T>(env: Env, ctx: ExecutionContext, fn: () => Promise<T>) {
+async function stateless<T>(
+  env: Env,
+  ctx: ExecutionContext,
+  fn: () => Promise<T>,
+  /** Work its result leaves under way on the client (a streamed AI included call), waited for. */
+  lingering: (result: T) => Promise<unknown> | undefined = () => undefined,
+) {
   const [{ newPrismaClient, withPrismaClient }, { withFailureSink }] = await Promise.all([
     import('./db.js'),
     import('./ops/failures.js'),
@@ -132,15 +138,25 @@ async function stateless<T>(env: Env, ctx: ExecutionContext, fn: () => Promise<T
     idleTimeoutMillis: 1_000,
   })
   const failures: Failure[] = []
+  let left: Promise<unknown> | undefined
   try {
-    return await withPrismaClient(client, () =>
+    const result = await withPrismaClient(client, () =>
       withFailureSink((failure) => failures.push(failure), fn),
     )
+    left = lingering(result)
+    return result
   } finally {
     ctx.waitUntil(
       Promise.all([
-        // Its analytics events (src/analytics.ts) first: their lookups use the client.
-        withPrismaClient(client, () => import('./analytics.js').then((a) => a.flushAnalytics()))
+        // Its analytics events (src/analytics.ts) first: their lookups use the client. After what
+        // the result left under way, which still uses it.
+        Promise.resolve(left)
+          .catch(() => undefined)
+          .then(() =>
+            withPrismaClient(client, () =>
+              import('./analytics.js').then((a) => a.flushAnalytics()),
+            ),
+          )
           .catch(() => undefined)
           .then(() => client.$disconnect())
           .catch(() => undefined),
@@ -165,8 +181,18 @@ export default {
    */
   async fetch(request, env, ctx) {
     if (request.headers.get(STATELESS_HEADER) !== '1') return apiObject(env.API).fetch(request)
-    const { app } = await import('./app.js')
-    const response = await stateless(env, ctx, async () => app.fetch(request))
+    const [{ app }, { callsUnderWay }] = await Promise.all([
+      import('./app.js'),
+      import('./included-ai.js'),
+    ])
+    // An AI included call's answer streams on after its response went out: its settlement still
+    // needs the client (src/routes/runner-included-ai.ts).
+    const response = await stateless(
+      env,
+      ctx,
+      async () => app.fetch(request),
+      () => callsUnderWay.get(request),
+    )
     // Where it ran, to compare its times with the Api object's (Server-Timing).
     const answer = new Response(response.body, response)
     answer.headers.set('x-brigade-ran', 'isolate')

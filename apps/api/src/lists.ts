@@ -30,7 +30,6 @@ import {
   handedLines,
   handOffMessage,
   projectFolder,
-  loginOf,
 } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import type { z } from 'zod'
@@ -544,6 +543,9 @@ export async function pinnedListThreads(db: ScopedDb, memberId: string) {
     where: {
       archivedAt: null,
       parentId: null,
+      // Quiet ones (a playbook's run, a mailbox rule's, a silent routine's) once a person took
+      // part or one needs them, as in the sidebar's list: linking an item is neither.
+      OR: [{ playbookRunId: null, quiet: false }, { surfacedAt: { not: null } }],
       listItems: {
         some: { item: { document: { ...LIST_FILE, listPins: { some: { memberId } } } } },
       },
@@ -557,11 +559,14 @@ export async function pinnedListThreads(db: ScopedDb, memberId: string) {
 
 /** Where a new pin goes under Pinned: after this member's pinned threads and lists alike. */
 export async function nextPinPosition(db: ScopedDb, memberId: string) {
-  const [threads, lists] = await Promise.all([
+  const [threads, lists, files] = await Promise.all([
     db.threadPin.aggregate({ where: { memberId }, _max: { position: true } }),
     db.listPin.aggregate({ where: { memberId }, _max: { position: true } }),
+    db.documentPin.aggregate({ where: { memberId }, _max: { position: true } }),
   ])
-  return Math.max(threads._max.position ?? -1, lists._max.position ?? -1) + 1
+  return (
+    Math.max(threads._max.position ?? -1, lists._max.position ?? -1, files._max.position ?? -1) + 1
+  )
 }
 
 /** Pin it under this member's Pinned, at the end. */
@@ -763,7 +768,7 @@ export async function handOff(
   const actor: Actor = { type: 'member', id: memberId }
   // Where it runs first: with no computer to run on, nothing is changed.
   const [computer, projectId] = await Promise.all([
-    computerFor(db, memberId, loginOf(teammate.harness, teammate.model)),
+    computerFor(db, memberId, teammate),
     input.projectId ?? projectOf(db, file.path),
   ])
   // The files under each line, as they were when it was picked: before its marker is saved.

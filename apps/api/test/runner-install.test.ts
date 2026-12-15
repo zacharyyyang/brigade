@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +29,8 @@ async function bundle(name: string, version: string) {
     join(dir, 'package', 'dist', 'index.js'),
     `console.log(${JSON.stringify(version)})\n`,
   )
+  // Its files dated 1970, as bundle.sh makes them (tar --mtime=@0).
+  await utimes(join(dir, 'package', 'dist', 'index.js'), 0, 0)
   spawnSync('tar', ['-czf', join(dir, 'bundle.tgz'), '-C', dir, 'package'])
   const bytes = readFileSync(join(dir, 'bundle.tgz'))
   return { bytes, sha256: createHash('sha256').update(bytes).digest('hex') }
@@ -110,6 +112,9 @@ test('a first install puts the runner and its wrapper in place', async () => {
   assert.equal(stamp(join(dir, 'runner')), served.sha256)
   assert.ok(existsSync(join(dir, 'bin', 'brigade-runner')))
   assert.ok(!existsSync(join(dir, 'runner.new')))
+  // Unpacked with the time it was unpacked, not the bundle's 1970 one: a restore that takes files
+  // of the same size and time for unchanged once brought back an older release's copies.
+  assert.ok(statSync(join(dir, 'runner', 'dist', 'index.js')).mtimeMs > Date.now() - 3_600_000)
 })
 
 test('an update downloads beside the running runner, then swaps it in', async () => {

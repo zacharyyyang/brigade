@@ -95,3 +95,21 @@ test('other requests go where they went', async () => {
   assert.equal(seen.isolates.length, 0)
   assert.equal(seen.object.length, 3)
 })
+
+test('an AI included call runs in the isolates, and is never sent to the Api object too', async () => {
+  const { seen, env: e } = env(async () => new Response('stream'))
+  const init = { method: 'POST', body: '{"model":"z-ai/glm-5.3"}' }
+  const url = 'https://api.test/runner/included-ai/v1/chat/completions'
+  const res = await call(url, e, init)
+  assert.equal(await res.text(), 'stream')
+  assert.equal(seen.isolates.length, 1)
+  assert.equal(seen.isolates[0]!.headers.get(STATELESS_HEADER), '1')
+  assert.equal(seen.object.length, 0)
+  // A write: one the isolates did not take fails, rather than run twice.
+  const throwing = env(async () => {
+    throw new Error('gone')
+  })
+  const failed = await call(url, throwing.env, init)
+  assert.equal(failed.status, 503)
+  assert.equal(throwing.seen.object.length, 0)
+})

@@ -1,7 +1,8 @@
 // Public links to library files (docs/public-links.md). A member turns one on for a file, and
 // anyone with its address, <web>/s/<token>, reads the file as it is now without signing in: a
-// Markdown document shown as a page, a design in a frame from the sandbox origin (DESIGN_URL), any
-// other file shown or downloaded. A design's link is its index.html's and shows its whole folder.
+// Markdown document shown as a page, a design's screens on a read-only canvas (its pages from the
+// sandbox origin, DESIGN_URL), any other file shown or downloaded. A design's link is its
+// index.html's and shows its whole folder.
 //
 // The token is the only key: random and unguessable, kept in the row, so turning the link off
 // (deleting the row) closes it at once, and turning it on again gives a new address. Through it,
@@ -12,14 +13,18 @@ import {
   DESIGN_ENTRY,
   designFolderOf,
   parseMentions,
+  TOOL_ENTRY,
+  toolFolderOf,
+  type DesignManifest,
   type LibraryShare,
+  type SharedAppOperation,
   type SharedFile,
 } from '@brigade/contracts'
 import { assetIds } from '@brigade/editor'
 import { HTTPException } from 'hono/http-exception'
 import { audit } from './audit.js'
 import { env } from './config.js'
-import { prisma, scoped, type Scope, type ScopedDb } from './db.js'
+import { prisma, scoped, type Prisma, type Scope, type ScopedDb } from './db.js'
 import { libraryFile, readLibraryFile } from './library.js'
 
 /** Bytes of randomness in a token: 22 characters in base64url. */
@@ -34,10 +39,15 @@ const OFFICE =
 
 export const shareUrl = (token: string) => `${env.WEB_URL[0]}/s/${token}`
 
-/** What a public link shows of its file: a design (its folder), a document or a file. */
+/**
+ * What a public link shows of its file: a design (its folder), an app (its folder, live: its
+ * page's calls go through src/public-tools.ts), a document or a file.
+ */
 export function shareKind(row: { path: string; contentType: string; size: number }) {
   const folder = designFolderOf(row.path)
   if (folder && row.path === `${folder}/${DESIGN_ENTRY}`) return { kind: 'design' as const, folder }
+  const app = toolFolderOf(row.path)
+  if (app && row.path === `${app}/${TOOL_ENTRY}`) return { kind: 'app' as const, folder: app }
   if (row.contentType === 'text/markdown' && row.size <= DOCUMENT_MAX)
     return { kind: 'document' as const }
   return { kind: 'file' as const }
@@ -67,15 +77,38 @@ export async function shareOf(db: ScopedDb, documentId: string): Promise<Library
   return share ? toShare(db, share) : null
 }
 
-/** Turns a file's public link on: the one it has, or a new one. */
+/**
+ * Turns a file's public link on: the one it has, or a new one. For an app, what its link may call
+ * (`app`, checked by src/public-tools.ts): set on a new link, or changed on the one it has, which
+ * then acts as this member.
+ */
 export async function shareFile(
   db: ScopedDb,
   scope: Scope,
   memberId: string,
   documentId: string,
+  app?: { operations: SharedAppOperation[]; revision: string },
 ): Promise<LibraryShare> {
   const row = await libraryFile(db, documentId)
+  const picked = app && {
+    appOperations: app.operations as Prisma.InputJsonValue,
+    appRevision: app.revision,
+  }
   const found = await db.libraryShare.findFirst({ where: { documentId: row.id } })
+  if (found && picked) {
+    await db.libraryShare.updateMany({
+      where: { id: found.id },
+      data: { ...picked, createdByMemberId: memberId },
+    })
+    await audit({
+      ...scope,
+      actor: { type: 'member', id: memberId },
+      action: 'library.share_changed',
+      target: { type: 'document', id: row.id },
+      data: { path: row.path, operations: app.operations },
+    })
+    return toShare(db, { ...found, createdByMemberId: memberId })
+  }
   if (found) return toShare(db, found)
   let created = true
   const share = await db.libraryShare
@@ -86,6 +119,7 @@ export async function shareFile(
         documentId: row.id,
         token: randomBytes(TOKEN_BYTES).toString('base64url'),
         createdByMemberId: memberId,
+        ...picked,
       },
     })
     .catch(async (error: unknown) => {
@@ -101,7 +135,7 @@ export async function shareFile(
     actor: { type: 'member', id: memberId },
     action: 'library.shared',
     target: { type: 'document', id: row.id },
-    data: { path: row.path },
+    data: { path: row.path, ...(app && { operations: app.operations }) },
   })
   return toShare(db, share)
 }
@@ -137,7 +171,19 @@ export async function sharedRow(token: string) {
   })
   if (!share || share.document.kind !== 'library' || share.document.deletedAt) return null
   const scope: Scope = { organizationId: share.organizationId, workspaceId: share.workspaceId }
-  return { token, scope, db: scoped(scope), document: share.document, workspace: share.workspace }
+  return {
+    token,
+    scope,
+    db: scoped(scope),
+    document: share.document,
+    workspace: share.workspace,
+    share: {
+      id: share.id,
+      createdByMemberId: share.createdByMemberId,
+      appOperations: share.appOperations,
+      appRevision: share.appRevision,
+    },
+  }
 }
 
 export type SharedRow = NonNullable<Awaited<ReturnType<typeof sharedRow>>>
@@ -175,7 +221,12 @@ export function publicMarkdown(text: string, token: string) {
 /** What anyone with the link reads of it: GET /api/shared/:token. */
 export async function sharedView(
   shared: SharedRow,
-  designTitle: (scope: Scope, db: ScopedDb, folder: string) => Promise<string>,
+  /** A design's title and manifest (src/designs.ts, which imports this file). */
+  designOf: (
+    scope: Scope,
+    db: ScopedDb,
+    folder: string,
+  ) => Promise<{ title: string; manifest: DesignManifest | null }>,
 ): Promise<SharedFile> {
   const { document: row, token } = shared
   const kind = shareKind(row)
@@ -185,13 +236,17 @@ export async function sharedView(
     size: row.size,
     updatedAt: row.updatedAt.toISOString(),
   }
-  if (kind.kind === 'design')
+  if (kind.kind === 'app') throw new Error('An app’s link is read by publicAppView')
+  if (kind.kind === 'design') {
+    const design = await designOf(shared.scope, shared.db, kind.folder)
     return {
       ...base,
       kind: 'design',
-      name: await designTitle(shared.scope, shared.db, kind.folder),
+      name: design.title,
       url: `${env.DESIGN_URL}/s/${encodeURIComponent(token)}/${DESIGN_ENTRY}`,
+      manifest: design.manifest,
     }
+  }
   const name = row.path.split('/').pop()!
   if (kind.kind === 'document') {
     const text = new TextDecoder().decode(await readLibraryFile(shared.scope, row))

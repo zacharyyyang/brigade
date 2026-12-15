@@ -12,6 +12,7 @@ import { getOAuthState } from 'better-auth/api'
 import {
   emissionsOf,
   FIRST_EVENTS,
+  osOf,
   safeProps,
   type AnalyticsProps,
   type AuditInput,
@@ -234,6 +235,89 @@ export function trackLater(
 }
 
 // ---------------------------------------------------------------------------
+// Sign-ins and AI accounts (src/logins.ts, src/hub/runner-messages.ts, src/hub/thread-events.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * Why a sign-in ended without signing in: its computer said it failed (`error`), went away
+ * for good (`offline`) or restarted (`restarted`), or its account was removed while it ran
+ * (`removed`: the person gave up on it).
+ */
+export type SignInFailure = 'error' | 'offline' | 'restarted' | 'removed'
+
+type AccountEventRef = {
+  memberId: string
+  computerId: string
+  account: { provider: string }
+  startedAt?: number
+}
+
+function trackAccountEvent(
+  ref: AccountEventRef,
+  event: 'ai_sign_in_started' | 'ai_account_connected' | 'ai_sign_in_failed',
+  extra: AnalyticsProps = {},
+) {
+  if (!analyticsOn()) return
+  background(
+    (async () => {
+      const computer = await prisma.computer.findUnique({
+        where: { id: ref.computerId },
+        select: {
+          organizationId: true,
+          workspaceId: true,
+          kind: true,
+          runner: { select: { platform: true } },
+        },
+      })
+      if (!computer) return
+      await trackFor(await personOfMember(ref.memberId), event, computer, {
+        feature: 'onboarding',
+        provider: ref.account.provider,
+        kind: computer.kind === 'cloud' ? 'cloud' : 'own_machine',
+        ...(computer.runner && { os: osOf(computer.runner.platform) }),
+        ...extra,
+      })
+    })(),
+  )
+}
+
+/** `ai_sign_in_started`, when a sign-in is dispatched to a computer. Not waited on. */
+export function trackSignInStarted(login: AccountEventRef) {
+  trackAccountEvent(login, 'ai_sign_in_started')
+}
+
+/**
+ * `ai_account_connected`, once an AI account is actually ready: after a sign-in succeeds
+ * (`sign_in`, with how long it took) or when a runner finds a working login on the member's
+ * own computer (`machine`). Not waited on.
+ */
+export function trackAccountConnected(ref: AccountEventRef, method: 'sign_in' | 'machine') {
+  trackAccountEvent(ref, 'ai_account_connected', {
+    method,
+    ...(method === 'sign_in' && ref.startedAt
+      ? { duration_s: Math.max(0, Math.round((Date.now() - ref.startedAt) / 1000)) }
+      : {}),
+  })
+}
+
+/**
+ * `ai_sign_in_failed`, with why, the step it reached and how long it ran; never its error's
+ * words, which only the API's logs keep. Not waited on.
+ */
+export function trackSignInFailed(
+  login: AccountEventRef & { last: { state: string } },
+  reason: SignInFailure,
+) {
+  trackAccountEvent(login, 'ai_sign_in_failed', {
+    reason,
+    step: login.last.state,
+    ...(login.startedAt
+      ? { duration_s: Math.max(0, Math.round((Date.now() - login.startedAt) / 1000)) }
+      : {}),
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Workspaces (PostHog's group `workspace`)
 // ---------------------------------------------------------------------------
 
@@ -392,9 +476,10 @@ export function signupMethod(path: string | undefined) {
 /**
  * Keep where the person came from on the user, once (a user that has it keeps it), and send
  * `signed_up` with it. The sign-up page sends it with the code (`signupSource` in the body),
- * or through Google's round trip (the OAuth state's `additionalData.signupSource`). A guest of
- * Brigade.app, whose window knows nothing of the site, takes the source of a download from the
- * same address (src/download-source.ts).
+ * or through Google's round trip (the OAuth state's `additionalData.signupSource`). A sign-up
+ * that says nothing of where it came from (Brigade.app's, whose window or browser tab knows
+ * nothing of the site) takes the source of a download from the same address
+ * (src/download-source.ts).
  */
 export async function recordSignup(
   user: { id: string; email: string },
@@ -408,7 +493,9 @@ export async function recordSignup(
   }
   const method = signupMethod(context?.path)
   let source = parseSignupSource(raw)
-  if (method === 'guest' && unknownSource(source)) {
+  // Not only a guest's: Brigade.app signs in through the browser too (Google or a code, guest
+  // mode being off), in a tab that knows nothing of the site.
+  if (unknownSource(source)) {
     const downloaded = await takeDownloadSource(
       ipOf(context?.headers ?? context?.request?.headers),
     ).catch(() => undefined)

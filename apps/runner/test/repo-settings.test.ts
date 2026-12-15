@@ -158,6 +158,58 @@ test('settings that cannot start a preview say why, in the keys people wrote', a
   assert.deepEqual(await readRepoPreview(await checkout('none')), { found: false })
 })
 
+test("a mobile app's device is saved in [preview.device], a person's own over the team's", async () => {
+  const dir = await checkout('device')
+  const mobile: PreviewRecipe = {
+    command: 'npx expo start --dev-client --localhost --port $PORT',
+    cwd: 'apps/mobile',
+    port: 8081,
+    ports: [],
+    env: { NODE_OPTIONS: '--dns-result-order=ipv4first' },
+    credentials: [],
+    paths: ['/status'],
+    device: {
+      platform: 'ios',
+      app: 'com.example.app',
+      url: 'exp+example://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A${PORT}',
+      install: 'npx expo run:ios --no-bundler --device $BRIGADE_DEVICE_ID',
+      os: '26',
+    },
+  }
+  await writeRepoPreview(dir, mobile)
+  const text = await readFile(join(dir, SETTINGS), 'utf8')
+  assert.match(text, /^\[preview\.device\]\nplatform = "ios"\napp = "com\.example\.app"\n/m)
+  const read = await readRepoPreview(dir)
+  assert.ok(read.found && 'recipe' in read)
+  assert.deepEqual(read.recipe, mobile)
+  // Saved again the same: the file is left as it is.
+  assert.equal((await writeRepoPreview(dir, read.recipe)).changed, false)
+  // Another device: the file says so.
+  assert.equal(
+    (await writeRepoPreview(dir, { ...mobile, device: { ...mobile.device!, os: '27' } })).changed,
+    true,
+  )
+
+  await writeFile(join(dir, LOCAL_SETTINGS), '[preview.device]\nname = "iPhone 16"\nos = "18"\n')
+  const mine = await readRepoPreview(dir)
+  assert.ok(mine.found && 'recipe' in mine)
+  assert.deepEqual(mine.recipe.device, { ...mobile.device, name: 'iPhone 16', os: '18' })
+
+  // A key it does not take, or a link with no scheme, says so.
+  for (const [local, error] of [
+    [
+      '[preview.device]\nbundle = "x"\n',
+      /\[preview\.device\] has no bundle \(it takes platform, app/,
+    ],
+    ['[preview.device]\nurl = "127.0.0.1:8081"\n', /preview\.device\.url: A link with a scheme/],
+  ] as const) {
+    await writeFile(join(dir, LOCAL_SETTINGS), local)
+    const broken = await readRepoPreview(dir)
+    assert.ok(broken.found && 'error' in broken, local)
+    assert.match(broken.error, error)
+  }
+})
+
 test('.worktreeinclude names literal paths inside the repository only', () => {
   assert.deepEqual(
     includedPaths(

@@ -73,6 +73,15 @@ export type AdConversion = Prisma.AdConversionModel
  */
 export type BillingSubscription = Prisma.BillingSubscriptionModel
 /**
+ * Model BillingTrial
+ * A workspace's free trial of the cloud computer, without a card (src/trial.ts): reserved
+ * (`createdAt`), started when a Claude or ChatGPT account is first connected on its cloud
+ * computer (`startedAt`), over at `endedAt`. One per workspace, organization, person, email and
+ * AI account, ever: rows outlive their workspace (no link), so deleting one gives no new trial.
+ * Emails are kept only as hashes.
+ */
+export type BillingTrial = Prisma.BillingTrialModel
+/**
  * Model AuthSession
  * A signed-in browser session (better-auth "session"). Not a thread.
  */
@@ -219,6 +228,12 @@ export type GoalMeasurement = Prisma.GoalMeasurementModel
  * The API's minute tick fires it into the same thread, with the conversation so far.
  */
 export type Wakeup = Prisma.WakeupModel
+/**
+ * Model ConnectorLease
+ * A connector's change in progress on one object at a provider (a Google Play app's edit), so
+ * two calls never overlap on it: one holds it until it is done, or until `until` if it died.
+ */
+export type ConnectorLease = Prisma.ConnectorLeaseModel
 /**
  * Model ReplyWatch
  * An email a teammate sent from a thread: a reply in its conversation wakes that thread, until
@@ -764,6 +779,23 @@ export type FolderBackup = Prisma.FolderBackupModel
  */
 export type TeammateBackup = Prisma.TeammateBackupModel
 /**
+ * Model BrowserProfile
+ * A shared Chrome browser profile on the workspace's cloud computer: one Chrome under its own
+ * Linux user (`bp-<id>`), shared by authorized teammates via a host-side filtered CDP relay so
+ * teammates never read the profile's cookies on disk or see each other's tabs.
+ */
+export type BrowserProfile = Prisma.BrowserProfileModel
+/**
+ * Model BrowserProfileGrant
+ * Permission for one teammate to use one shared browser profile.
+ */
+export type BrowserProfileGrant = Prisma.BrowserProfileGrantModel
+/**
+ * Model BrowserProfileBackup
+ * A shared browser profile's encrypted sign-in backup in R2 (`profile-backups/<profileId>/browser.bin`).
+ */
+export type BrowserProfileBackup = Prisma.BrowserProfileBackupModel
+/**
  * Model AccountLoginBackup
  * An account's login files on its cloud computer (a Claude token, Codex's auth.json), encrypted
  * with the vault's key, kept as they change so a computer that replaces this one is signed in.
@@ -819,3 +851,16 @@ export type InitiativeOutput = Prisma.InitiativeOutputModel
  * Brigade's own and read from GoalMeasurement instead.
  */
 export type InitiativeValue = Prisma.InitiativeValueModel
+/**
+ * Model IncludedAiPeriod
+ * AI included (src/included-ai.ts, docs/included-ai.md): a workspace's credits for one billing
+ * period of its AI included plan, and what its calls spent of them. Calls under way hold what
+ * they may cost (IncludedAiCall), so that calls at once never spend more than is left.
+ */
+export type IncludedAiPeriod = Prisma.IncludedAiPeriodModel
+/**
+ * Model IncludedAiCall
+ * One call through the AI included proxy: what it reserved before going out, then what it cost.
+ * One left unsettled (its Worker ended mid-answer) is charged what it reserved once stale.
+ */
+export type IncludedAiCall = Prisma.IncludedAiCallModel

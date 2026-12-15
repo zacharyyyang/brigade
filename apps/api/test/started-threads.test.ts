@@ -10,8 +10,8 @@ import type { ScheduleOperation, TaskOperation } from '@brigade/contracts'
 // skipped when no database answers:
 // - start_thread starts a thread for a teammate, itself by default, on the calling thread's
 //   starter's accounts, for whoever asked there, in a project, on the lines of a list it names;
-// - message_thread writes in a thread it started or another thread its teammate is in, never in
-//   another one, and stops two threads writing to each other with nobody in between;
+// - message_thread writes in a thread it started (from any of its teammate's threads for the same
+//   person) or another thread its teammate is in, never in another one, and stops two threads writing to each other with nobody in between;
 // - an older runner's task tools are answered with what replaced them (src/legacy-tasks.ts);
 // - the migration that took the Tasks board away declares done the threads of tasks done.
 const envFile = new URL('../.env', import.meta.url)
@@ -315,13 +315,74 @@ describe('threads a teammate starts', { skip: !database && 'no database answers'
     )
     // New work in it: no longer done.
     assert.equal((await db.session.findFirstOrThrow({ where: { id: threadId } })).doneAt, null)
-    // From a thread that did not start it: refused, nothing sent.
-    const before = prompts(threadId).length
-    const refused = await op(ids.other, { name: 'message_thread', threadId, text: 'Merge it.' })
+    // From another of Riley's threads for Ada (a setup that went on in a second thread): it
+    // started that thread, so it writes there too.
+    const second = await op(ids.other, {
+      name: 'message_thread',
+      threadId,
+      text: 'The key is in the vault now.',
+    })
+    assert.equal(second.ok, true, second.error)
+    await until(
+      () => prompts(threadId).at(-1)?.text.includes('The key is in the vault now.') ?? false,
+      'the message from the second thread',
+    )
+    // From a thread of another teammate, which did not start it: refused, nothing sent.
+    const elsewhere = await db.session.create({
+      data: {
+        teammateId: ids.cody,
+        startedByMemberId: ids.member,
+        askedByMemberId: ids.member,
+        computerId: ids.computer,
+        title: "Cody's own",
+        status: 'idle',
+        origin: 'member',
+      } as never,
+    })
+    await db.threadTeammate.create({
+      data: { sessionId: elsewhere.id, teammateId: ids.cody } as never,
+    })
+    const other = await op(ids.from, {
+      name: 'start_thread',
+      title: 'Clean the CRM',
+      brief: 'Duplicates first.',
+      project: null,
+    })
+    const riley = other.output!.threadId as string
+    const before = prompts(riley).length
+    const refused = await op(
+      elsewhere.id,
+      { name: 'message_thread', threadId: riley, text: 'Merge it.' },
+      ids.cody,
+    )
     assert.equal(refused.ok, false)
     assert.match(refused.error ?? '', /are not a teammate of that thread/)
     await new Promise((resolve) => setTimeout(resolve, 100))
-    assert.equal(prompts(threadId).length, before)
+    assert.equal(prompts(riley).length, before)
+
+    // Cody, called in a thread of Riley's, starts one from there: Cody started it, so Cody writes
+    // there from its own other thread, and Riley, whose thread it was started from, does not.
+    await db.threadTeammate.create({ data: { sessionId: ids.from, teammateId: ids.cody } as never })
+    const codys = await op(
+      ids.from,
+      { name: 'start_thread', title: 'Check the invoices', brief: 'March first.', project: null },
+      ids.cody,
+    )
+    const invoices = codys.output!.threadId as string
+    assert.ok(invoices, codys.error)
+    const fromCody = await op(
+      elsewhere.id,
+      { name: 'message_thread', threadId: invoices, text: 'April too.' },
+      ids.cody,
+    )
+    assert.equal(fromCody.ok, true, fromCody.error)
+    const fromRiley = await op(ids.other, {
+      name: 'message_thread',
+      threadId: invoices,
+      text: 'Skip March.',
+    })
+    assert.equal(fromRiley.ok, false)
+    await db.threadTeammate.deleteMany({ where: { sessionId: ids.from, teammateId: ids.cody } })
   })
 
   test('message_thread writes in another thread its teammate is in, until nobody answers', async () => {

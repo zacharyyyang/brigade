@@ -349,6 +349,10 @@ describe('the bounds of a playbook run', { skip: !database && 'no database answe
 
   test("a live run keeps a customer's idea in the playbook's ideas list, where it starts nothing", async () => {
     // Only where its teammate may save.
+    await db.teammate.updateMany({
+      where: { id: ids.teammate },
+      data: { libraryAccess: 'read' },
+    })
     const refused = await op(ids.live, { name: 'file_idea', text: 'Export to CSV' })
     assert.equal(refused.ok, false)
     assert.match(refused.error ?? '', /You may not change ideas\.md/)

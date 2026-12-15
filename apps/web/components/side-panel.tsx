@@ -247,6 +247,39 @@ export function useEscapeToClose(
   }, [panel, onClose, last])
 }
 
+/** The tabs of the panel beside a thread (components/side-tabs.tsx): SidePanel puts them first. */
+const SideTabsContext = createContext<ReactNode>(null)
+
+/** Panels inside take the bar as their first row, and leave out their own expand and close. */
+export function SideTabsSlot({ bar, children }: { bar: ReactNode; children: ReactNode }) {
+  return <SideTabsContext.Provider value={bar}>{children}</SideTabsContext.Provider>
+}
+
+/** Inside a thread's tabs: the panel's own expand and close are the bar's. */
+export const useInSideTabs = () => useContext(SideTabsContext) !== null
+
+/**
+ * A thread's panel kept while another thread shows (components/kept-previews.tsx): every
+ * panel inside stays in the page, hidden, as it was left.
+ */
+const AwayContext = createContext(false)
+
+export function SideAway({ away, children }: { away: boolean; children: ReactNode }) {
+  // Inside a panel away, all of it is.
+  const outer = useContext(AwayContext)
+  return <AwayContext.Provider value={away || outer}>{children}</AwayContext.Provider>
+}
+
+/** Its thread is away: kept, not shown. */
+export const useSideAway = () => useContext(AwayContext)
+
+/** The bar of tabs, for a panel that is not a SidePanel (the thread's details). */
+export function SideTabsBarSlot() {
+  const bar = useContext(SideTabsContext)
+  // What is inside the bar is not a panel in the tabs: its expand shows.
+  return bar ? <SideTabsContext.Provider value={null}>{bar}</SideTabsContext.Provider> : null
+}
+
 /** A panel laid over the whole window, and the way to toggle it; none outside a SidePanel. */
 const FullContext = createContext<{ full: boolean; setFull: (full: boolean) => void } | null>(null)
 
@@ -264,9 +297,13 @@ export function useLeaveFull() {
 }
 
 /** For a panel's header: lays it over the whole window, and back. Escape brings it back too. */
-export function PanelExpandButton() {
+export function PanelExpandButton({
+  className,
+  inBar,
+}: { className?: string; /** The tabs' own, which shows in them. */ inBar?: boolean } = {}) {
   const context = useContext(FullContext)
-  if (!context) return null
+  const tabbed = useInSideTabs()
+  if (!context || (tabbed && !inBar)) return null
   const { full, setFull } = context
   const label = full ? 'Back to the panel' : 'Expand'
   return (
@@ -276,7 +313,7 @@ export function PanelExpandButton() {
       size="icon-sm"
       tooltip={label}
       aria-label={label}
-      className="max-md:hidden"
+      className={cn('max-md:hidden', className)}
       onClick={() => setFull(!full)}
     >
       {full ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
@@ -344,7 +381,7 @@ export function SidePanel({
   name,
   raiseKey,
   rememberFull,
-  hidden = false,
+  hidden: hiddenHere = false,
   besideSidebar = false,
   onPageChange,
   style,
@@ -379,6 +416,8 @@ export function SidePanel({
   onPageChange?: () => void
 }) {
   const panel = useRef<HTMLElement>(null)
+  const away = useSideAway()
+  const hidden = hiddenHere || away
   const stack = usePanelStack(!expanded && !hidden, name, raiseKey)
   const [own, setOwn] = useState(false)
   const remembered = useSyncExternalStore(
@@ -452,6 +491,7 @@ export function SidePanel({
         {...props}
       >
         {!expanded && !over && <PanelResizeHandle />}
+        <SideTabsBarSlot />
         {children}
       </aside>
     </FullContext.Provider>

@@ -1,18 +1,22 @@
 import { BrigadeMark } from '@/components/brigade-mark'
+import { cn } from '@/lib/utils'
 
 /** Centered column with the brand mark, shared by every onboarding step. */
 export function Shell({
   title,
   description,
   children,
+  wide,
 }: {
   title?: string
   description?: string
   children?: React.ReactNode
+  /** Room for cards side by side (the plans). */
+  wide?: boolean
 }) {
   return (
     <main className="flex min-h-svh items-center justify-center px-4 py-12">
-      <div className="flex w-full max-w-md flex-col gap-7">
+      <div className={cn('flex w-full flex-col gap-7', wide ? 'max-w-3xl' : 'max-w-md')}>
         <div className="flex flex-col items-center gap-4 text-center">
           <BrigadeMark className="size-14" />
           {title && (

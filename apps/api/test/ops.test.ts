@@ -720,6 +720,31 @@ describe('alerts in the database', { skip }, () => {
     assert.deepEqual(row.resolvedAt, at(3 * MIN))
   })
 
+  test('with a history, raises at once all stay in the open alert, newest first', async () => {
+    const key = `${prefix}h`
+    const R = '\n\nReport at '
+    const report = (n: number) => ({
+      key,
+      severity: 'critical' as const,
+      title: 'H',
+      detail: `Head.${R}${n}: ${n} packet(s)`,
+      history: R,
+    })
+    await raise(report(1), at(0))
+    // Two reports from two connections of the same runner, raised together.
+    await Promise.all([raise(report(2), at(MIN)), raise(report(3), at(MIN))])
+    let { detail } = await prisma.opsAlert.findUniqueOrThrow({ where: { key } })
+    assert.equal(detail.match(/Head\./g)?.length, 1)
+    for (const n of [1, 2, 3]) assert.match(detail, new RegExp(`Report at ${n}: ${n} packet`))
+    assert.ok(detail.indexOf('Report at 1:') > detail.indexOf('Report at 2:'))
+    assert.ok(detail.indexOf('Report at 1:') > detail.indexOf('Report at 3:'))
+    // Once resolved, what came before is over: a new alert starts with its own report.
+    await resolve(key, at(2 * MIN))
+    await raise(report(4), at(3 * MIN))
+    ;({ detail } = await prisma.opsAlert.findUniqueOrThrow({ where: { key } }))
+    assert.equal(detail, `Head.${R}4: 4 packet(s)`)
+  })
+
   test('a notice that could not be sent is sent on the next run', async () => {
     const key = `${prefix}b`
     answer = () => new Response('down', { status: 503 })
@@ -794,5 +819,65 @@ describe('alerts in the database', { skip }, () => {
       [`${group}2`],
     )
     assert.deepEqual(kinds(), ['firing', 'firing', 'resolved'])
+  })
+
+  // 2026-11-28: a laptop with one command waiting, online then asleep then online again, sent
+  // 10 emails in 2 hours: each run it was not seen ended the alert, the next one opened it again.
+  test('settle leaves open what it no longer finds while the check says it still lasts', async () => {
+    const group = `${prefix}backlog:`
+    const key = `${group}m1`
+    const commandAt = at(-46 * MIN)
+    const waitingSince = new Map([['m1', commandAt]])
+    const held = (alert: { key: string; lastAt: Date }) =>
+      checks.backlogHeld({ ...alert, key: alert.key.slice(prefix.length) }, waitingSince)
+    const problem = { key, severity: 'warning' as const, title: 'Commands piling up for Mac' }
+    // Online, asleep, online, asleep… each minute for two hours, the same command waiting.
+    for (let minute = 0; minute < 120; minute++)
+      await settle(group, minute % 7 < 3 ? [problem] : [], at(minute * MIN), held)
+    assert.deepEqual(kinds(), ['firing'])
+    assert.equal((await prisma.opsAlert.findUniqueOrThrow({ where: { key } })).resolvedAt, null)
+    // It went through: only a newer command waits, and the next run ends it.
+    waitingSince.set('m1', at(119 * MIN + 30_000))
+    await settle(group, [], at(120 * MIN), held)
+    assert.deepEqual(kinds(), ['firing', 'resolved'])
+    // Without a check that holds it, it ends as soon as it is not seen (as before).
+    await settle(group, [problem], at(200 * MIN))
+    await settle(group, [], at(201 * MIN))
+    assert.deepEqual(kinds(), ['firing', 'resolved', 'firing', 'resolved'])
+  })
+
+  // Opened again within FLAP_MS, an alert keeps its old firstAt, older than the commands that
+  // opened it again: those must hold it all the same, as must the ones that replace them.
+  test('an alert opened again soon after it ended holds for the commands that opened it again', async () => {
+    const group = `${prefix}backlog-again:`
+    const key = `${group}m2`
+    const waitingSince = new Map<string, Date>()
+    const held = (alert: { key: string; lastAt: Date }) =>
+      checks.backlogHeld(
+        { ...alert, key: `backlog:${alert.key.slice(group.length)}` },
+        waitingSince,
+      )
+    const problem = { key, severity: 'warning' as const, title: 'Commands piling up for Mac' }
+    await settle(group, [problem], at(0), held)
+    // Its commands went through: over.
+    await settle(group, [], at(5 * MIN), held)
+    assert.deepEqual(kinds(), ['firing', 'resolved'])
+    // 20 new ones, 10 minutes later: the same incident, told as a reminder, its firstAt kept.
+    waitingSince.set('m2', at(14 * MIN))
+    await settle(group, [problem], at(15 * MIN), held)
+    const row = await prisma.opsAlert.findUniqueOrThrow({ where: { key } })
+    assert.deepEqual(row.firstAt, at(0))
+    // The laptop asleep or awake, those waiting: it stays open, told nothing more.
+    for (let minute = 16; minute < 120; minute++)
+      await settle(group, minute % 5 < 2 ? [problem] : [], at(minute * MIN), held)
+    // Replaced by newer ones that qualified while it was open: still the same.
+    waitingSince.set('m2', at(100 * MIN))
+    await settle(group, [], at(121 * MIN), held)
+    assert.deepEqual(kinds(), ['firing', 'resolved', 'reminder'])
+    assert.equal((await prisma.opsAlert.findUniqueOrThrow({ where: { key } })).resolvedAt, null)
+    // All through: over.
+    waitingSince.delete('m2')
+    await settle(group, [], at(122 * MIN), held)
+    assert.deepEqual(kinds(), ['firing', 'resolved', 'reminder', 'resolved'])
   })
 })

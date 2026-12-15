@@ -714,11 +714,11 @@ function PillBar({ children, documents }: { children: ReactNode; documents: bool
   return (
     <div
       data-look="thread-header"
-      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-center px-12"
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-center px-12 md:h-16"
     >
-      <SidebarToggle className="pill-toggle pointer-events-auto absolute top-3 left-2 ml-0 max-md:top-2.5" />
+      <SidebarToggle className="pill-toggle pointer-events-auto absolute top-4 left-2 ml-0 max-md:top-2.5" />
       {children}
-      {documents && <DocumentsButton className="pointer-events-auto absolute top-2.5 right-2" />}
+      {documents && <DocumentsButton className="pointer-events-auto absolute top-2.5 right-2 md:top-3.5" />}
     </div>
   )
 }
@@ -766,7 +766,7 @@ function DetailsPill({
         ref={pill}
         type="button"
         data-look="thread-pill"
-        className="group pointer-events-auto flex h-11 max-w-full min-w-0 items-center gap-2.5 rounded-full bg-card/90 pr-4 pl-2.5 text-[0.9375rem] font-semibold shadow-sm backdrop-blur transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent"
+        className="group pointer-events-auto flex h-11 max-w-full min-w-0 items-center gap-2.5 rounded-full bg-card/90 pr-4 pl-2.5 text-sm font-medium shadow-sm backdrop-blur transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent"
         aria-pressed={shown}
         onClick={() => {
           if (shown) return setDetails(false)
@@ -783,37 +783,47 @@ function DetailsPill({
               </span>
             )}
             {/* Each on the circle before it, in a ring of the pill's colour that cuts it, as on
-              a board card. Past a few, a count of the others, named on hover. */}
-            {[
-              ...teammates
-                .slice(0, STACKED)
-                .map((p) => <TeammateAvatar key={p.id} teammate={p} className="size-6" />),
-              ...(teammates.length > STACKED
-                ? [
-                    <span
-                      key="more"
-                      title={teammates
-                        .slice(STACKED)
-                        .map((p) => p.name)
-                        .join(', ')}
-                      className="flex size-6 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
-                    >
-                      +{teammates.length - STACKED}
-                    </span>,
-                  ]
-                : []),
-            ].map((avatar, i) => (
-              <span
-                key={avatar.key}
-                className={cn(
-                  'flex rounded-full',
-                  (project || i > 0) &&
-                    '-ml-2 bg-card p-[1.5px] transition-colors group-hover:bg-accent group-aria-pressed:bg-accent',
-                )}
-              >
-                {avatar}
-              </span>
-            ))}
+              a board card. Past a few, a count of the others; all the names on hover. Nothing
+              under them, so the pill stays on the line of the window's other controls. */}
+            <span
+              title={teammates.map((p) => p.name).join(', ') || undefined}
+              className={cn(
+                'relative flex items-center',
+                project && teammates.length > 0 && '-ml-2',
+              )}
+            >
+              {[
+                ...teammates
+                  .slice(0, STACKED)
+                  .map((p) => <TeammateAvatar key={p.id} teammate={p} className="size-6" />),
+                ...(teammates.length > STACKED
+                  ? [
+                      <span
+                        key="more"
+                        title={teammates
+                          .slice(STACKED)
+                          .map((p) => p.name)
+                          .join(', ')}
+                        className="flex size-6 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
+                      >
+                        +{teammates.length - STACKED}
+                      </span>,
+                    ]
+                  : []),
+              ].map((avatar, i) => (
+                <span
+                  key={avatar.key}
+                  className={cn(
+                    'flex rounded-full',
+                    (project || i > 0) &&
+                      'bg-card p-[1.5px] transition-colors group-hover:bg-accent group-aria-pressed:bg-accent',
+                    i > 0 && '-ml-2',
+                  )}
+                >
+                  {avatar}
+                </span>
+              ))}
+            </span>
           </span>
         )}
         {/* Capped, so a long title keeps it a pill: the whole of it on hover. */}

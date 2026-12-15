@@ -62,6 +62,33 @@ function pnpmCli() {
   )
 }
 
+type PnpmError = {
+  stdout?: string
+  stderr?: string
+  killed?: boolean
+  code?: number | string
+  message?: string
+}
+
+/** Why pnpm failed, in a line: its error (ERR_PNPM_…) when it printed one, else its last lines. */
+export function installFailure(error: PnpmError, deadlineMs = PI_INSTALL_DEADLINE_MS) {
+  if (error.killed) return `no end within ${Math.round(deadlineMs / 1000)} seconds`
+  const lines = `${error.stdout ?? ''}\n${error.stderr ?? ''}`
+    // pnpm's colours
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+  const at = lines.findIndex((line) => /\bERR_PNPM_|\bERR!|^Error\b/.test(line))
+  const why = (at >= 0 ? lines.slice(at, at + 1) : lines.slice(-3)).join(' ')
+  return (
+    why.slice(0, 500) ||
+    error.message ||
+    (error.code === undefined ? 'pnpm failed' : `pnpm exited with code ${error.code}`)
+  )
+}
+
 async function install(manifestDir: string, dir: string, deadlineMs: number) {
   await mkdir(dirname(dir), { recursive: true, mode: 0o755 })
   // Installed next to where it goes, then moved there whole: a runner stopped halfway leaves no
@@ -80,18 +107,17 @@ async function install(manifestDir: string, dir: string, deadlineMs: number) {
         '--ignore-workspace',
         // No dependency's install script runs (pnpm 10's default too): Pi needs none.
         '--ignore-scripts',
-        '--reporter=silent',
+        // Not `silent`: pnpm prints its errors only through the reporter (to stdout), so a failed
+        // install read "Pi could not be installed:" with no reason.
+        '--reporter=append-only',
       ],
       {
         cwd: staging,
         timeout: deadlineMs,
         maxBuffer: 16 * 1024 * 1024,
       },
-    ).catch((error: { stderr?: string; killed?: boolean; message?: string }) => {
-      const why = error.killed
-        ? `no end within ${Math.round(deadlineMs / 1000)} seconds`
-        : (error.stderr?.trim().split('\n').slice(-3).join(' ') ?? error.message ?? String(error))
-      throw new Error(`Pi could not be installed: ${why}`)
+    ).catch((error: PnpmError) => {
+      throw new Error(`Pi could not be installed: ${installFailure(error, deadlineMs)}`)
     })
     if (!(await entryIn(staging))) throw new Error('Pi was installed, but its package is missing')
     await rm(dir, { recursive: true, force: true })

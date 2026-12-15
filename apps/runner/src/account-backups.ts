@@ -21,14 +21,26 @@ import { join } from 'node:path'
 import { ACCOUNT_LOGIN_FILES, type AccountLogin } from '@brigade/contracts'
 import { ACCOUNTS_DIR, CLOUD } from './config.js'
 import { AGY_TOKEN_FILE } from './harness/antigravity.js'
+import { ENDPOINT_FILE } from './endpoint.js'
+import { OPENROUTER_KEY_FILE } from './openrouter.js'
 import { shareAccount, shareLogin } from './teammates.js'
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const FILE_MAX = 64 * 1024
 /** Only the runner reads it (accounts.ts): written last, after the folder is shared. */
 const TOKEN_FILE = '.oauth-token'
-/** Antigravity's Google login, the runner's alone too (harness/antigravity.ts): written last. */
-const PRIVATE_FILES: readonly string[] = [TOKEN_FILE, AGY_TOKEN_FILE]
+/**
+ * Antigravity's Google login and an OpenRouter account's key, the runner's alone too
+ * (harness/antigravity.ts, openrouter.ts): written last.
+ */
+const PRIVATE_FILES: readonly string[] = [
+  TOKEN_FILE,
+  AGY_TOKEN_FILE,
+  OPENROUTER_KEY_FILE,
+  ENDPOINT_FILE,
+]
+/** Logins whose folder is the runner's alone, never shared with the account's teammates. */
+const UNSHARED_FILES: readonly string[] = [AGY_TOKEN_FILE, OPENROUTER_KEY_FILE, ENDPOINT_FILE]
 /** What a harness rewrites in an account's folder, which its teammates must still read and write. */
 const SHARED_FILES = ['auth.json', 'auth.json.lock', '.credentials.json']
 
@@ -86,8 +98,9 @@ export async function writeLogin(dir: string, accountId: string, login: AccountL
     if (!PRIVATE_FILES.includes(file.name)) await put(file.name, file.content, 0o660)
   // Teammate users reach the login files through the folder's group (link-account). Antigravity's
   // folder is never shared: its turns get copies of its login (harness/antigravity.ts), and a
-  // folder its teammates may write in would let them replace it.
-  if (login.files.some((file) => file.name === AGY_TOKEN_FILE)) await chmod(dir, 0o700)
+  // folder its teammates may write in would let them replace it. Nor an OpenRouter account's, whose
+  // key only the runner reads (openrouter.ts).
+  if (login.files.some((file) => UNSHARED_FILES.includes(file.name))) await chmod(dir, 0o700)
   else if (CLOUD) await shareAccount(accountId)
   for (const file of login.files)
     if (PRIVATE_FILES.includes(file.name)) await put(file.name, file.content, 0o600)

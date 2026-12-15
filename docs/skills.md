@@ -58,7 +58,7 @@ read. Memory holds facts: its core is always loaded, its topics when the work to
   previews, learning a task and filing a project's documents (`brigade-designs`,
   `brigade-design-systems`, `brigade-previews`, `brigade-teach`, `brigade-library`) left the
   generated CLAUDE.md, which keeps a line saying when to read each. Names starting with
-  `brigade-` are reserved, as are the names of Brigade's own commands (`/design`, `/visual`, `/image`).
+  `brigade-` are reserved, as are the names of Brigade's own commands (`/design`, `/sketch`, `/ui`, `/image`, and `/visual`, `/sketch`'s old name).
   Their names and descriptions are `BUILTIN_SKILLS` (`packages/contracts/src/builtin-skills.ts`);
   the runner builds their instructions per thread, except `brigade-library`'s, which read the same
   everywhere and live there too.

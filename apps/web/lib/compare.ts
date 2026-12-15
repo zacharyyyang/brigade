@@ -1088,12 +1088,13 @@ export const COMPARISONS: Comparison[] = [
     slug: 'paperclip',
     name: 'Paperclip',
     logos: [{ src: '/compare/paperclip.svg' }],
+    checked: 'December 7, 2026',
     oneLiner:
-      'An open-source framework that organizes agents into a company you govern as a board, versus hosted teammates whose App actions can wait for your yes.',
+      'An open-source framework you run on your server to govern agents as a company, versus ready-to-use teammates your whole team works with in threads.',
     about:
-      'Paperclip is an open-source (MIT), self-hosted platform that organizes AI agents such as Claude Code, Codex or OpenClaw into a company, with an org chart, goals, budgets, tickets and governance. You start it yourself (it runs with npx); a hosted version was on a waitlist when we checked.',
+      'Paperclip is an open-source (MIT), self-hosted platform that organizes AI agents such as Claude Code, Codex or OpenClaw into a company, with an org chart, goals, budgets, tickets and governance, including approval rules for the actions agents take through its app connections. You start it yourself (it runs with npx); a hosted version was on a waitlist when we checked.',
     answer:
-      'Paperclip and Brigade share an idea: a company of agents, open source. Paperclip has you govern like a board (hires, budgets, pausing agents) on a server you run. Brigade is hosted or self-hosted, you can approve the actions themselves (the email before it goes, the change in Stripe), and your team works in the same threads.',
+      'Paperclip and Brigade share an idea: a company of agents, open source, where sensitive actions can wait for a person. Paperclip has you govern like a board (hires, the plan, budgets, which connector actions need approval) on a server you run. Brigade is ready to use, hosted or on your own computer, and your team talks with its teammates in the same threads, with every decision in one list.',
     rows: [
       row(
         'What it is',
@@ -1108,8 +1109,8 @@ export const COMPARISONS: Comparison[] = [
       row(
         'How you stay in control',
         BRIGADE.control,
-        'As a board: approve hires, set per-agent budgets, pause agents, read the audit log.',
-        'partly',
+        'As a board: approve hires and the plan, set per-agent budgets, choose which connector actions need approval, pause agents, read the audit log.',
+        'yes',
       ),
       row(
         'Where it runs',
@@ -1120,23 +1121,28 @@ export const COMPARISONS: Comparison[] = [
       row(
         'Apps',
         'Built-in Apps (Gmail, GitHub, Stripe, Notion, Linear and more), any MCP server, and webhooks.',
-        'Through the agents you plug in.',
-        'partly',
+        'App connections (Google, GitHub, Slack and others, or through Composio, Arcade or Zapier) and remote MCP servers, with rules per action.',
+        'yes',
       ),
       row('Open source', BRIGADE.open, 'Yes, MIT.', 'yes'),
     ],
     pickThem: [
       'You want to plug in many agent runtimes, not only Claude Code and Codex.',
-      'You want to run it on your own server and manage agents by budget and org chart.',
+      'You want to run it on your own server and govern agents by org chart, budget and approval rules.',
     ],
     pickBrigade: [
       'You want it ready to use: hosted, on your phone, with your team.',
-      'You want to approve an email or a payment change before it happens, rather than set budgets.',
+      'You want your team to work with the agents in shared threads, rather than manage them from a board.',
       'You want built-in Apps, a computer per teammate and memory without assembling them.',
     ],
     sources: [
       { label: 'paperclip.ing', url: 'https://paperclip.ing/product/' },
       { label: 'Paperclip open source', url: 'https://paperclip.ing/product/open-source/' },
+      { label: 'Paperclip governance', url: 'https://paperclip.ing/product/governance/' },
+      {
+        label: 'Paperclip docs: approvals',
+        url: 'https://docs.paperclip.ing/guides/day-to-day/approvals',
+      },
       {
         label: 'Fast.io: Paperclip AI review 2026',
         url: 'https://fast.io/resources/paperclip-ai-review-2026/',

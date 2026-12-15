@@ -408,6 +408,127 @@ describe('a repository renamed', { skip: !database && 'no database answers' }, (
     }
   })
 
+  test("a row without its repository's id leaves the repository's other rows alone", async () => {
+    // A merge from the dashboard made its row without the id; GitHub's event for it then
+    // rewrote each of the repository's pull requests one by one, past the inbound job's limit
+    // on every try (Dec 3, 1,025 rows). Now only that row learns its id.
+    const id = repository(`acme/big-${suffix}`)
+    const session = await thread()
+    const others = Array.from({ length: 200 }, (_, i) => ({
+      repository: `acme/big-${suffix}`,
+      repositoryId: String(id),
+      number: 100 + i,
+      title: `Change ${100 + i}`,
+      headRef: `brigade/change-${100 + i}`,
+      baseRef: 'main',
+      state: 'merged',
+      sessionId: session.id,
+    }))
+    await prisma.pullRequest.createMany({
+      data: others.map((o) => ({ ...o, ...scope })) as never,
+    })
+    const before = new Date()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await db.pullRequest.create({
+      data: {
+        repository: `acme/big-${suffix}`,
+        number: 99,
+        title: 'Change 99',
+        headRef: 'brigade/change-99',
+        baseRef: 'main',
+        sessionId: session.id,
+      } as never,
+    })
+    await mergedEvent(id, 99)
+    const row = await db.pullRequest.findFirstOrThrow({
+      where: { repository: `acme/big-${suffix}`, number: 99 },
+    })
+    assert.equal(row.repositoryId, String(id))
+    assert.equal(row.state, 'merged')
+    assert.equal(
+      await db.pullRequest.count({
+        where: {
+          repository: `acme/big-${suffix}`,
+          number: { gte: 100 },
+          updatedAt: { gt: before },
+        },
+      }),
+      0,
+      'none of the others written again',
+    )
+  })
+
+  test('a rename with one number already kept under the new name moves all the others', async () => {
+    const id = repository(`acme/many-old-${suffix}`)
+    const session = await thread()
+    await prisma.pullRequest.createMany({
+      data: Array.from({ length: 50 }, (_, i) => ({
+        ...scope,
+        repository: `acme/many-old-${suffix}`,
+        number: 300 + i,
+        title: `Change ${300 + i}`,
+        headRef: `brigade/change-${300 + i}`,
+        baseRef: 'main',
+        sessionId: session.id,
+      })) as never,
+    })
+    // Made under the new name meanwhile, with the number of one of them.
+    await db.pullRequest.create({
+      data: {
+        repository: `acme/many-new-${suffix}`,
+        number: 300,
+        title: 'Change 300',
+        headRef: 'brigade/change-300',
+        baseRef: 'main',
+      } as never,
+    })
+    rename(id, `acme/many-new-${suffix}`)
+    await deliver('repository', {
+      action: 'renamed',
+      changes: { repository: { name: { from: `many-old-${suffix}` } } },
+      repository: { id, name: `many-new-${suffix}`, full_name: `acme/many-new-${suffix}` },
+    })
+    const rows = await db.pullRequest.findMany({
+      where: { sessionId: session.id },
+      select: { repository: true, repositoryId: true, number: true },
+    })
+    assert.equal(rows.length, 50)
+    assert.ok(rows.every((r) => r.repositoryId === String(id)))
+    assert.deepEqual(
+      rows.filter((r) => r.repository !== `acme/many-new-${suffix}`).map((r) => r.number),
+      [300],
+      'only the one whose number is taken stays under the old name',
+    )
+  })
+
+  test('a pull request merged from the dashboard is kept with its repository id', async () => {
+    const id = repository(`acme/dash-${suffix}`)
+    const { mergeNow } = await import('../src/pull-requests.js')
+    const faked = globalThis.fetch
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(String(url))
+      if (pathname.endsWith('/merge') && init?.method === 'PUT') {
+        merged.add(`${id}#61`)
+        return Response.json({ merged: true, sha: 'merged61' })
+      }
+      return faked(url, init)
+    }) as typeof fetch
+    try {
+      await mergeNow(
+        { ...scope, role: 'owner', memberId: owner } as never,
+        `acme/dash-${suffix}`,
+        61,
+        'squash',
+      )
+    } finally {
+      globalThis.fetch = faked
+    }
+    const row = await db.pullRequest.findFirstOrThrow({
+      where: { repository: `acme/dash-${suffix}`, number: 61 },
+    })
+    assert.equal(row.repositoryId, String(id))
+  })
+
   test('a late rename event leaves a new repository under the old name alone', async () => {
     const oldName = `acme/reused-${suffix}`
     const idA = repository(oldName)

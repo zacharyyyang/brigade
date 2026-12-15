@@ -3,8 +3,11 @@
 // teammate's working folder on its computer. Takes the desktop panel's place.
 // Text shows as text, images and PDFs as themselves. A library file opens in the
 // file panel instead (components/document-panel.tsx), and a design as the design.
-// A text file of the working folder opens in the code editor (components/code-file.tsx),
-// to edit for whoever may write to the thread (Markdown once they ask to edit it).
+// A Markdown file opens in the file panel too, as a document (lib/thread-files.ts); in a
+// thread's side tab, a Markdown file (the library's too) stays in the tab, shown as Documents
+// shows it (DocumentView, docs/side-panel.md). Another
+// text file of the working folder opens in the code editor (components/code-file.tsx), to edit
+// for whoever may write to the thread.
 // While the thread's preview runs, it opens beside it too; when the preview runs
 // another teammate's copy, the panel says that edits here will not show in it.
 import {
@@ -35,12 +38,20 @@ import { ToolPanel } from '@/components/tool-view'
 import { FileLinksProvider, type OpenFile } from '@/components/file-links'
 import { FilePreview, PdfView } from '@/components/file-preview'
 import { Markdown } from '@/components/markdown'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { libraryDocument, useDocumentPanel } from '@/components/document-panel'
-import { PanelExpandButton, SidePanel } from '@/components/side-panel'
+import {
+  DocumentView,
+  libraryDocument,
+  threadFileDocument,
+  useDocumentPanel,
+  type OpenDocument,
+} from '@/components/document-panel'
+import { PanelExpandButton, SidePanel, useInSideTabs } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import { api, attachmentUrl, threadImageUrl } from '@/lib/api'
 import { draftKey, getDraft, setDraft } from '@/lib/code-drafts'
+import { opensAsDocument } from '@/lib/thread-files'
 import { API_URL } from '@/lib/config'
 
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
@@ -66,16 +77,18 @@ type FilePanelProps = {
   previewCopy?: { teammateId: string; name: string; open: (path: string) => void }
   onOpen: OpenFile
   onClose: () => void
+  /** A library document renamed or moved from its menu, in a tab: its new path. */
+  onMoved?: (path: string) => void
 }
 
 /**
  * A library design's folder ("acme/pricing.design") shows as the design, a tool's
- * ("acme/review.tool") as the tool, for people who have tools; anything else as a file.
+ * ("acme/review.webapp") as the app, for people who have apps; anything else as a file.
  */
 export function FilePanel(props: FilePanelProps) {
   const { me } = useDashboard()
   const folder = props.path.trim().replace(/\/+$/, '')
-  const tools = me.features?.includes('tools') ?? false
+  const tools = me.features?.includes('apps') ?? false
   if (tools && !folder.startsWith('/') && toolFolderOf(folder) === folder)
     return <ToolPanel folder={folder} threadId={props.threadId} onClose={props.onClose} />
   if (!folder.startsWith('/') && designFolderOf(folder) === folder)
@@ -158,15 +171,7 @@ function OptionPanel({
             {folder.slice(0, slash)}
           </span>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={onClose}
-          aria-label="Close design"
-        >
-          <X aria-hidden />
-        </Button>
+        <CloseInPanel label="Close design" onClick={onClose} />
       </div>
       {error ? (
         <p className="p-4 text-sm text-destructive-text">{error}</p>
@@ -193,18 +198,24 @@ function ThreadFilePanel({
   previewCopy,
   onOpen,
   onClose: close,
+  onMoved,
 }: FilePanelProps) {
   const [file, setFile] = useState<ThreadFile>()
-  /** A file of a library design: the design shows instead. */
+  /** A file of a library design: the design shows instead, on that page's board when it is one. */
   const [design, setDesign] = useState<string>()
+  const [designBoard, setDesignBoard] = useState<string>()
   /** A file of a library tool: the tool shows instead, for people who have tools. */
   const [tool, setTool] = useState<string>()
   const { me } = useDashboard()
-  const tools = me.features?.includes('tools') ?? false
+  const tools = me.features?.includes('apps') ?? false
   const [error, setError] = useState<string>()
   const [copied, setCopied] = useState(false)
+  // A tab: its name is in the tab bar already, so its row says only where it is, smaller.
+  const inTabs = useInSideTabs()
   const [editOpen, setEditOpen] = useState(false)
   const documents = useDocumentPanel()
+  /** A Markdown file in a tab: the document it is, in the editor here rather than in Documents. */
+  const [doc, setDoc] = useState<OpenDocument>()
   const name = path
     .replace(/:\d+(:\d+)?$/, '')
     .split('/')
@@ -222,6 +233,7 @@ function ThreadFilePanel({
   useEffect(() => {
     let live = true
     setFile(undefined)
+    setDoc(undefined)
     setError(undefined)
     const query = new URLSearchParams({
       path: path.replace(/:\d+(:\d+)?$/, ''),
@@ -236,6 +248,16 @@ function ThreadFilePanel({
         // A library file opens in the file panel (components/document-panel.tsx), as from the
         // library: a document to edit, a text file, a preview. A design's own files show as the
         // design, but its Markdown as a document, as before.
+        const asDocument = opensAsDocument(f)
+        // In a tab, a Markdown file stays in it, in the same editor, the library's too.
+        if (inTabs && (asDocument || (f.documentId && f.contentType === 'text/markdown'))) {
+          setFile(f)
+          return setDoc(
+            asDocument
+              ? threadFileDocument(threadId, f, path.replace(/:\d+(:\d+)?$/, ''))
+              : libraryDocument({ id: f.documentId!, path: f.path, contentType: f.contentType }),
+          )
+        }
         if (
           f.source === 'library' &&
           f.documentId &&
@@ -247,7 +269,18 @@ function ThreadFilePanel({
           onClose()
           return
         }
-        if (folder) return setDesign(folder)
+        // A Markdown file of a working folder, or given to the thread, opens there too, in the
+        // same editor, saved back to the computer (components/thread-file-view.tsx).
+        if (asDocument) {
+          documents.open(threadFileDocument(threadId, f, path.replace(/:\d+(:\d+)?$/, '')))
+          onClose()
+          return
+        }
+        if (folder) {
+          const file = f.path.slice(folder.length + 1)
+          setDesignBoard(file.endsWith('.html') ? file : undefined)
+          return setDesign(folder)
+        }
         setFile(f)
       },
       (e: Error) => live && setError(e.message),
@@ -258,7 +291,15 @@ function ThreadFilePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per file, not when callbacks change
   }, [threadId, path, teammateId])
 
-  if (design) return <DesignPanel folder={design} threadId={threadId} onClose={onClose} />
+  if (design)
+    return (
+      <DesignPanel
+        folder={design}
+        threadId={threadId}
+        onClose={onClose}
+        {...(designBoard ? { board: designBoard } : {})}
+      />
+    )
   if (tool) return <ToolPanel folder={tool} threadId={threadId} onClose={onClose} />
 
   const shown = file?.path ?? path
@@ -287,93 +328,135 @@ function ThreadFilePanel({
       ? previewCopy
       : undefined
 
+  // What the row offers besides the file's name; in a tab, while it is edited, the editor's
+  // own row takes them, so the tab has one row under the bar.
+  const actions = (
+    <>
+      {file && (
+        <Badge
+          variant="secondary"
+          className={cn('shrink-0 text-muted-foreground', inTabs && 'h-5 px-1.5 text-[11px]')}
+        >
+          {file.source === 'library'
+            ? 'Library'
+            : file.source === 'attachment'
+              ? 'Attached'
+              : `${teammateName(file.teammateId)}'s folder`}
+        </Badge>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size={inTabs ? 'icon-xs' : 'icon-sm'}
+        aria-label={copied ? 'Copied' : 'Copy path'}
+        tooltip={copied ? 'Copied' : 'Copy path'}
+        onClick={() =>
+          void navigator.clipboard.writeText(shown).then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          })
+        }
+      >
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      </Button>
+      {editable && !editing && (
+        <Button
+          type="button"
+          variant="ghost"
+          size={inTabs ? 'icon-xs' : 'icon-sm'}
+          aria-label="Edit"
+          tooltip="Edit the file"
+          onClick={() => setEditOpen(true)}
+        >
+          <Pencil aria-hidden />
+        </Button>
+      )}
+      {previewCopy && !otherCopy && code && file && (
+        <Button
+          type="button"
+          variant="ghost"
+          size={inTabs ? 'icon-xs' : 'icon-sm'}
+          aria-label="Open it with the preview"
+          tooltip="Open it in the code beside the preview, to see your edits as you save"
+          onClick={() => previewCopy.open(file.path)}
+        >
+          <Globe aria-hidden />
+        </Button>
+      )}
+      {content && (
+        <Button asChild variant="ghost" size={inTabs ? 'icon-xs' : 'icon-sm'} tooltip="Download">
+          <a href={`${content}?download`} aria-label="Download">
+            <Download aria-hidden />
+          </a>
+        </Button>
+      )}
+      {file?.source === 'library' && (
+        <Button
+          asChild
+          variant="ghost"
+          size={inTabs ? 'icon-xs' : 'icon-sm'}
+          tooltip="Open the library"
+        >
+          <Link
+            href={file.documentId ? `/app/library?file=${file.documentId}` : '/app/library'}
+            aria-label="Open the library"
+          >
+            <Library aria-hidden />
+          </Link>
+        </Button>
+      )}
+    </>
+  )
+  const oneRow = inTabs && editing && !!file?.teammateId && file.text !== undefined
+
+  // In a tab, a document shows as Documents shows it, nothing of its own around it.
+  if (doc)
+    return (
+      <SidePanel aria-label={`File ${shown}`} onClose={onClose} raiseKey={shown}>
+        <DocumentView
+          key={JSON.stringify(doc.target)}
+          current={doc}
+          inTab={{
+            onClose,
+            onOpen: (path) => onOpen({ path }),
+            onMoved: (path) => onMoved?.(path),
+          }}
+        />
+      </SidePanel>
+    )
+
   return (
     <SidePanel aria-label={`File ${shown}`} onClose={onClose} raiseKey={shown}>
-      <div className="flex flex-nowrap items-center gap-2 border-b px-3 py-2.5">
-        <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <strong className="truncate text-sm font-semibold">{shown.slice(slash + 1)}</strong>
-          {folder && (
-            <span className="truncate font-mono text-xs text-muted-foreground" title={folder}>
+      <div
+        className={cn(
+          'flex flex-nowrap items-center gap-2 px-3',
+          inTabs ? 'h-9 gap-1 border-y text-xs' : 'border-b py-2.5',
+          oneRow && 'hidden',
+        )}
+      >
+        {inTabs ? (
+          // Its folder only: the tab names it.
+          <>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={shown}>
               {folder}
             </span>
-          )}
-        </div>
-        {file && (
-          <Badge variant="secondary" className="shrink-0 text-muted-foreground">
-            {file.source === 'library'
-              ? 'Library'
-              : file.source === 'attachment'
-                ? 'Attached'
-                : `${teammateName(file.teammateId)}'s folder`}
-          </Badge>
+          </>
+        ) : (
+          <>
+            <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <strong className="truncate text-sm font-semibold">{shown.slice(slash + 1)}</strong>
+              {folder && (
+                <span className="truncate font-mono text-xs text-muted-foreground" title={folder}>
+                  {folder}
+                </span>
+              )}
+            </div>
+          </>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={copied ? 'Copied' : 'Copy path'}
-          tooltip={copied ? 'Copied' : 'Copy path'}
-          onClick={() =>
-            void navigator.clipboard.writeText(shown).then(() => {
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
-            })
-          }
-        >
-          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-        </Button>
-        {editable && !editing && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Edit"
-            tooltip="Edit the file"
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil aria-hidden />
-          </Button>
-        )}
-        {previewCopy && !otherCopy && code && file && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Open it with the preview"
-            tooltip="Open it in the code beside the preview, to see your edits as you save"
-            onClick={() => previewCopy.open(file.path)}
-          >
-            <Globe aria-hidden />
-          </Button>
-        )}
-        {content && (
-          <Button asChild variant="ghost" size="icon-sm" tooltip="Download">
-            <a href={`${content}?download`} aria-label="Download">
-              <Download aria-hidden />
-            </a>
-          </Button>
-        )}
-        {file?.source === 'library' && (
-          <Button asChild variant="ghost" size="icon-sm" tooltip="Open the library">
-            <Link
-              href={file.documentId ? `/app/library?file=${file.documentId}` : '/app/library'}
-              aria-label="Open the library"
-            >
-              <Library aria-hidden />
-            </Link>
-          </Button>
-        )}
+        {actions}
         <PanelExpandButton />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={onClose}
-          aria-label="Close file"
-        >
-          <X aria-hidden />
-        </Button>
+        <CloseInPanel label="Close file" onClick={onClose} />
       </div>
       {otherCopy && file && (
         <div
@@ -393,7 +476,14 @@ function ThreadFilePanel({
           </button>
         </div>
       )}
-      <div className={editing ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-auto'}>
+      <div
+        className={cn(
+          'min-h-0 flex-1',
+          editing ? 'overflow-hidden' : 'overflow-auto',
+          // Under the tab bar, a line as under the file's own row.
+          oneRow && 'border-t',
+        )}
+      >
         {error ? (
           <p className="p-4 text-sm text-destructive-text">{error}</p>
         ) : !file ? (
@@ -440,10 +530,13 @@ function ThreadFilePanel({
             mayEdit={editable}
             line={line}
             className="h-full"
+            {...(oneRow && { actions })}
           />
         ) : file.contentType === 'text/markdown' ? (
-          // Its own relative links open next to it.
-          <FileLinksProvider value={{ open: onOpen, base: folder, teammateId: file.teammateId }}>
+          // Its own relative links open next to it, and relative images load from the thread's folder.
+          <FileLinksProvider
+            value={{ open: onOpen, base: folder, threadId, teammateId: file.teammateId }}
+          >
             <Markdown text={file.text} className="px-5 py-4 text-sm" />
           </FileLinksProvider>
         ) : (
@@ -458,5 +551,15 @@ function ThreadFilePanel({
         )}
       </div>
     </SidePanel>
+  )
+}
+
+/** A panel's own ×: none in the thread's tabs, whose bar closes them. */
+function CloseInPanel({ label, onClick }: { label: string; onClick: () => void }) {
+  if (useInSideTabs()) return null
+  return (
+    <Button type="button" variant="ghost" size="icon-sm" onClick={onClick} aria-label={label}>
+      <X aria-hidden />
+    </Button>
   )
 }

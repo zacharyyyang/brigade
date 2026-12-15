@@ -23,7 +23,7 @@ import {
   type RunnerAway,
 } from '../runner-away.js'
 import { computersWaiting } from '../runner-commands.js'
-import { raise, resolve, seenAt, settle, type Alert } from './alerts.js'
+import { raise, resolve, seenAt, settle, type Alert, type OpenAlert } from './alerts.js'
 import { failuresOf, summary, type Failure } from './failures.js'
 import { opened, openNow } from './last-seen.js'
 
@@ -159,6 +159,24 @@ export const RULES: Rule[] = [
     warning: 1,
     critical: 5,
     quietMs: 2 * 60 * MINUTE,
+  },
+  {
+    kind: 'cloud:runner-reinstalled',
+    title: "A cloud computer's runner install was broken: installed again and restarted",
+    windowMs: 60 * MINUTE,
+    warning: 1,
+    critical: 5,
+    quietMs: 6 * 60 * MINUTE,
+    hint: "Its runner stayed away while its computer ran, and its install was not whole: a file of it missing, or a Node.js that does not run (src/cloud.ts's startRunnerService): most likely a resume's disk restore that came back incomplete (boat's sandbox error says \"Restore incomplete\"). Check that its runner connected again: the restore may have lost more than the install (its link in ~/.brigade). Several at once points at boat's restores.",
+  },
+  {
+    kind: 'cloud:runner-reinstall-failed',
+    title: "A cloud computer's runner install is broken and could not be installed again",
+    windowMs: 60 * MINUTE,
+    warning: 1,
+    critical: 3,
+    quietMs: 2 * 60 * MINUTE,
+    hint: "Its threads cannot start. Read the runner's journal through boat (sudo journalctl -u brigade-runner) and run the API's runner installer into /opt/brigade as the brigade user, then restart brigade-runner. Tried again an hour later.",
   },
   {
     kind: 'cloud:replace-refused',
@@ -419,7 +437,7 @@ export function eventsWaitingProblems(
           .slice(0, 10)
           .map((w) => `${w.sessionId} since ${w.since.slice(0, 16)}Z`)
           .join('\n'),
-        'The API logs say why ("thread …: event … refused", "tickets and accounts of events … failed").',
+        'The API logs say why ("thread …: event … refused", "tickets and accounts of events … failed", or "runner of … silent for … s: forgotten" before it: its computer slept).',
       ].join('\n\n'),
     }
   })
@@ -524,7 +542,7 @@ export function silentTurnProblems(
               `${t.id} (${t.title.slice(0, 60)}) since ${t.lastAt.toISOString().slice(0, 16)}Z`,
           )
           .join('\n'),
-        "A long command or Monitor can be quiet this long too; a model's response quiet for 20 min with nothing running ends the turn by itself (apps/runner/src/harness/stall.ts). Stop in the thread ends a stuck turn; the runner's journal (journalctl -u brigade-runner) says what its harness last did.",
+        "A long command or Monitor can be quiet this long too; a model's response quiet for 20 min with nothing running ends the turn by itself, and in a scheduled run so does a tool call or background work quiet for 45 min (apps/runner/src/harness/stall.ts). Stop in the thread ends a stuck turn; the runner's journal (journalctl -u brigade-runner) says what its harness last did.",
       ].join('\n\n'),
     }
   })
@@ -578,7 +596,12 @@ async function checkSilentTurns(now: number) {
 
 /** Commands waiting for a computer's runner: this many is a backlog… */
 export const BACKLOG_COUNT = 20
-/** …or the oldest this old. */
+/**
+ * …or, for a cloud computer, the oldest this old. A member's machine is not judged by age: its
+ * commands wait for its runner while it sleeps, as they are meant to, and fail past
+ * GIVE_UP_MS with a ticket in their threads (src/runner-commands.ts); on 2026-11-28 one command
+ * for a laptop that woke now and then raised and resolved its alert 5 times in 2 hours.
+ */
 export const BACKLOG_AGE_MS = 30 * MINUTE
 
 type Waiting = { count: number; oldest: Date }
@@ -587,17 +610,18 @@ type Computer = CloudComputer & { kind: string }
 /** A computer's commands piling up while its runner does not take them, if they do. */
 export function backlogProblem(computer: Computer, waiting: Waiting, now: number): Alert | null {
   const age = now - waiting.oldest.getTime()
-  if (waiting.count < BACKLOG_COUNT && age < BACKLOG_AGE_MS) return null
-  const critical = waiting.count >= 5 * BACKLOG_COUNT || age >= 6 * BACKLOG_AGE_MS
+  const cloud = computer.kind === 'cloud'
+  const old = cloud && age >= BACKLOG_AGE_MS
+  if (waiting.count < BACKLOG_COUNT && !old) return null
+  const critical = waiting.count >= 5 * BACKLOG_COUNT || (cloud && age >= 6 * BACKLOG_AGE_MS)
   return {
     key: `backlog:${computer.id}`,
     severity: critical ? 'critical' : 'warning',
     title: `Commands piling up for ${computer.name} (${computer.workspace.name}, ${computer.id})`,
-    detail: `${waiting.count} command(s) not acknowledged by its runner, the oldest for ${Math.round(age / MINUTE)} min. It is ${computer.kind === 'cloud' ? computer.status : 'a member’s machine'}. They go once its runner connects; past 24 hours each fails, with a ticket in its thread.`,
+    detail: `${waiting.count} command(s) not acknowledged by its runner, the oldest for ${Math.round(age / MINUTE)} min. It is ${cloud ? computer.status : 'a member’s machine'}. They go once its runner connects; past 24 hours each fails, with a ticket in its thread.`,
   }
 }
 
-/** Indexed (RunnerCommand_pending_computer): one row per computer with commands waiting. */
 /**
  * Whether a computer's backlog is one: a member's machine that is offline (a laptop asleep)
  * keeps what was sent to it until it wakes, which is how it works.
@@ -605,8 +629,39 @@ export function backlogProblem(computer: Computer, waiting: Waiting, now: number
 export const backlogMatters = (computer: { kind: string }, online: boolean) =>
   computer.kind === 'cloud' || online
 
-async function checkBacklogs(now: number) {
+/**
+ * Whether an open backlog alert the check does not find now still lasts: its computer still has
+ * a command waiting since before the check last raised it (its `lastAt`), one of those it was
+ * raised for. A laptop that falls asleep again, or a count that dips under the threshold, does
+ * not end it, to open it again minutes later; it ends once every command it was last raised for
+ * went through or failed. Not `firstAt`: an alert opened again within FLAP_MS keeps its old one,
+ * older than the commands that opened it again. `waitingSince`: the oldest command waiting, by
+ * computer, of the computers the check still watches.
+ */
+export function backlogHeld(alert: OpenAlert, waitingSince: Map<string, Date>) {
+  const oldest = waitingSince.get(alert.key.slice('backlog:'.length))
+  return !!oldest && oldest.getTime() <= alert.lastAt.getTime()
+}
+
+/**
+ * Indexed (RunnerCommand_pending_computer): one row per computer with commands waiting. `clock`:
+ * the time now on `now`'s clock (runChecks starts it at `now`, earlier checks take a while), read
+ * once the commands are: an alert is raised at that time, which every command it saw precedes, so
+ * that backlogHeld holds it for them. `online`: whether a computer's runner is connected.
+ */
+export async function checkBacklogs(
+  now: number,
+  {
+    clock = () => now,
+    online = (computer: { id: string; workspaceId: string }) =>
+      hubs.get(computer.workspaceId).isOnline(computer.id),
+  }: {
+    clock?: () => number
+    online?: (computer: { id: string; workspaceId: string }) => Promise<boolean> | boolean
+  } = {},
+) {
   const waiting = await computersWaiting()
+  const seen = new Date(Math.max(now, clock()))
   const computers = waiting.length
     ? await prisma.computer.findMany({
         where: { id: { in: waiting.map((w) => w.computerId) }, status: { not: 'destroyed' } },
@@ -621,7 +676,16 @@ async function checkBacklogs(now: number) {
         },
       })
     : []
+  const open = new Set(
+    (
+      await prisma.opsAlert.findMany({
+        where: { key: { startsWith: 'backlog:' }, resolvedAt: null },
+        select: { key: true },
+      })
+    ).map((a) => a.key),
+  )
   const found: Alert[] = []
+  const waitingSince = new Map<string, Date>()
   for (const w of waiting) {
     const computer = computers.find((c) => c.id === w.computerId)
     if (!computer || !w._min.createdAt) continue
@@ -630,18 +694,19 @@ async function checkBacklogs(now: number) {
       { count: w._count._all, oldest: w._min.createdAt },
       now,
     )
-    if (!problem) continue
-    if (!backlogMatters(computer, await hubs.get(computer.workspaceId).isOnline(computer.id)))
-      continue
+    if (!problem && !open.has(`backlog:${computer.id}`)) continue
     // A cloud computer without a plan is meant to be off (checkComputers).
     if (
-      computer.kind !== 'cloud' ||
-      !billingEnabled() ||
-      (await cloudEntitled(computer.workspaceId))
+      computer.kind === 'cloud' &&
+      billingEnabled() &&
+      !(await cloudEntitled(computer.workspaceId))
     )
-      found.push(problem)
+      continue
+    waitingSince.set(computer.id, w._min.createdAt)
+    if (!problem) continue
+    if (backlogMatters(computer, await online(computer))) found.push(problem)
   }
-  await settle('backlog:', found, new Date(now))
+  await settle('backlog:', found, seen, (alert) => backlogHeld(alert, waitingSince))
 }
 
 /** Brigade's endpoint at Stripe: there, and not disabled by Stripe after days of failures. */
@@ -847,13 +912,14 @@ let running = false
 export async function runChecks(now = Date.now()) {
   if (running) return
   running = true
+  const started = Date.now()
   try {
     // The first four need only the database; the others, Cloudflare's and Stripe's APIs too.
     const steps: [string, () => Promise<unknown>][] = [
       ['failures', () => checkFailures(now)],
       ['computers', () => checkComputers(now)],
       ['events waiting', () => checkEventsWaiting(now)],
-      ['command backlogs', () => checkBacklogs(now)],
+      ['command backlogs', () => checkBacklogs(now, { clock: () => now + Date.now() - started })],
       ['jobs queue', () => checkJobQueues(now)],
       ['silent turns', () => checkSilentTurns(now)],
     ]

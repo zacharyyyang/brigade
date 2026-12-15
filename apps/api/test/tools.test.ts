@@ -9,7 +9,7 @@ import { after, before, describe, test } from 'node:test'
 import { parseEnv } from 'node:util'
 import { sessionStub } from './session-stub.js'
 
-// Tools (src/tools.ts, docs/tools.md), through the API's own routes: a tool's page on the sandbox
+// Tools (src/tools.ts, docs/apps.md), through the API's own routes: a tool's page on the sandbox
 // host, its state, the library folders it reads, and App accounts attached to it, called for the
 // member viewing it (an MCP server of the test's own answers). Against the API's development
 // database (apps/api/.env), in an organization of its own removed at the end; skipped when none
@@ -38,7 +38,7 @@ const { tools: toolRoutes } = await import('../src/routes/tools.js')
 const { toolPages } = await import('../src/tools.js')
 
 const app = new Hono()
-app.route('/api/tools', toolRoutes)
+app.route('/api/apps', toolRoutes)
 app.route('/t', toolPages)
 app.route('/v', designFiles)
 app.onError((error, c) =>
@@ -61,7 +61,7 @@ const getSession = auth.api.getSession
 
 const post = async (path: string, body: unknown, who: Person = 'ada') => {
   as = who
-  const response = await app.request(`/api/tools${path}`, {
+  const response = await app.request(`/api/apps${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -74,7 +74,7 @@ const page = (url: string) => {
   return app.request(pathname, { headers: { host: designHost } })
 }
 
-const TOOL = 'Film/review.tool'
+const TOOL = 'Film/review.webapp'
 
 describe('tools', { skip: !database && 'no database answers' }, () => {
   let db: ReturnType<typeof scoped>
@@ -156,12 +156,12 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
     db = scoped(scope)
     // The feature, for this workspace.
     flagBefore = await prisma.featureFlag.findUnique({
-      where: { key: 'tools' },
+      where: { key: 'apps' },
       select: { workspaceIds: true },
     })
     await prisma.featureFlag.upsert({
-      where: { key: 'tools' },
-      create: { key: 'tools', workspaceIds: [workspaceId], note: 'tools.test' },
+      where: { key: 'apps' },
+      create: { key: 'apps', workspaceIds: [workspaceId], note: 'tools.test' },
       update: { workspaceIds: [...(flagBefore?.workspaceIds ?? []), workspaceId] },
     })
     const notesApp = await db.app.create({
@@ -199,7 +199,7 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
     )
     await save(`${TOOL}/app.js`, 'console.log(1)')
     await save(
-      `${TOOL}/tool.json`,
+      `${TOOL}/app.json`,
       JSON.stringify({
         title: 'Clip review',
         reads: ['Film/clips'],
@@ -221,10 +221,10 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
     server.close()
     if (flagBefore)
       await prisma.featureFlag.update({
-        where: { key: 'tools' },
+        where: { key: 'apps' },
         data: { workspaceIds: flagBefore.workspaceIds },
       })
-    else await prisma.featureFlag.deleteMany({ where: { key: 'tools' } })
+    else await prisma.featureFlag.deleteMany({ where: { key: 'apps' } })
     await prisma.toolAccount.deleteMany({ where: { organizationId: org } })
     await prisma.toolState.deleteMany({ where: { organizationId: org } })
     await prisma.connection.deleteMany({ where: { organizationId: org } })
@@ -240,14 +240,14 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
 
   test('hidden from people without the feature', async () => {
     await prisma.featureFlag.update({
-      where: { key: 'tools' },
+      where: { key: 'apps' },
       data: { workspaceIds: flagBefore?.workspaceIds ?? [] },
     })
     try {
       assert.equal((await post('/view', { path: TOOL })).status, 404)
     } finally {
       await prisma.featureFlag.update({
-        where: { key: 'tools' },
+        where: { key: 'apps' },
         data: { workspaceIds: [...(flagBefore?.workspaceIds ?? []), workspaceId] },
       })
     }
@@ -264,6 +264,13 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
       'an http host is left out',
     )
     assert.match(view.body.url, /\/t\/[^/]+\/index\.html$/)
+
+    // An installed app's window names the app it must be: another app at that folder is refused.
+    const same = await post('/view', { path: TOOL, id: view.body.toolId })
+    assert.equal(same.status, 200)
+    const other = await post('/view', { path: TOOL, id: 'another-app' })
+    assert.equal(other.status, 409)
+    assert.equal(other.body.error, 'app_moved')
 
     const html = await page(view.body.url)
     assert.equal(html.status, 200)
@@ -320,6 +327,53 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
     assert.equal(
       (await app.request(`/v/${token}/index.html`, { headers: { host: designHost } })).status,
       410,
+    )
+  })
+
+  test('an app reads its app.json only', async () => {
+    const folder = 'Film/board.webapp'
+    await save(`${folder}/index.html`, '<!doctype html><p>Board</p>')
+    await save(`${folder}/app.json`, JSON.stringify({ title: 'Clip board', reads: ['Film/clips'] }))
+    // A tool.json beside it is just a file: it changes nothing.
+    await save(`${folder}/tool.json`, JSON.stringify({ title: 'Old name', reads: [] }))
+    const view = await post('/view', { path: `${folder}/index.html` })
+    assert.equal(view.status, 200)
+    assert.equal(view.body.folder, folder)
+    assert.equal(view.body.manifest.title, 'Clip board')
+    assert.deepEqual(view.body.manifest.reads, ['Film/clips'])
+    assert.equal((await post('/files', { path: folder, folder: 'Film/clips' })).status, 200)
+  })
+
+  test('an app moved and its folder reused: what was opened for it never reaches the other', async () => {
+    const folder = 'Film/swap.webapp'
+    await save(`${folder}/index.html`, '<!doctype html><p>First</p>')
+    const view = await post('/view', { path: folder })
+    assert.equal(view.status, 200)
+    const first = view.body.toolId as string
+    assert.equal((await page(view.body.url)).status, 200)
+    const set = (id: string) =>
+      post('/state', { op: 'set', path: folder, id, shared: true, key: 'k', value: 1 })
+    assert.equal((await set(first)).status, 200)
+    // The first app moves; another is saved at its old folder.
+    await library.moveLibraryFile(
+      db,
+      scope,
+      { type: 'member', id: member('ada') },
+      first,
+      'Film/swap-moved.webapp/index.html',
+    )
+    await save(`${folder}/index.html`, '<!doctype html><p>Second</p>')
+    // Its page's address, its state, its files, its accounts: refused for the other app.
+    assert.equal((await page(view.body.url)).status, 410)
+    const refused = await set(first)
+    assert.equal(refused.status, 409)
+    assert.equal(refused.body.error, 'app_moved')
+    assert.equal((await post('/files', { path: folder, id: first, folder })).status, 409)
+    assert.equal((await post('/accounts/allow', { path: folder, id: first })).status, 409)
+    // Named without an id (a panel of an older dashboard), the folder's app, as before.
+    assert.equal(
+      (await post('/state', { op: 'get', path: folder, shared: true, key: 'k' })).status,
+      200,
     )
   })
 
@@ -486,6 +540,118 @@ describe('tools', { skip: !database && 'no database answers' }, () => {
       204,
     )
     assert.equal((await call('bob', 'notes_search', {})).status, 404)
+  })
+
+  test('operations: an app calls only those its app.json lists, a widened list asks again', async () => {
+    const DECLARED = 'Film/declared.webapp'
+    const manifest = (operations: string[]) =>
+      save(
+        `${DECLARED}/app.json`,
+        JSON.stringify({ apps: [{ kind: 'notes', access: 'read_write', operations }] }),
+      )
+    await save(`${DECLARED}/index.html`, '<p>Declared</p>')
+    await manifest(['notes_search'])
+    const call = (operation: string, input: unknown, extra: object = {}) =>
+      post('/call', { path: DECLARED, connectionId: shared, operation, input, ...extra }, 'bob')
+    assert.equal(
+      (
+        await post(
+          '/accounts',
+          { path: DECLARED, connectionId: shared, access: 'read_write' },
+          'bob',
+        )
+      ).status,
+      204,
+    )
+    const view = await post('/view', { path: DECLARED }, 'bob')
+    assert.deepEqual(view.body.manifest.apps[0].operations, ['notes_search'])
+    // What the Accounts panel shows is what the API allows with each account.
+    assert.deepEqual(
+      (view.body.accounts as { connectionId: string; operations: unknown }[]).find(
+        (a) => a.connectionId === shared,
+      )?.operations,
+      ['notes_search'],
+    )
+
+    // Listed: only what it declares, though the attachment would allow the write too.
+    const listed = await post('/operations', { path: DECLARED, connectionId: shared }, 'bob')
+    assert.equal(listed.status, 200)
+    assert.deepEqual(
+      (listed.body as unknown as { name: string }[]).map((o) => o.name),
+      ['notes_search'],
+    )
+    assert.equal((await call('notes_search', { q: 'x' })).status, 200)
+
+    // Not declared: refused before anyone is asked to confirm, and confirmed too.
+    const before = notes.length
+    for (const extra of [{}, { confirmed: true }]) {
+      const refused = await call('notes_add_note', { text: 'sneaky' }, extra)
+      assert.equal(refused.status, 403)
+      assert.equal(refused.body.code, 'not_declared')
+    }
+    assert.equal(notes.length, before, 'nothing written')
+
+    // Declaring it is a change of the app: it waits to be allowed, then asks for each write.
+    const shown = view.body.revision as string
+    assert.match(shown, /^[0-9a-f]{64}$/)
+    await manifest(['notes_search', 'notes_add_note'])
+    assert.equal((await call('notes_add_note', { text: 'ok' })).body.code, 'tool_changed')
+    // Allowed, or attached, from what was shown before it widened: refused, nothing changes.
+    for (const [route, body] of [
+      ['/accounts/allow', { path: DECLARED, revision: shown }],
+      [
+        '/accounts',
+        { path: DECLARED, connectionId: shared, access: 'read_write', revision: shown },
+      ],
+    ] as const) {
+      const stale = await post(route, body, 'bob')
+      assert.equal(stale.status, 409)
+      assert.equal(stale.body.code, 'app_changed')
+    }
+    assert.equal((await call('notes_add_note', { text: 'ok' })).body.code, 'tool_changed')
+    const fresh = (await post('/view', { path: DECLARED }, 'bob')).body.revision as string
+    assert.notEqual(fresh, shown)
+    assert.equal(
+      (await post('/accounts/allow', { path: DECLARED, revision: fresh }, 'bob')).body.allowed,
+      1,
+    )
+    assert.equal((await call('notes_add_note', { text: 'ok' })).status, 428)
+    assert.equal((await call('notes_add_note', { text: 'ok' }, { confirmed: true })).status, 200)
+    assert.equal(notes.at(-1), 'ok')
+
+    // A list it could not read allows none, never all.
+    await save(
+      `${DECLARED}/app.json`,
+      JSON.stringify({
+        apps: [{ kind: 'notes', access: 'read_write', operations: 'notes_search' }],
+      }),
+    )
+    assert.equal((await post('/accounts/allow', { path: DECLARED }, 'bob')).body.allowed, 1)
+    assert.equal((await call('notes_search', {})).body.code, 'not_declared')
+    assert.deepEqual(
+      (await post('/operations', { path: DECLARED, connectionId: shared }, 'bob')).body,
+      [],
+    )
+
+    // Two needs of the App, one listing none: any operation, and the panel says so.
+    await save(
+      `${DECLARED}/app.json`,
+      JSON.stringify({
+        apps: [
+          { kind: 'notes', access: 'read_write', operations: ['notes_search'] },
+          { kind: 'notes', access: 'read' },
+        ],
+      }),
+    )
+    assert.equal((await post('/accounts/allow', { path: DECLARED }, 'bob')).body.allowed, 1)
+    const both = await post('/view', { path: DECLARED }, 'bob')
+    assert.equal(
+      (both.body.accounts as { connectionId: string; operations: unknown }[]).find(
+        (a) => a.connectionId === shared,
+      )?.operations,
+      null,
+    )
+    assert.equal((await call('notes_add_note', { text: 'any' })).status, 428)
   })
 
   test('a deleted key keeps its version: a write over an older one never lands on the new key', async () => {

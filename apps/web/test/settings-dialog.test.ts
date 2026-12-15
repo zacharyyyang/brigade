@@ -100,7 +100,8 @@ test('the search finds a section by its name, its group or what it holds', () =>
   const found = (q: string) => searchSettings(q).map((s) => s.section)
   assert.deepEqual(
     found(''),
-    SETTINGS_SECTIONS.map((s) => s.section),
+    // A section behind a feature (Browsers) is left out for a member without it.
+    SETTINGS_SECTIONS.filter((s) => !('feature' in s && s.feature)).map((s) => s.section),
   )
   assert.deepEqual(found('secrets'), ['vault'])
   assert.deepEqual(found('auto-merge'), ['preferences'])

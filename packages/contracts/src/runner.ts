@@ -1,8 +1,19 @@
 // Messages on the one WebSocket between a runner and the API.
 import { z } from 'zod'
+import { TerminalCols, TerminalRows } from './terminals.js'
 import { ThreadAttachmentRef } from './attachments.js'
+import { ThreadBrowserProfile } from './browser-profiles.js'
 import { CredentialUse, TeammateCredentialSave } from './credentials.js'
 import { TeammateDesignSystem, ThreadDesignSystem } from './design.js'
+import {
+  DeviceInfo,
+  DeviceInputEvent,
+  DevicePlatform,
+  DevicePlatformAvailability,
+  DeviceScreenState,
+  DeviceSummary,
+  DeviceTurnConfig,
+} from './devices.js'
 import { QuestionAnswer, ReplyTo, SequencedEvent, TicketAnswer, TokenCounts } from './events.js'
 import {
   FILE_VIEW_MAX,
@@ -46,15 +57,17 @@ export const CLIPBOARD_MAX = 1_000_000
 
 /**
  * A login's provider: the vendor CLI it signs in with (Claude Code, Codex, or Antigravity's `agy`
- * for a Google account, behind the antigravity_harness feature).
+ * for a Google account, behind the antigravity_harness feature), or an API key only Pi runs on
+ * (behind the pi_harness feature): OpenRouter's (from OPENROUTER_PROTOCOL on), or an
+ * OpenAI-compatible endpoint's, with its address (`endpoint`, from ENDPOINT_PROTOCOL on).
  */
-export const HarnessId = z.enum(['claude_code', 'codex', 'antigravity'])
+export const HarnessId = z.enum(['claude_code', 'codex', 'antigravity', 'openrouter', 'endpoint'])
 
 /**
  * What runs a teammate's turns. Claude Code, Codex and Antigravity (Google's `agy acp`, behind the
  * antigravity_harness feature) are each their own login's CLI. Pi (behind the pi_harness feature)
- * runs inside the runner on one of the Claude or Codex logins, the one its model is from (loginOf
- * in models.ts). A new harness goes here, with its login in loginOf.
+ * runs inside the runner on one of the Claude, Codex or OpenRouter logins, the one its model is
+ * from (loginOf in models.ts). A new harness goes here, with its login in loginOf.
  */
 export const TeammateHarness = z.enum(['claude_code', 'codex', 'pi', 'antigravity'])
 export type TeammateHarness = z.infer<typeof TeammateHarness>
@@ -87,10 +100,31 @@ export type HarnessId = z.infer<typeof HarnessId>
 
 /**
  * How hard the model thinks (Claude Code `effort`, Codex `reasoningEffort`); a
- * thread without one runs at the harness's own default. EFFORTS names them.
+ * thread without one runs at the harness's own default. EFFORTS names them. Ultra and
+ * Persistent only on the models that take them (HarnessModel.efforts), from EFFORT_PROTOCOL on:
+ * others run the nearest they take (modelEffort).
  */
-export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max'])
+export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
 export type Effort = z.infer<typeof Effort>
+
+/**
+ * An OpenAI-compatible endpoint's address: its API's base, the one `/chat/completions` and
+ * `/models` hang off (https://api.together.xyz/v1). http only for this computer itself.
+ */
+export const EndpointUrl = z
+  .url({ protocol: /^https?$/ })
+  .max(500)
+  .refine(
+    (url) => {
+      const { protocol, hostname, username, password } = new URL(url)
+      // No query nor fragment, not even an empty one: `/models` goes after the path.
+      if (username || password || url.includes('?') || url.includes('#')) return false
+      return protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+    },
+    { message: 'An https address (http only for localhost), without a login, query or #' },
+  )
+/** The model ids an endpoint lists, at most 300. */
+export const EndpointModels = z.array(z.string().min(1).max(200)).max(300)
 
 /** A harness login on the computer. The runner finds its config directory from these; never a credential. */
 export const AccountRef = z.object({
@@ -98,6 +132,12 @@ export const AccountRef = z.object({
   provider: HarnessId,
   /** machine: the login already on this machine. brigade: signed in through Brigade. */
   source: z.enum(['machine', 'brigade']),
+  /**
+   * AI included (INCLUDED_AI_PROTOCOL): an OpenRouter account that comes with the workspace's plan,
+   * with no key of its own on the computer. Pi runs it through the API's proxy, on the runner's
+   * token; the API meters it against the plan's credits.
+   */
+  included: z.boolean().optional(),
 })
 export type AccountRef = z.infer<typeof AccountRef>
 
@@ -193,6 +233,12 @@ export const ThreadSpec = z.object({
   /** The thread's effort for every teammate in it; null: the harness's default. */
   effort: Effort.nullable().default(null),
   /**
+   * The model the thread runs this teammate on instead of its own (threadRun), already in
+   * `teammate.harness` and `teammate.model`; null: its own. In the agent's key, so a change
+   * applies from the next turn.
+   */
+  model: z.string().nullable().default(null),
+  /**
    * After each turn, the harness guesses what the person may write next (message.suggested).
    * Set on Claude Code, in a thread a member started who keeps suggestions on: the guess
    * counts toward their account's usage.
@@ -238,6 +284,28 @@ export const ThreadSpec = z.object({
   /** Set in a child thread: the thread it was started from, which its report goes to. */
   parent: z.object({ id: z.string(), title: z.string() }).nullish(),
   /**
+   * SUBTHREADS_PROTOCOL: where the thread sits in its tree (docs/sub-threads.md): its level (0 at
+   * the top, 1 a sub-thread, 2 a sub-thread's) and the thread at the top. An API that sends it takes
+   * start_child's new fields, needs_parent and follow_thread on any thread; an older one, none.
+   */
+  tree: z.object({ level: z.number().int().min(0), rootId: z.string() }).nullish(),
+  /**
+   * SIDE_CHAT_PROTOCOL: a side chat (docs/side-panel.md, Side chat): a conversation beside the
+   * thread `parentId`, on the same teammate, computer and folder. It works in that thread's
+   * folder; its first turn starts from a copy of that thread's conversation (`starter`: the
+   * teammate is that thread's starting one, whose saved state is named by the thread alone), and
+   * is told `note` and `digest` first. Older runners ignore it: the API opens none on them.
+   */
+  side: z
+    .object({
+      parentId: z.string(),
+      parentTitle: z.string(),
+      starter: z.boolean(),
+      /** What the parent did since its last finished turn, built by code (sideDigest). */
+      digest: z.string().default(''),
+    })
+    .nullish(),
+  /**
    * The person of the thread has Chief's daily pass on, and Chief acts on their rules (the
    * chief_acts feature, docs/chief-answers.md): Chief may answer their teammates' questions in their
    * name. Teammates are told what such an answer is. Unset: nothing of it, as before.
@@ -273,7 +341,7 @@ export const ThreadSpec = z.object({
    */
   machine: z.boolean().default(false),
   /**
-   * The thread's starter has Tools (the tools feature, docs/tools.md): its teammates may make
+   * The thread's starter has Tools (the tools feature, docs/apps.md): its teammates may make
    * them. Older APIs leave it out: none.
    */
   tools: z.boolean().default(false),
@@ -291,6 +359,11 @@ export const ThreadSpec = z.object({
    * teammates may restyle the starter's dashboard (theme_read, theme_set…). Older APIs leave it out.
    */
   themes: z.boolean().default(false),
+  /**
+   * Its starter has Device simulators (the devices feature, docs/devices.md): teammates get
+   * device_list, device_open, device_screenshot and device_close. Older APIs leave it out.
+   */
+  devices: z.boolean().default(false),
   /**
    * The App kinds closed to its starter (a feature they lack, src/features.ts in the API): list_apps
    * leaves them out, and the runner refuses an access ticket that asks for one, which nobody could
@@ -316,6 +389,11 @@ export const ThreadSpec = z.object({
     .nullish(),
   /** Set when the teammate is granted a GitHub connection: its repositories through git. */
   git: GitAccess.optional(),
+  /**
+   * Shared browser profile active for this turn (BROWSER_PROFILE_PROTOCOL). Unset or null: the
+   * teammate's own private Chrome profile.
+   */
+  browserProfile: ThreadBrowserProfile.nullish(),
   /** Every file given to the thread so far: each is put in the teammate's working folder before its turn. */
   attachments: z.array(ThreadAttachmentRef).default([]),
   /**
@@ -404,6 +482,10 @@ export const ACCOUNT_LOGIN_FILES = [
   'auth.json',
   // Antigravity's Google login (antigravity.ts), kept beside the account's folder by the runner.
   'antigravity-oauth-token',
+  // An OpenRouter account's API key (openrouter.ts), the runner's alone.
+  'openrouter-api-key',
+  // An OpenAI-compatible endpoint's address, API key and models (endpoint.ts), the runner's alone.
+  'endpoint.json',
 ] as const
 export const AccountLogin = z.object({
   files: z
@@ -420,12 +502,22 @@ export const AccountLogin = z.object({
 export type AccountLogin = z.infer<typeof AccountLogin>
 
 // Runner -> API
+/**
+ * Who a login is signed in as, from the vendor's own CLI (`claude auth status`, Codex's
+ * `account/read`). Never the credential. `org` tells apart two subscriptions under one email:
+ * Claude's organization id, the ChatGPT account Codex's limits are counted on.
+ */
+const LoginIdentity = {
+  email: z.string().optional(),
+  plan: z.string().optional(),
+  org: z.string().optional(),
+}
+
 /** A harness signed in on a member's own machine, as its CLI says. Never a credential. */
 const MachineLogin = z.object({
   provider: HarnessId,
   loggedIn: z.boolean(),
-  email: z.string().optional(),
-  plan: z.string().optional(),
+  ...LoginIdentity,
 })
 
 export const RunnerToApi = z.discriminatedUnion('type', [
@@ -447,12 +539,24 @@ export const RunnerToApi = z.discriminatedUnion('type', [
     startedAt: z.iso.datetime().optional(),
     /** On a member's machine: which harnesses are already signed in there. Never a credential. */
     machineLogins: z.array(MachineLogin).optional(),
+    /**
+     * The sign-ins (loginId) this runner process still runs, or whose outcome it has yet to say:
+     * a connection that dropped and came back keeps them, their link or code still good. Unset
+     * (an older runner): every sign-in on the computer is taken as lost, as after a restart.
+     */
+    signIns: z.array(z.string()).max(100).optional(),
   }),
   /**
    * On a member's machine, after hello: its logins read again once the runner could (its own
    * Claude Code installed, on a machine without the `claude` command), as hello's machineLogins.
    */
   z.object({ type: z.literal('machine.logins'), logins: z.array(MachineLogin) }),
+  /**
+   * Who an account on this computer is signed in as, read after a turn on it: the usage menu shows
+   * one subscription signed in on several computers once (src/subscriptions.ts in the API). An
+   * older API drops it.
+   */
+  z.object({ type: z.literal('account.identity'), accountId: z.string(), ...LoginIdentity }),
   z.object({ type: z.literal('events'), events: z.array(SequencedEvent) }),
   /**
    * The threads whose events the API has not acknowledged for minutes, with since when (the
@@ -551,6 +655,16 @@ export const RunnerToApi = z.discriminatedUnion('type', [
     terminalId: z.string(),
     code: z.number().int().nullable(),
   }),
+  /**
+   * A sign-in waits for its vendor's CLI to install on the computer first (a minute or two, once:
+   * vendor-cli.ts), before its prompt. An older API drops it as unknown: the page goes on saying
+   * the sign-in is starting, as before.
+   */
+  z.object({
+    type: z.literal('account.login.progress'),
+    loginId: z.string(),
+    step: z.enum(['installing']),
+  }),
   /** The vendor's sign-in page to open, and for device flows the code to enter there. */
   z.object({
     type: z.literal('account.login.prompt'),
@@ -565,8 +679,9 @@ export const RunnerToApi = z.discriminatedUnion('type', [
     loginId: z.string(),
     ok: z.boolean(),
     error: z.string().optional(),
-    email: z.string().optional(),
-    plan: z.string().optional(),
+    ...LoginIdentity,
+    /** An OpenAI-compatible endpoint's models, as its `/models` listed them (ENDPOINT_PROTOCOL). */
+    models: EndpointModels.optional(),
   }),
   /** A file read for thread.file.read, or why not. */
   z.object({
@@ -747,7 +862,7 @@ export const RunnerToApi = z.discriminatedUnion('type', [
       /** Propose a skill, or a change to one: it waits for a person's approval in a ticket. */
       z.object({ name: z.literal('skill_proposal'), proposal: SkillProposal }),
       /**
-       * A tool's state (docs/tools.md): its shared keys, and those of the person the thread works
+       * A tool's state (docs/apps.md): its shared keys, and those of the person the thread works
        * for. Read only.
        */
       z.object({ name: z.literal('tool_state'), path: LibraryPath }),
@@ -929,6 +1044,70 @@ export const RunnerToApi = z.discriminatedUnion('type', [
     callId: z.string(),
     responses: z.array(LoggedResponse).max(LOGGED_RESPONSES_MAX),
   }),
+  /** Answers device.list on a member's computer (docs/devices.md). */
+  z.object({
+    type: z.literal('device.list.result'),
+    requestId: z.string(),
+    ok: z.boolean(),
+    platforms: z.array(DevicePlatformAvailability).optional(),
+    devices: z.array(DeviceSummary).optional(),
+    open: z.array(DeviceInfo).optional(),
+    detail: z.string().optional(),
+    error: z.string().optional(),
+  }),
+  /** Answers device.open on a member's computer. */
+  z.object({
+    type: z.literal('device.open.result'),
+    requestId: z.string(),
+    ok: z.boolean(),
+    device: DeviceInfo.optional(),
+    error: z.string().optional(),
+  }),
+  /** Answers device.close on a member's computer. */
+  z.object({
+    type: z.literal('device.close.result'),
+    requestId: z.string(),
+    ok: z.boolean(),
+    error: z.string().optional(),
+  }),
+  /** Answers device.webrtc.offer with the simulator's SDP answer. */
+  z.object({
+    type: z.literal('device.webrtc.answer'),
+    requestId: z.string(),
+    ok: z.boolean(),
+    sdp: z.string().optional(),
+    error: z.string().optional(),
+  }),
+  /** Answers device.screenshot with base64 PNG (capped well below Cloudflare's WS limit). */
+  z.object({
+    type: z.literal('device.screenshot.result'),
+    requestId: z.string(),
+    ok: z.boolean(),
+    data: z
+      .string()
+      .max(8 * 1024 * 1024)
+      .optional(),
+    width: z.number().int().nonnegative().optional(),
+    height: z.number().int().nonnegative().optional(),
+    error: z.string().optional(),
+  }),
+  /** Screen state and input readiness from a thread's device simulator input bridge. */
+  z.object({
+    type: z.literal('device.screen'),
+    streamId: z.string(),
+    screen: DeviceScreenState,
+  }),
+  z.object({
+    type: z.literal('device.input.closed'),
+    streamId: z.string(),
+    reason: z.string().optional(),
+  }),
+  /** A WebRTC viewer's peer session expired or was closed on the runner; the browser should reconnect. */
+  z.object({
+    type: z.literal('device.peer.expired'),
+    peerSessionId: z.uuid(),
+    reason: z.string().optional(),
+  }),
 ])
 export type RunnerToApi = z.infer<typeof RunnerToApi>
 
@@ -1036,6 +1215,8 @@ export const ApiToRunner = z.discriminatedUnion('type', [
         id: z.string(),
         /** The teammates whose backups to put back. */
         teammateIds: z.array(z.string()).max(500),
+        /** Shared browser profiles whose sign-in backups to put back (BROWSER_PROFILE_PROTOCOL). */
+        browserProfileIds: z.array(z.string()).max(500).default([]),
         /** The accounts of this computer whose logins to put back. */
         accountIds: z.array(z.string()).max(500),
         /**
@@ -1178,6 +1359,11 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     action: z.union([PreviewAction, z.literal('touch')]),
     /** Why it stops, for a person (a pull request merged); else "Stopped by a person". */
     reason: z.string().max(200).optional(),
+    /**
+     * restart: whoever restarts it may drive the computer's simulators (as preview.start's
+     * `devices`): a mobile app opens on one again. Unset: it does not.
+     */
+    devices: z.boolean().optional(),
   }),
   /**
    * A person starts a thread's preview without a turn: again as it last
@@ -1191,6 +1377,11 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     sessionId: z.string(),
     teammateIds: z.array(z.string()).min(1).max(10),
     repository: z.string().max(200).optional(),
+    /**
+     * Whoever starts it has Device simulators (the devices feature): a mobile app's preview
+     * opens on one (PreviewRecipe.device). Unset from APIs before it: it does not.
+     */
+    devices: z.boolean().optional(),
   }),
   /** A thread's preview output, for a person viewing it. */
   z.object({ type: z.literal('preview.logs'), requestId: z.string(), sessionId: z.string() }),
@@ -1294,24 +1485,38 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     memberId: z.string(),
   }),
   /**
-   * Open a window of the teammate's browser on the computer's desktop, e.g. for
-   * a person to sign it in to a site. Cloud computers only.
+   * Open a window of the teammate's (or a shared profile's) browser on the computer's desktop,
+   * e.g. for a person to sign it in to a site. Cloud computers only.
    */
   z.object({
     type: z.literal('browser.open'),
     commandId: z.string(),
-    teammateId: z.string(),
-    teammateName: z.string(),
+    teammateId: z.string().optional(),
+    teammateName: z.string().optional(),
+    /** Shared browser profile to open instead of a teammate's private browser (BROWSER_PROFILE_PROTOCOL). */
+    profileId: z.string().optional(),
+    profileName: z.string().optional(),
     url: z.url({ protocol: /^https?$/ }).optional(),
   }),
   /**
-   * Bring the thread's own tab to the front of its teammate's browser, for
+   * Bring the thread's own tab to the front of its teammate's (or shared profile's) browser, for
    * people watching the thread's desktop (FOCUS_PROTOCOL). Cloud computers only.
    */
   z.object({
     type: z.literal('browser.focus'),
     teammateId: z.string(),
     sessionId: z.string(),
+    /** Shared browser profile used by this thread, when any (BROWSER_PROFILE_PROTOCOL). */
+    profileId: z.string().optional(),
+  }),
+  /**
+   * Remove a deleted shared browser profile from the cloud computer: stops its Chrome and removes
+   * its profile data (BROWSER_PROFILE_PROTOCOL).
+   */
+  z.object({
+    type: z.literal('browser.profile.delete'),
+    commandId: z.string(),
+    profileId: z.string(),
   }),
   /**
    * The cloud computer's desktop clipboard, for a person in control copying
@@ -1338,14 +1543,26 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     memberId: z.string(),
     note: z.string(),
   }),
-  /** A terminal in the thread's directory, as the teammate's user. Output streams back. */
+  /**
+   * A terminal in the thread's directory: on a cloud computer as the teammate's user, on a member's
+   * own computer (TERMINAL_PROTOCOL) as that member, in their login shell. Output streams back.
+   */
   z.object({
     type: z.literal('terminal.open'),
     terminalId: z.string(),
     thread: ThreadSpec,
     memberId: z.string(),
-    cols: z.number().int().min(20).max(400),
-    rows: z.number().int().min(5).max(200),
+    /** Who opened it, for the note the thread gets of what they ran (TERMINAL_PROTOCOL). */
+    memberName: z.string().max(200).optional(),
+    cols: TerminalCols,
+    rows: TerminalRows,
+  }),
+  /** The terminal's new size (TERMINAL_PROTOCOL): set on its shell's terminal, which redraws. */
+  z.object({
+    type: z.literal('terminal.resize'),
+    terminalId: z.string(),
+    cols: TerminalCols,
+    rows: TerminalRows,
   }),
   z.object({
     type: z.literal('terminal.input'),
@@ -1353,6 +1570,65 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     data: z.string().max(65_536),
   }),
   z.object({ type: z.literal('terminal.close'), terminalId: z.string() }),
+  /** Device simulator requests from the dashboard on a member's computer (docs/devices.md). */
+  z.object({
+    type: z.literal('device.list'),
+    requestId: z.string(),
+    sessionId: z.string(),
+  }),
+  z.object({
+    type: z.literal('device.open'),
+    requestId: z.string(),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256),
+    platform: DevicePlatform,
+    boot: z.boolean().optional(),
+    turn: DeviceTurnConfig.optional(),
+  }),
+  z.object({
+    type: z.literal('device.close'),
+    requestId: z.string(),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256).optional(),
+    shutdown: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('device.screenshot'),
+    requestId: z.string(),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256).optional(),
+  }),
+  z.object({
+    type: z.literal('device.webrtc.offer'),
+    requestId: z.string(),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256),
+    platform: DevicePlatform,
+    peerSessionId: z.uuid(),
+    sdp: z.string().min(1).max(256_000),
+    turn: DeviceTurnConfig.optional(),
+  }),
+  z.object({
+    type: z.literal('device.webrtc.close'),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256),
+    platform: DevicePlatform,
+    peerSessionId: z.uuid(),
+  }),
+  z.object({
+    type: z.literal('device.input.open'),
+    streamId: z.string(),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256),
+    platform: DevicePlatform,
+  }),
+  z.object({
+    type: z.literal('device.input.send'),
+    streamId: z.string(),
+    event: DeviceInputEvent,
+  }),
+  z.object({ type: z.literal('device.input.close'), streamId: z.string() }),
+  z.object({ type: z.literal('device.peer.heartbeat'), peerSessionId: z.uuid() }),
   /** The connector call (or credential request) waits for a person's approval (ticket). */
   z.object({
     type: z.literal('connector.pending'),
@@ -1379,7 +1655,13 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     attachments: z.array(ThreadAttachmentRef).optional(),
   }),
   /** Run the vendor's own login command into this account's config directory. */
-  z.object({ type: z.literal('account.login.start'), loginId: z.string(), account: AccountRef }),
+  z.object({
+    type: z.literal('account.login.start'),
+    loginId: z.string(),
+    account: AccountRef,
+    /** An OpenAI-compatible endpoint's address, to check its key against (ENDPOINT_PROTOCOL). */
+    baseUrl: EndpointUrl.optional(),
+  }),
   /** The one-time code from the vendor's page. Relayed, never stored or logged. */
   z.object({
     type: z.literal('account.login.code'),

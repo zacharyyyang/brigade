@@ -190,27 +190,22 @@ async function windowsNodeRuns(pid: number) {
   return /^"node\.exe"/im.test(listed)
 }
 
-/** A runner this app did not start, e.g. in a terminal: the one holding runner.pid (newer
- * runners), or one `pgrep` finds by its entry point (older ones). */
+/** A runner this app did not start (one in a terminal) running from this workspace's home: the
+ * one holding its runner.pid, as every runner since October writes it (claimRunner). Only this
+ * home's: a runner from another home (a dev or test runner with a BRIGADE_HOME of its own) does
+ * not fight this one, and taking it for ours left the Mac offline. A pid given out again to
+ * something else after a runner was killed is not a runner. */
 async function runningElsewhere() {
-  const pids = new Set<number>()
+  let holder: number
   try {
-    const holder = Number(readFileSync(join(workspaceHome(), 'runner.pid'), 'utf8').trim())
-    if (Number.isInteger(holder) && holder > 0) pids.add(holder)
-  } catch {}
-  if (WINDOWS) {
-    for (const pid of pids) if (alive(pid) && (await windowsNodeRuns(pid))) return true
+    holder = Number(readFileSync(join(workspaceHome(), 'runner.pid'), 'utf8').trim())
+  } catch {
     return false
   }
-  for (const line of (await output('pgrep', ['-f', 'runner/dist/index.js start'])).split('\n')) {
-    const pid = Number(line.trim())
-    if (Number.isInteger(pid) && pid > 0) pids.add(pid)
-  }
-  for (const pid of pids) {
-    const command = await output('ps', ['-o', 'command=', '-p', String(pid)])
-    if (command.includes('node') || command.includes('tsx')) return true
-  }
-  return false
+  if (!Number.isInteger(holder) || holder <= 0 || !alive(holder)) return false
+  if (WINDOWS) return windowsNodeRuns(holder)
+  const command = await output('ps', ['-o', 'command=', '-p', String(holder)])
+  return /\b(node|tsx)\b/.test(command) && /\bstart\b/.test(command)
 }
 
 /** The process group of the runner this app started, kept until it exits: a runner left
@@ -232,6 +227,30 @@ const signalGroup = (group: number, signal: NodeJS.Signals) => {
   } catch {}
 }
 
+/** The runner node process of a home, as its runner.pid says, when it runs in `group`: the
+ * group this app signals. A pid given out again to another process, or a runner not yet
+ * written there, is not waited for. */
+async function runnerIn(home: string, group: number) {
+  let pid: number
+  try {
+    pid = Number(readFileSync(join(home, 'runner.pid'), 'utf8').trim())
+  } catch {
+    return undefined
+  }
+  if (!Number.isInteger(pid) || pid <= 0 || !alive(pid)) return undefined
+  const pgid = Number((await output('ps', ['-o', 'pgid=', '-p', String(pid)])).trim())
+  return pgid === group ? pid : undefined
+}
+
+/** Until a runner's node process has ended, at most until `deadline`: whether it has. */
+async function ended(pid: number | undefined, deadline: number) {
+  while (pid !== undefined && alive(pid)) {
+    if (Date.now() >= deadline) return false
+    await sleep(100)
+  }
+  return true
+}
+
 /** Stops a runner group an earlier run of this app left behind. */
 async function stopOrphan() {
   let group: number
@@ -246,9 +265,13 @@ async function stopOrphan() {
   } else if (Number.isInteger(group) && group > 1) {
     const command = await output('ps', ['-o', 'command=', '-p', String(group)])
     if (command.includes('brigade-runner')) {
+      // Node, not only the wrapper: node outlives it while it saves its threads.
+      const node = await runnerIn(workspaceHome(), group)
       signalGroup(group, 'SIGTERM')
-      const until = Date.now() + 60_000
-      while (alive(group) && Date.now() < until) await sleep(200)
+      const deadline = Date.now() + 60_000
+      while (alive(group) && Date.now() < deadline) await sleep(200)
+      await ended(node, deadline)
+      // Whatever of the group is left (a child that ignores SIGTERM) goes with it.
       signalGroup(group, 'SIGKILL')
       // Its node process removes runner.pid as it exits.
       await sleep(500)
@@ -257,7 +280,8 @@ async function stopOrphan() {
   rmSync(groupFile(), { force: true })
 }
 
-type Running = { process: ChildProcess; exited: Promise<number | null> }
+/** `home`: the BRIGADE_HOME it runs from. */
+type Running = { process: ChildProcess; exited: Promise<number | null>; home: string }
 
 /** Windows: ends a process and all it started. */
 const taskkill = (pid: number) =>
@@ -266,20 +290,31 @@ const taskkill = (pid: number) =>
   )
 
 /** SIGTERM to the whole group (the wrapper and node): the runner freezes a turn in progress and
- * carries on with it after the next start. Killed after a minute. On Windows, which has no
- * SIGTERM, the same ask goes over the IPC channel, and the end is its process tree's. */
+ * carries on with it after the next start. Killed after a minute. The wrapper, a shell, ends at
+ * once on the signal while node is still saving its threads: done once node has ended too, so a
+ * runner started next (an update's relaunch, a new link) never finds the old one still there.
+ * On Windows, which has no SIGTERM, the same ask goes over the IPC channel, and the end is its
+ * process tree's. */
 async function terminate(child: Running, graceMs: number) {
   const group = child.process.pid
   if (!group) return
+  const deadline = Date.now() + graceMs
+  const node = WINDOWS ? undefined : await runnerIn(child.home, group)
   if (WINDOWS) {
     try {
       if (child.process.connected) child.process.send('brigade:stop')
     } catch {}
   } else signalGroup(group, 'SIGTERM')
   const done = await Promise.race([child.exited.then(() => true), sleep(graceMs).then(() => false)])
-  if (!done) {
-    if (WINDOWS) await taskkill(group)
-    else signalGroup(group, 'SIGKILL')
+  if (WINDOWS) {
+    if (!done) {
+      await taskkill(group)
+      await child.exited
+    }
+    return
+  }
+  if (!done || !(await ended(node, deadline))) {
+    signalGroup(group, 'SIGKILL')
     await child.exited
   }
 }
@@ -311,6 +346,8 @@ export type SupervisorOptions = {
   backoffMs?: number
   /** Whether a runner this app did not start runs here (tests replace it). */
   runningElsewhere?: () => Promise<boolean>
+  /** How often it looks again while a runner started elsewhere runs. */
+  elsewhereMs?: number
 }
 
 export class Supervisor {
@@ -365,21 +402,25 @@ export class Supervisor {
       if (!name) return this.set({ kind: 'notConnected' })
       await stopOrphan()
       if (!this.current(generation)) return
+      // Not for good: once it stops (a terminal closed, an old runner done saving), this one runs.
       if (await (this.options.runningElsewhere ?? runningElsewhere)()) {
-        if (this.current(generation)) this.set({ kind: 'elsewhere' })
-        return
+        if (!this.current(generation)) return
+        if (this.status.kind !== 'elsewhere') this.set({ kind: 'elsewhere' })
+        await sleep(this.options.elsewhereMs ?? 5_000)
+        continue
       }
       // Checked again just before the spawn, with nothing awaited in between: a stop or a new
       // start meanwhile ends this loop before it starts a runner of its own.
       if (!this.current(generation)) return
       let child: ChildProcess
+      const runnerHome = workspaceHome()
       try {
         const [program, args] = runnerCommand(['start'])
         child = start(
           program,
           args,
           {
-            BRIGADE_HOME: workspaceHome(),
+            BRIGADE_HOME: runnerHome,
             ...(this.options.helper && { BRIGADE_COMPUTER_USE_APP: this.options.helper }),
             // The wrapper says so on macOS and Linux: an update exits 75, for a new start.
             ...(WINDOWS && { BRIGADE_SUPERVISED: '1' }),
@@ -400,7 +441,7 @@ export class Supervisor {
           resolve(null)
         })
       })
-      const running: Running = { process: child, exited }
+      const running: Running = { process: child, exited, home: runnerHome }
       this.child = running
       const started = Date.now()
       if (child.pid) writeFileSync(groupFile(), String(child.pid))
@@ -411,7 +452,12 @@ export class Supervisor {
       this.child = undefined
       rmSync(groupFile(), { force: true })
       if (!this.current(generation)) return
-      if (code === ALREADY_RUNNING) return this.set({ kind: 'elsewhere' })
+      // Another runner holds this home: looked at again shortly, as above.
+      if (code === ALREADY_RUNNING) {
+        this.set({ kind: 'elsewhere' })
+        await sleep(this.options.elsewhereMs ?? 5_000)
+        continue
+      }
       // Updated (Windows, where no wrapper runs it again): the new runner, at once.
       if (code === UPDATED) {
         backoff = first

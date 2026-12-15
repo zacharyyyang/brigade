@@ -128,7 +128,7 @@ test('a call that waits on a person when the connection drops says it still wait
   )
   await until(() => pending.length === 1, 'pending')
   sockets[0]!.terminate()
-  await assert.rejects(waiting, { message: STILL_WAITING })
+  await assert.rejects(waiting, { message: `${STILL_WAITING} Its ticket: t-1.` })
   await assert.rejects(plain, {
     message: /Lost the connection to Brigade during this call; try again/,
   })

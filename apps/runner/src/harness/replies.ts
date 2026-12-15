@@ -11,6 +11,11 @@ export const NO_REPLY =
   'Your turn ended without a reply the person can read: they never see your thinking or your tool calls. ' +
   'Write your reply now, as text. A card you showed stays under it: do not show it again.'
 
+/** What the person reads when the model gave no answer, even once asked for one (ReplyWatch.silent). */
+export const NO_ANSWER =
+  'The model returned no answer. It may have stopped early, or its context may be too small for this ' +
+  "teammate's instructions and tools: try again, or pick a model with a larger context."
+
 /** For a turn that ended on a step of work, or on a message steered into it, with text before it. */
 export const AFTER_STEP =
   "Your turn ended with nothing written after your last step of work or the person's latest message. They " +
@@ -25,10 +30,13 @@ export const AFTER_STEP =
  */
 export class ReplyWatch {
   private read: 'nothing' | 'before' | 'after' | 'unknown' = 'unknown'
+  /** Asked for a reply to a turn that wrote nothing, and none came yet (silent). */
+  private askedNothing = false
 
   /** A person's message starts the turn. */
   start() {
     this.read = 'nothing'
+    this.askedNothing = false
   }
 
   /** A person's message steered into the turn: it needs a reply of its own, after what they read. */
@@ -39,11 +47,14 @@ export class ReplyWatch {
   /** The turn goes on after a restart. */
   resume() {
     this.read = 'unknown'
+    this.askedNothing = false
   }
 
   see(event: AgentEvent) {
-    if (event.type === 'message.done' && hasVisibleText(event.text)) this.read = 'after'
-    else if (event.type === 'tool.started' && !ASIDE_TOOLS.has(bareToolName(event.toolName)))
+    if (event.type === 'message.done' && hasVisibleText(event.text)) {
+      this.read = 'after'
+      this.askedNothing = false
+    } else if (event.type === 'tool.started' && !ASIDE_TOOLS.has(bareToolName(event.toolName)))
       this.owe()
   }
 
@@ -61,7 +72,17 @@ export class ReplyWatch {
   ask(): string | undefined {
     const ask = this.read === 'nothing' ? NO_REPLY : this.read === 'before' ? AFTER_STEP : undefined
     if (ask) this.read = 'unknown'
+    this.askedNothing = ask === NO_REPLY
     return ask
+  }
+
+  /**
+   * Asked for a reply to a turn that wrote nothing, and it wrote nothing again: the model gives no
+   * answer at all (one whose context the teammate's instructions and tools fill, which stops after
+   * a word of its thinking). The turn fails, saying so, rather than ending with nothing to read.
+   */
+  silent() {
+    return this.askedNothing
   }
 }
 

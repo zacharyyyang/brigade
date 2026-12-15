@@ -58,7 +58,10 @@ export const preloadThreadEvents = (sessionId: string) => preload(latestPage(ses
  * replays after every reconnect from the last contiguous sequence number seen.
  * `firstSeq` is the oldest event loaded in order: `events` also holds a few
  * older ones the whole thread needs (its context); `loadOlder` pages in more.
- * `loaded` turns true once its latest page is in; `reconnect` tries again at once.
+ * `loaded` turns true once there are events to show (including a cached snapshot
+ * from `shownLast`); `fresh` turns true only once the server's latest events are
+ * in, and turns false while a dropped socket is catching up. `reconnect` tries
+ * again at once.
  */
 /** Whether a thread's computer is there, as its socket says on subscribing. */
 export type ComputerAvailability = {
@@ -78,6 +81,68 @@ export type EventGap = { from: number; to: number }
 /** A page the timeline asked for: where it starts and ends, not included. */
 type JumpPage = { firstSeq: number; endSeq: number; events: SequencedEvent[] }
 
+/** How long a hidden tab may have had its socket silently dropped by an OS or proxy. */
+export const STALE_HIDDEN_MS = 45_000
+
+/**
+ * Whether returning to a visible tab should reconnect the thread's socket at once, instead of
+ * waiting out a reconnect backoff or a silently dead connection's keep-alive.
+ */
+export function shouldReconnectOnVisible(readyState: number | undefined, awayMs: number) {
+  if (readyState === undefined) return false
+  if (awayMs >= STALE_HIDDEN_MS) return true
+  return readyState !== WebSocket.OPEN && readyState !== WebSocket.CONNECTING
+}
+
+/**
+ * Tracks whether a thread's events are merely displayable (`loaded`, including a cached
+ * `shownLast` snapshot) or confirmed up to date from the server (`fresh`).
+ */
+export function threadSync() {
+  let pageEnd: number | undefined
+  let pageFresh = false
+  let loaded = false
+  let fresh = false
+  let openedOnce = false
+  const state = () => ({ loaded, fresh, pageEnd })
+  return {
+    state,
+    openPage(firstSeq: number, lastSeq: number, fromServer: boolean) {
+      pageEnd = lastSeq
+      pageFresh = fromServer
+      if (lastSeq < firstSeq) {
+        loaded = true
+        if (fromServer) fresh = true
+      }
+      return state()
+    },
+    onEvents(hasSeq: (seq: number) => boolean) {
+      if (pageEnd !== undefined && hasSeq(pageEnd)) {
+        loaded = true
+        if (pageFresh) fresh = true
+      }
+      return state()
+    },
+    onSocketOpen() {
+      openedOnce = true
+      return state()
+    },
+    onSocketDrop() {
+      if (openedOnce) {
+        pageFresh = false
+        fresh = false
+      }
+      return state()
+    },
+    /** End-of-subscribe marker (`thread.updated` with `computer`): all missed events replayed. */
+    onSubscribed() {
+      loaded = true
+      fresh = true
+      return state()
+    },
+  }
+}
+
 export function useThreadEvents(
   sessionId: string,
   onStatus?: (status: string, computer?: ComputerAvailability) => void,
@@ -87,9 +152,9 @@ export function useThreadEvents(
   const [firstSeq, setFirstSeq] = useState(1)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [freshFor, setFreshFor] = useState<string>()
   const [gaps, setGaps] = useState<EventGap[]>([])
-  // The last event of the latest page, from its `history`: in, the thread has loaded.
-  const pageEnd = useRef<number>(undefined)
+  const sync = useRef(threadSync())
   const reconnectRef = useRef<() => void>(() => undefined)
   const bySeq = useRef(new Map<number, SequencedEvent>())
   const first = useRef(1)
@@ -109,7 +174,9 @@ export function useThreadEvents(
       changed = true
     }
     if (changed) setEvents([...bySeq.current.values()].sort((a, b) => a.seq - b.seq))
-    if (pageEnd.current !== undefined && bySeq.current.has(pageEnd.current)) setLoaded(true)
+    const s = sync.current.onEvents((seq) => bySeq.current.has(seq))
+    if (s.loaded) setLoaded(true)
+    if (s.fresh) setFreshFor(thread.current)
   }, [])
   const begin = (seq: number) => {
     first.current = seq
@@ -123,9 +190,10 @@ export function useThreadEvents(
   useEffect(() => {
     thread.current = sessionId
     bySeq.current = new Map()
-    pageEnd.current = undefined
+    sync.current = threadSync()
     setEvents([])
     setLoaded(false)
+    setFreshFor(undefined)
     begin(1)
     holes([])
     jumps.clear()
@@ -134,6 +202,11 @@ export function useThreadEvents(
     let delay = 500
     let stopped = false
 
+    const applySync = (s: { loaded: boolean; fresh: boolean }) => {
+      setLoaded(s.loaded)
+      setFreshFor(s.fresh ? sessionId : undefined)
+    }
+
     // From the end of the last gap: what is before it is not for the socket to bring.
     const contiguous = () => {
       let seq = (gapsRef.current.at(-1)?.to ?? first.current) - 1
@@ -141,10 +214,16 @@ export function useThreadEvents(
       return seq
     }
     // The latest page: where it starts, where it ends (in, the thread has loaded), its events.
-    const openOn = (firstSeq: number, lastSeq: number, events: SequencedEvent[]) => {
+    const openOn = (
+      firstSeq: number,
+      lastSeq: number,
+      events: SequencedEvent[],
+      fromServer: boolean,
+    ) => {
       begin(firstSeq)
-      pageEnd.current = lastSeq
-      if (lastSeq < firstSeq) setLoaded(true)
+      const s = sync.current.openPage(firstSeq, lastSeq, fromServer)
+      if (s.loaded) setLoaded(true)
+      if (s.fresh) setFreshFor(sessionId)
       add(events)
     }
 
@@ -161,7 +240,7 @@ export function useThreadEvents(
     const generation = shownGeneration
     // Shown as it was left until its latest page is in, which replaces it.
     const kept = shownLast.get(sessionId)
-    if (kept) openOn(kept.firstSeq, kept.lastSeq, kept.events)
+    if (kept) openOn(kept.firstSeq, kept.lastSeq, kept.events, false)
     const path = latestPage(sessionId)
     void (preloaded<LatestPage>(path) ?? api<LatestPage>(path))
       .then((page) => {
@@ -172,7 +251,7 @@ export function useThreadEvents(
           setEvents([])
           holes([])
         }
-        openOn(page.firstSeq, page.lastSeq, events)
+        openOn(page.firstSeq, page.lastSeq, events, true)
       })
       .catch(() => undefined)
       .finally(() => {
@@ -187,6 +266,7 @@ export function useThreadEvents(
       alive = keepAlive(socket)
       socket.onopen = () => {
         delay = 500
+        sync.current.onSocketOpen()
         setConnected(true)
         subscribe()
       }
@@ -208,14 +288,16 @@ export function useThreadEvents(
         if (data.type === 'events') add(data.events)
         else if (data.type === 'history' && data.sessionId === sessionId)
           // An empty thread, or an API too old to say where the page ends: loaded now.
-          openOn(data.firstSeq, data.lastSeq ?? 0, data.context)
+          openOn(data.firstSeq, data.lastSeq ?? 0, data.context, true)
         else if (data.type === 'thread.updated' && data.sessionId === sessionId) {
+          if (paged && data.computer) applySync(sync.current.onSubscribed())
           statusRef.current?.(data.status, data.computer)
         }
       }
       socket.onclose = () => {
         setConnected(false)
         if (stopped) return
+        applySync(sync.current.onSocketDrop())
         retry = setTimeout(connect, reconnectDelay(delay))
         delay = Math.min(delay * 2, 10_000)
       }
@@ -232,17 +314,35 @@ export function useThreadEvents(
         old.close()
       }
       setConnected(false)
+      applySync(sync.current.onSocketDrop())
       connect()
     }
+    let hiddenAt: number | undefined
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now()
+        return
+      }
+      const away = hiddenAt === undefined ? 0 : Date.now() - hiddenAt
+      hiddenAt = undefined
+      if (!stopped && shouldReconnectOnVisible(socket?.readyState, away)) reconnectRef.current()
+    }
+    const onOnline = () => {
+      if (!stopped && shouldReconnectOnVisible(socket?.readyState, 0)) reconnectRef.current()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('online', onOnline)
     return () => {
       stopped = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', onOnline)
       clearTimeout(retry)
       alive?.()
       socket?.close()
       // Kept for when it opens again: only all of it from its first event loaded, and only
       // once its latest page was in (no gap, nothing missing before the end).
       const events = [...bySeq.current.values()].sort((a, b) => a.seq - b.seq)
-      const end = pageEnd.current
+      const end = sync.current.state().pageEnd
       if (
         shownScope === undefined ||
         shownGeneration !== generation ||
@@ -398,6 +498,7 @@ export function useThreadEvents(
     jumpTo,
     fillGap,
     loaded,
+    fresh: freshFor === sessionId,
     reconnect,
   }
 }

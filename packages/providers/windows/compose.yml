@@ -1,0 +1,36 @@
+# A Windows VM inside a Linux machine, run by `winvm` (dockur/windows: QEMU under KVM in a container).
+# Its ports listen on 127.0.0.1 only: Windows is reached from this machine (SSH, RDP, the web viewer).
+name: winvm
+services:
+  windows:
+    image: ${IMAGE}
+    container_name: winvm
+    environment:
+      VERSION: ${VERSION}
+      RAM_SIZE: ${RAM_SIZE}
+      CPU_CORES: ${CPU_CORES}
+      DISK_SIZE: ${DISK_SIZE}
+      # qcow2 grows with what Windows writes, so the template's disk is its used size, not 64 GB,
+      # and `winvm reset` can throw away a test's changes (an overlay on the template's disk).
+      DISK_FMT: qcow2
+      USERNAME: ${USERNAME}
+      PASSWORD: ${PASSWORD}
+      LANGUAGE: ${LANGUAGE}
+      REGION: ${REGION}
+      KEYBOARD: ${KEYBOARD}
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    ports:
+      - 127.0.0.1:8006:8006
+      - 127.0.0.1:3389:3389/tcp
+      - 127.0.0.1:3389:3389/udp
+      - 127.0.0.1:${SSH_PORT}:22
+    volumes:
+      - ./storage:/storage
+      - ./oem:/oem
+    # `winvm up` starts it: a fork must not boot Windows before its disk has finished copying in.
+    restart: 'no'
+    stop_grace_period: 2m

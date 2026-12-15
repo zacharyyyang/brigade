@@ -1,12 +1,14 @@
 // HTTP payloads and the browser WebSocket protocol.
 import { z } from 'zod'
+import { TerminalCols, TerminalRows } from './terminals.js'
 import { AttachmentIds } from './attachments.js'
+import { DeviceInputEvent, DevicePlatform, DeviceScreenState } from './devices.js'
 import { AskReply, QuestionAnswer, ReplyTo, SequencedEvent, TicketAnswer } from './events.js'
 import { LibraryAccess, LibraryPath } from './library.js'
 import { StartOnLines } from './lists.js'
 import { isHarnessModel } from './models.js'
 import { Logo } from './projects.js'
-import { CLIPBOARD_MAX, Effort, HarnessId, TeammateHarness } from './runner.js'
+import { CLIPBOARD_MAX, Effort, EndpointUrl, HarnessId, TeammateHarness } from './runner.js'
 import { TriggerInstructions } from './triggers.js'
 
 export const HealthResponse = z.object({
@@ -62,12 +64,22 @@ export const DeleteAccount = AccountDeletionCode.extend({ code: z.string().max(2
 
 /**
  * Checkout for a Cloud plan, from Settings › Billing or onboarding, where it comes back to:
- * Brigade Cloud, or Brigade Cloud Starter (`tier: 'starter'`).
+ * Max (`tier: 'cloud'`), Starter, the "Your own AI" plan (`tier: 'starter'`), or AI included
+ * (`tier: 'included'`, only while `BillingResponse.aiIncludedAvailable`).
  */
 export const BillingCheckout = z.object({
   from: z.enum(['billing', 'onboarding']).default('billing'),
-  tier: z.enum(['cloud', 'starter']).default('cloud'),
+  tier: z.enum(['cloud', 'starter', 'included']).default('cloud'),
 })
+
+// Legacy reservations only. New trials are Stripe Starter plans with status trialing.
+export type BillingTrial = {
+  status: 'pending' | 'active' | 'expired'
+  /** When it ends at the latest, once active: 7 days after the AI account was connected. */
+  endsAt: string | null
+  /** The cloud computer's running time since it was reserved, in minutes (of 600). */
+  usedMinutes: number
+}
 
 /**
  * Settings › Billing (GET /api/billing). enabled: billing is on for this server (off on a
@@ -76,12 +88,22 @@ export const BillingCheckout = z.object({
  */
 export type BillingResponse = {
   enabled: boolean
+  /** This workspace may start the free trial now (POST /api/billing/trial), as this person. */
+  trialAvailable?: boolean
+  /** AI included can be subscribed on this server (Checkout `tier: 'included'`). */
+  aiIncludedAvailable?: boolean
+  /** The workspace's free trial, once reserved; absent before. */
+  trial?: BillingTrial
   plan: {
-    /** Brigade Cloud, or Brigade Cloud Starter ($15, with hours of cloud computer a period). */
-    tier: 'cloud' | 'starter'
     /**
-     * Starter's hours this period, while it is active: the cloud computer's running time since
-     * the period began, of `included`, starting over at `resetsAt`. Null on Brigade Cloud.
+     * Max (`cloud`), Starter / Your own AI (`starter`, $15, with hours of cloud computer a
+     * period), or AI included (`included`, $29, the same hours and monthly AI credits).
+     */
+    tier: 'cloud' | 'starter' | 'included'
+    /**
+     * Starter's or AI included's hours this period, while it is active: the cloud computer's
+     * running time since the period began, of `included`, starting over at `resetsAt`. Null on
+     * Max.
      */
     hours: { used: number; included: number; resetsAt: string } | null
     /** Stripe's status: active, trialing, past_due, canceled, unpaid… */
@@ -102,7 +124,7 @@ export const workspaceLogoPath = (workspace: { id: string; logo: string }) =>
   `/workspaces/${workspace.id}/logo?v=${encodeURIComponent(workspace.logo)}`
 
 /** One of HARNESS_MODELS for the teammate's harness, or null for the account's default. */
-export const TeammateModel = z.string().trim().max(100).nullable()
+export const TeammateModel = z.string().trim().max(300).nullable()
 /** A teammate's role in a few words, shown as a badge beside its name. */
 const TeammateTitle = z.string().trim().max(40)
 export const CreateTeammate = z
@@ -146,6 +168,8 @@ export const UpdateTeammate = z.object({
   permissionPolicy: PermissionPolicy.optional(),
   caps: Caps.optional(),
   libraryAccess: LibraryAccess.optional(),
+  /** Shared browser profile used by default for this teammate's threads (null: private browser). */
+  defaultBrowserProfileId: z.string().min(1).max(64).nullable().optional(),
 })
 export const SetGrant = z.object({
   connectionId: z.string(),
@@ -166,6 +190,7 @@ export const ConnectGoogle = z.object({
     'google_search_console',
     'google_analytics',
     'google_ads',
+    'google_play',
   ]),
   returnTo: ReturnTo.optional(),
 })
@@ -357,6 +382,18 @@ const hasContent = (m: { text: string; attachmentIds: string[] }) =>
  */
 export const NewThreadId = z.string().regex(/^c[a-z0-9]{24}$/, 'Not a thread id')
 
+/**
+ * A harness and one of its models, picked for one thread (threadRun): any harness its starter
+ * may run teammates on, with an account of its login on the thread's computer.
+ */
+export const ThreadRun = z
+  .object({ harness: TeammateHarness, model: z.string().min(1).max(300) })
+  .refine((r) => isHarnessModel(r.harness, r.model), {
+    path: ['model'],
+    message: 'Not a model this harness runs',
+  })
+export type ThreadRun = z.infer<typeof ThreadRun>
+
 export const StartThread = z
   .object({
     /** Its id, chosen beforehand (NewThreadId): refused when a thread has it already. */
@@ -372,6 +409,10 @@ export const StartThread = z
     projectId: z.string().nullish(),
     /** How hard its teammates think; omit for the harness's default. */
     effort: Effort.nullish(),
+    /** The harness and model its teammate runs on in it (threadRun); omit for the teammate's own. */
+    run: ThreadRun.nullish(),
+    /** Shared browser profile to use in this thread; omit for the teammate's default (or private). */
+    browserProfileId: z.string().min(1).max(64).nullish(),
     /** Lines of a list it works on, attached before its first turn so its teammate knows. */
     listLines: StartOnLines.optional(),
     /**
@@ -392,6 +433,8 @@ export const AddAccount = z.object({
    * is signed in again, rather than another added (Settings' Add adds one).
    */
   retry: z.boolean().optional(),
+  /** An OpenAI-compatible endpoint's address: required for one, refused for any other. */
+  baseUrl: EndpointUrl.optional(),
 })
 export const TakeOver = z.object({ interrupt: z.boolean().default(false) })
 export const HandBack = z.object({
@@ -416,6 +459,30 @@ export const UpdateAccount = z.object({
   /** Usable again before the reset Brigade noted, as the member says (usage reset or bought). */
   exhaustedUntil: z.null().optional(),
 })
+/**
+ * Clear an account's (or provider's) out-of-usage mark and resume every paused thread waiting on
+ * its usage limit, staggered with a probe first so an un-propagated upgrade stops the wave.
+ */
+export const ResumeUsagePaused = z
+  .object({
+    accountId: z.string().min(1).max(64).optional(),
+    provider: HarnessId.optional(),
+  })
+  .refine((v) => Boolean(v.accountId || v.provider), {
+    message: 'Choose an account or a provider',
+  })
+export type ResumeUsagePausedResult = {
+  /** Accounts whose out-of-usage mark was cleared. */
+  clearedAccounts: number
+  /** The probe thread dispatched immediately (0 or 1). */
+  resumed: number
+  /** Remaining eligible threads queued in a staggered wave. */
+  scheduled: number
+  /** Threads left paused because their computer is offline. */
+  offline: number
+  /** Total threads resumed or scheduled (`resumed + scheduled`). */
+  total: number
+}
 export const SendMessage = z
   .object({
     text: z.string().trim().max(100_000).default(''),
@@ -438,9 +505,14 @@ export const SendMessage = z
     moveTo: z.string().min(1).max(64).optional(),
   })
   .refine(hasContent, { path: ['text'], message: 'Write a message or attach a file' })
-/** Change a thread: its effort from the next turn on (null: the default); who may prompt and private, by its starter only. */
+/**
+ * Change a thread: its effort and its teammate's harness and model from the next turn on (null: the default,
+ * the teammate's own model); who may prompt and private, by its starter only.
+ */
 export const UpdateThread = z.object({
   effort: Effort.nullable().optional(),
+  run: ThreadRun.nullable().optional(),
+  browserProfileId: z.string().min(1).max(64).nullable().optional(),
   othersMayPrompt: z.boolean().optional(),
   private: z.boolean().optional(),
 })
@@ -471,6 +543,8 @@ export type QueuedMessageAction = z.infer<typeof QueuedMessageAction>
 export const mayChangeQueued = (memberId: string | null, action: QueuedMessageAction['action']) =>
   action === 'steer' || memberId !== null
 export const InterruptThread = z.object({ turnId: z.string().max(64).optional() })
+/** A new side chat: `open`, those the member has in a tab already, which it never takes up. */
+export const OpenSideChat = z.object({ open: z.array(z.string().max(64)).max(50).optional() })
 export const ResolveApproval = z.object({
   approvalId: z.string(),
   approved: z.boolean(),
@@ -516,13 +590,23 @@ export const BrowserToApi = z.discriminatedUnion('type', [
     tail: z.boolean().optional(),
   }),
   z.object({ type: z.literal('unsubscribe'), sessionId: z.string() }),
-  /** Takeover terminal on a thread's computer. Only while the member holds control of the thread. */
+  /**
+   * A terminal on a thread's computer (docs/decisions.md, Takeover): on the cloud computer for a member who
+   * may take control, with or without control; on a member's own computer for its owner only.
+   */
   z.object({
     type: z.literal('terminal.open'),
     terminalId: z.string().uuid(),
     sessionId: z.string(),
-    cols: z.number().int().min(20).max(400),
-    rows: z.number().int().min(5).max(200),
+    cols: TerminalCols,
+    rows: TerminalRows,
+  }),
+  /** The terminal's view changed size: its shell's terminal takes the new one. */
+  z.object({
+    type: z.literal('terminal.resize'),
+    terminalId: z.string(),
+    cols: TerminalCols,
+    rows: TerminalRows,
   }),
   z.object({
     type: z.literal('terminal.input'),
@@ -530,6 +614,26 @@ export const BrowserToApi = z.discriminatedUnion('type', [
     data: z.string().max(65_536),
   }),
   z.object({ type: z.literal('terminal.close'), terminalId: z.string() }),
+  /** Input channel for a live device simulator on the member's computer (docs/devices.md). */
+  z.object({
+    type: z.literal('device.input.open'),
+    streamId: z.string().uuid(),
+    sessionId: z.string(),
+    deviceId: z.string().min(1).max(256),
+    platform: DevicePlatform,
+  }),
+  z.object({
+    type: z.literal('device.input.send'),
+    streamId: z.string(),
+    event: DeviceInputEvent,
+  }),
+  z.object({ type: z.literal('device.input.close'), streamId: z.string() }),
+  /** Presence heartbeat sent every ~30 s while a browser WebRTC viewer is connected (docs/devices.md). */
+  z.object({
+    type: z.literal('device.peer.heartbeat'),
+    sessionId: z.string(),
+    peerSessionId: z.uuid(),
+  }),
   /** The dashboard is in view or not: notifications wait while a member is looking. */
   z.object({ type: z.literal('presence'), visible: z.boolean() }),
   /**
@@ -605,11 +709,31 @@ export const ApiToBrowser = z.discriminatedUnion('type', [
     terminalId: z.string(),
     code: z.number().int().nullable(),
   }),
-  /** Sign-in progress, sent only to the member who owns the account. */
+  /** Screen state and input readiness from a thread's device simulator input bridge. */
+  z.object({
+    type: z.literal('device.screen'),
+    streamId: z.string(),
+    screen: DeviceScreenState,
+  }),
+  z.object({
+    type: z.literal('device.input.closed'),
+    streamId: z.string(),
+    reason: z.string().optional(),
+  }),
+  /** A WebRTC viewer's peer session expired or was closed on the runner; the browser should reconnect. */
+  z.object({
+    type: z.literal('device.peer.expired'),
+    peerSessionId: z.uuid(),
+    reason: z.string().optional(),
+  }),
+  /**
+   * Sign-in progress, sent only to the member who owns the account. installing: its computer
+   * installs the vendor's CLI first, once.
+   */
   z.object({
     type: z.literal('account.login'),
     accountId: z.string(),
-    state: z.enum(['starting', 'open_url', 'verifying', 'done', 'failed']),
+    state: z.enum(['starting', 'installing', 'open_url', 'verifying', 'done', 'failed']),
     url: z.string().optional(),
     userCode: z.string().optional(),
     flow: z.enum(['paste', 'device']).optional(),

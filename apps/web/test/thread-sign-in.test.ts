@@ -4,6 +4,7 @@ import type { Account, AccountLogin } from '../lib/api'
 import {
   catchUpAfterReconnect,
   caughtUp,
+  heardLogins,
   shownLogin,
   signInCards,
   underWay,
@@ -92,4 +93,17 @@ test('a turn tried again and failed again signs in once, from its latest error',
   assert.equal(at.get('a'), 'e5')
   assert.equal(at.get('b'), 'e7')
   assert.equal(at.size, 2)
+})
+
+test('a link sent while the socket was down shows once it is back, not the install heard before', () => {
+  // Accounts opened while the computer started the sign-in, then heard it installing.
+  const listed: AccountLogin = { state: 'starting' }
+  let heard = heardLogins({}, { accountId: 'a', state: 'installing' })
+  assert.equal((heard.a ?? listed).state, 'installing')
+  // The socket drops while the link is sent; the list has it once it is back.
+  heard = heardLogins(heard, 'reconnected')
+  assert.deepEqual(heard.a ?? prompt, prompt)
+  // What the socket says after that outranks the list again.
+  heard = heardLogins(heard, { accountId: 'a', state: 'verifying' })
+  assert.equal((heard.a ?? prompt).state, 'verifying')
 })

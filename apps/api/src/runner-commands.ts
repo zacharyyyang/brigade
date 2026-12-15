@@ -170,6 +170,11 @@ export async function isKept(id: string) {
   return (await prisma.runnerCommand.count({ where: { id } })) > 0
 }
 
+/** Whether a kept command was dropped as its thread left its computer (asOfNow). */
+export async function commandExpired(id: string) {
+  return (await prisma.runnerCommand.count({ where: { id, status: 'expired' } })) > 0
+}
+
 /**
  * The command is on its way to a runner of this protocol: from OUTBOX_PROTOCOL on it stays
  * pending until acknowledged; an older runner never acknowledges, so it is done once sent.
@@ -212,14 +217,31 @@ export async function asOfNow(computerId: string, message: DurableCommand) {
       movedFrom: true,
       movedSeq: true,
       computer: { select: { kind: true, name: true } },
+      side: true,
+      parentId: true,
+      parent: { select: { computerId: true, move: true } },
     },
   })
-  if (session?.computerId !== computerId) {
+  // A side chat works in its thread's folder (docs/side-panel.md): no new turn goes once that
+  // thread is moving or gone elsewhere. Kept before this check, so a move that began meanwhile
+  // saw it pending and waits for it (sideChatsAtWork): once expired, it goes on (movesOn). A
+  // retry starts a turn as a message does. What
+  // a turn taken in before needs to end (an answer, a decision, a stop) still goes: the move
+  // waits for that turn, and the runner hands the folder over once it ended (Threads.handOver).
+  const sideAway =
+    (message.type === 'thread.prompt' || message.type === 'thread.retry') &&
+    session?.side &&
+    (!session.parent || session.parent.computerId !== computerId || session.parent.move)
+  if (session?.computerId !== computerId || sideAway) {
     await prisma.runnerCommand.updateMany({
       where: { id: message.commandId, status: 'pending' },
       data: { status: 'expired' },
     })
     console.warn(`command ${message.commandId}: its thread left ${computerId}, not sent there`)
+    if (sideAway && session?.parentId) {
+      const { movesOn } = await import('./move.js')
+      await movesOn(computerId, session.parentId).catch(console.error)
+    }
     return null
   }
   const moved = movedOf(session)
@@ -349,8 +371,9 @@ const described = (message: DurableCommand) => {
 }
 
 /**
- * Cloud computers with commands waiting past GIVE_UP_MS whose workspace's Starter hours are used
- * up (src/billing.ts cloudAccess): marked held now. They sleep until the hours come back, or the
+ * Cloud computers with commands waiting past GIVE_UP_MS whose workspace's Starter (or AI
+ * included) hours are used up, or whose free trial is over (src/billing.ts cloudAccess): marked
+ * held now. They sleep until the hours come back, or the
  * plan moves to Max, and their commands wait for them, in order, rather than fail: the minute's
  * resend starts the computer once it may run (resendCommands).
  */
@@ -364,7 +387,8 @@ async function holdForHours(cutoff: Date, now: number) {
   const { cloudAccess } = await import('./billing.js')
   for (const [workspaceId, rows] of Map.groupBy(waiting, (r) => r.workspaceId)) {
     const access = await cloudAccess(workspaceId, new Date(now))
-    if (access.ok || access.reason !== 'hours') continue
+    // Starter's or AI included's hours, or the free trial, over: paused until a plan or a period.
+    if (access.ok || access.reason === 'plan') continue
     await prisma.computer.updateMany({
       where: { id: { in: rows.map((r) => r.computerId) } },
       data: { hoursHeldAt: new Date(now) },

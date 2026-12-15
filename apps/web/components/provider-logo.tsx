@@ -15,6 +15,7 @@ const KINDS: Record<ProviderKind, true> = {
   google_search_console: true,
   google_analytics: true,
   google_ads: true,
+  google_play: true,
   meta_ads: true,
   stripe: true,
   github: true,
@@ -163,6 +164,19 @@ export function ProviderLogo({ kind, className }: { kind: ProviderKind; classNam
         <path stroke="#fbbc04" strokeWidth="44" strokeLinecap="round" d="M96 46 50 142" />
         <path stroke="#4285f4" strokeWidth="44" strokeLinecap="round" d="m96 46 46 96" />
         <circle fill="#34a853" cx="48" cy="146" r="24" />
+      </svg>
+    )
+  // Google Play: the triangle in its four colours.
+  if (kind === 'google_play')
+    return (
+      <svg viewBox="0 0 24 24" {...common}>
+        <path
+          fill="#4285f4"
+          d="M3.6 1.8 13.5 12l-9.9 10.2c-.3-.3-.5-.8-.5-1.3V3.1c0-.5.2-1 .5-1.3z"
+        />
+        <path fill="#34a853" d="M3.6 1.8 13.5 12l3.3-3.3L5.1 1.9c-.5-.3-1.1-.3-1.5-.1z" />
+        <path fill="#ea4335" d="m3.6 22.2 9.9-10.2 3.3 3.3-11.7 6.8c-.5.3-1.1.3-1.5.1z" />
+        <path fill="#fbbc04" d="M16.8 8.7 13.5 12l3.3 3.3 3.6-2.1c.9-.5.9-1.9 0-2.4z" />
       </svg>
     )
   // Meta: its blue infinity loop.

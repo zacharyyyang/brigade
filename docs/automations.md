@@ -32,11 +32,46 @@ docs/hand-offs.md).
 - **No overlap.** A firing is skipped while the previous run's thread is still
   `running`, or `starting` for less than 15 minutes. A thread stuck in `starting` (its
   queued prompt lost in a restart) does not block the schedule for ever.
+- **No pile of asks.** A firing is skipped too while the previous run waits on a person: its
+  ticket, question or approval still open (status `waiting`), or those of a sub-thread it waits
+  for, one or two levels down (`awaited`; `apps/api/src/runs-waiting.ts`), as a run whose turn
+  ended waiting for its sub-threads is idle. A sub-thread it started without waiting for it leaves
+  the routine free. It holds only a firing less than 20 hours (`WAITING_HOLDS_MS`) after the
+  routine's previous one, while that run started less than 20 hours ago: a routine that runs daily
+  or less often always starts its run, even right after a Run now that waits. Run now still starts
+  one, and a playbook's schedule is never held (each firing takes the events that came since, and
+  its runs a day bound it). A routine that ran every half hour, asking a person for an access
+  nobody could give, opened the same ticket on each run: 22 in two days.
 - **Missed firings collapse.** After downtime, a schedule runs once, not once per
   missed firing.
 - **Never silent.** When a run cannot start, the owner gets a `question` ticket. Only
   one is open per schedule at a time, as for triggers.
 - **History is the threads.** No separate table of runs: `Session.scheduleId` lists them.
+- **Silent, optionally.** A schedule may be silent (`Schedule.quiet`): each run of its own starts
+  quiet (`Session.quiet`, as a mailbox rule's thread), so it stays out of the sidebar's Threads,
+  Today's thread feed, the Board's cards and notifications until a person takes part in it (a
+  message, a takeover, a pin) or it needs one (a ticket opens in it), which sets
+  `surfacedAt`. The sidebar's Pinned lists leave its runs out too (`pinnedListThreads`): a run
+  linking a line of a pinned list needs nobody. Its run dots on Routines (the latest eight)
+  and search still find them, and Today's routines still shows its status.
+  Failures are never silent: a run that fails or cannot start reaches its owner under Needs
+  you as for any routine (`apps/api/src/failed.ts`). For upkeep such as sorting an inbox each
+  morning, where a run with nothing to say should take nobody's attention. A schedule that
+  reports to a thread ignores it: its runs are children, out of the sidebar already. The
+  editor offers it as **Silent**, the row's menu as **Make silent** and **Show runs in
+  sidebar**, the row says **Silent**; it applies to the next runs, not those already made.
+- **Its own model and effort, optionally.** A schedule may name the harness and model
+  (`Schedule.harness`, `model`) and the effort (`Schedule.effort`) its runs start on, as a
+  thread's pick does (`Session.harness`, `model`, `effort`; threadRun). Unset, a run uses the
+  teammate's own model and the harness's default effort. The editor offers them as Model and
+  Effort; a teammate passes `model` (an id) and `effort` to its schedule tools only when the
+  person asks.
+  - Pi and Antigravity only while they are open to the owner, checked on save and on each
+    firing. The model's account is looked for as each run starts (startThread); none
+    usable is a failed firing, with its ticket.
+  - A runner too old to run a thread's own model (THREAD_RUN_PROTOCOL) fails the firing
+    rather than run the teammate's own model in silence.
+  - A model its harness no longer lists falls back to the teammate's own (threadRun).
 - **Teammates create schedules too**, when someone asks in a thread for recurring work.
   - Only in a member's thread, never one started by a trigger or a schedule. An event
     cannot set up recurring work, and a schedule cannot multiply itself.
@@ -103,6 +138,30 @@ The conditional update means a firing runs once, even with two instances.
    title is `"<title> · <date>"`.
 3. **Failure.** On `offline`, or an `HTTPException` such as `noAccount`, set
    `lastError` and send the owner a ticket.
+4. **Computer off.** On `offline` (a member's own computer whose runner is not
+   connected), the ticket is one per computer and owner, not one per routine
+   (`src/offline-runs.ts`): it names each routine once, with its latest missed
+   time ("2 routines didn't run: your Mac was off"), says it runs once the
+   computer is back and, where Brigade Cloud is sold, offers it (Get Brigade
+   Cloud), since Cloud keeps routines running while the computer is off. Firings
+   at the same minute take a lock on the computer and owner, so they make one
+   ticket, and a routine's older per-routine ticket for the same reason closes.
+   What runs later is kept on the routine itself (`Schedule.missedAt`,
+   `missedComputerId`), never only on the ticket, so dismissing the ticket
+   changes nothing. When the computer's runner says hello again
+   (`hub/runner-messages.ts`), each routine it missed is claimed on its own row
+   (both fields cleared where they still hold, so two hellos at once run it once)
+   and runs once, however many firings it missed; its run's message says it runs
+   late. Not one paused, nor one whose next firing is due within 5 minutes (or
+   overdue): that firing runs it. A regular firing's claim (moving `nextRunAt`)
+   clears the pending catch-up in the same write, and the catch-up's claim needs
+   `nextRunAt` as it read it, so the two never start together. A miss noted
+   while the runner is already back (its hello raced the firing) is caught up at
+   once. The ticket closes once none of its routines still waits. A late run that
+   cannot start notes its miss again: it is caught up at once only on a newer
+   connection than the one it ran for (a hello that came meanwhile found nothing
+   to run), else at the next hello, so it never loops. Its lastError stays until
+   a run starts, so the routine waits in Needs you with Run now.
 
 **Code to change:**
 
@@ -123,18 +182,21 @@ handled by `handleScheduleCall` in `schedules.ts`, and answered with `connector.
   the thread's starter while no other member asks in it. A thread several people ask in, or
   one another member alone asks in, has no such person: it makes, lists and changes no
   schedule, and says why.
-- `create_schedule { title, instructions, cron, timezone? }`
+- `create_schedule { title, instructions, cron, timezone?, attachToThread?, quiet?, model?, effort? }`
   - Creates a schedule for the calling teammate, owned by the thread's starter.
   - Refused in a thread started by a trigger or a schedule, and in a thread several people
     ask in: a person sets one up from a thread of their own.
   - If `timezone` is missing, it uses the owner's latest schedule, else UTC.
+  - `model` is a model's id alone (`claude-sonnet-5-5`): its harness is the teammate's
+    own when that lists it, else the model's vendor's (`scheduleRunOf`).
   - The result describes when it runs, in words, and gives the next 3 runs, so the
     teammate can confirm with the person in one line.
 - `list_schedules {}`
   - Lists the schedules this teammate runs that the thread's starter owns: title, when,
     next run, paused. Never another member's, with their instructions. In a thread several
     people ask in, none, with a `note` saying why.
-- `update_schedule { scheduleId, title?, instructions?, cron?, timezone?, paused? }`
+- `update_schedule { scheduleId, title?, instructions?, cron?, timezone?, paused?, quiet?, model?, effort? }`
+  - `model` or `effort` `"default"` puts back the teammate's own model or the default effort.
   - Changes a schedule this teammate runs. Only from a thread whose starter owns it,
     working for them alone. Another member's schedule is refused with the message of an
     unknown id, so the thread learns nothing of it.

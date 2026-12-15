@@ -14,12 +14,14 @@ import {
   type WebContents,
   type WebPreferences,
 } from 'electron'
+import { attachBrowsers, keyboardTarget, placeBrowsers } from './browser.js'
 import { ctx } from './context.js'
 import { confirm } from './dialogs.js'
 import { attachFind, placeFind, setFindTheme } from './find.js'
 import { dashboard, loadSettings, onDashboard, updateSettings } from './settings.js'
 
-export type WindowKind = 'main' | 'capture'
+/** The dashboard, the new thread window (capture.ts), and an installed app's (app-windows.ts). */
+export type WindowKind = 'main' | 'capture' | 'app'
 
 const kinds = new WeakMap<WebContents, WindowKind>()
 export const kindOf = (contents: WebContents) => kinds.get(contents)
@@ -120,13 +122,17 @@ export function setUpSession() {
   ])
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const url = details.requestingUrl || contents.getURL()
+    // Fullscreen from a frame the dashboard embeds (an app, a preview), on an origin of its own:
+    // Chromium lets a frame ask only when the dashboard's `allow` on it grants fullscreen.
+    if (permission === 'fullscreen' && onDashboard(contents.getURL())) return callback(true)
     if (!onDashboard(url)) return callback(false)
     // Dictation records the microphone; nothing films.
     if (permission === 'media')
       return callback(!('mediaTypes' in details && details.mediaTypes?.includes('video')))
     callback(allowed.has(permission))
   })
-  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => {
+  session.defaultSession.setPermissionCheckHandler((contents, permission, origin) => {
+    if (permission === 'fullscreen' && contents && onDashboard(contents.getURL())) return true
     if (!onDashboard(origin)) return false
     return permission === 'media' || allowed.has(permission)
   })
@@ -189,6 +195,22 @@ export const dashboardWindow = () => (main && !main.isDestroyed() ? main : undef
 export const dashboardContents = () =>
   view && !view.webContents.isDestroyed() ? view.webContents : undefined
 
+/** A rectangle of the dashboard's page (its CSS pixels) on the screen, while it shows. */
+export function pageRectOnScreen(r: { x: number; y: number; width: number; height: number }) {
+  const window = dashboardWindow()
+  const page = dashboardContents()
+  if (!window || !view || !page || !window.isVisible()) return undefined
+  const content = window.getContentBounds()
+  const at = view.getBounds()
+  const zoom = page.getZoomFactor()
+  return {
+    x: Math.round(content.x + at.x + r.x * zoom),
+    y: Math.round(content.y + at.y + r.y * zoom),
+    width: Math.max(1, Math.round(r.width * zoom)),
+    height: Math.max(1, Math.round(r.height * zoom)),
+  }
+}
+
 /** How far down the dashboard starts: below the band that keeps the window's buttons. */
 function band() {
   const frame = dashboardFrame()
@@ -204,6 +226,7 @@ function layout() {
   const top = band()
   const bounds = { x: 0, y: top, width, height: Math.max(0, height - top) }
   view.setBounds(bounds)
+  placeBrowsers()
   placeFind(bounds)
   markBand(window)
 }
@@ -380,6 +403,8 @@ export function showDashboard(url = dashboard()) {
   window.contentView.addChildView(page)
   // Over the dashboard: the find bar (⌘F), hidden until asked.
   attachFind(window, page.webContents)
+  // Between the two: the browser tabs the dashboard shows (browser.ts).
+  attachBrowsers(window, page)
   layout()
   window.on('resize', layout)
   // The window's own page: the band, nothing to follow.
@@ -414,7 +439,8 @@ export function showDashboard(url = dashboard()) {
   // (apps/web/lib/use-live.ts). The window's, not its page's guess.
   const focusChanged = () => contents.send('brigade:window-focus', window.isFocused())
   window.on('focus', () => {
-    contents.focus()
+    // Back to where it was: the dashboard's page, or a browser tab over it.
+    keyboardTarget(contents).focus()
     focusChanged()
   })
   window.on('blur', focusChanged)

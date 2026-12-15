@@ -9,6 +9,11 @@
 // it. The pages and the canvas talk through the bridge the sandbox host adds to
 // them (apps/api/src/design-bridge.ts), by postMessage only. A save by anyone else
 // (a teammate working on it) shows at once: the boards whose page changed load it.
+//
+// Around the canvas, three places: top left, where you are (all the screens, or one opened
+// alone, picked from a list or stepped through with ← →); top right, how it shows (fit or fill,
+// knobs); at the bottom, what you do (select, comment, hand, play, undo). The bar above holds the
+// design's title and menu, Share, expand and close.
 import {
   DESIGN_ENTRY,
   designBoards,
@@ -16,37 +21,44 @@ import {
   designOptionsOf,
   formatMention,
   screenHeight,
+  type DesignBoard,
   type DesignEditOp,
   type DesignKnob,
   type DesignOption,
   type DesignView as DesignViewInfo,
 } from '@brigade/contracts'
 import {
+  ArrowUp,
   ChevronDown,
+  Copy,
   Download,
+  Ellipsis,
   ExternalLink,
   Hand,
   Hammer,
   Library,
-  Maximize,
+  Link2,
   Maximize2,
+  MessageSquare,
   MessageSquarePlus,
   Minimize2,
   MousePointer2,
   PanelRightClose,
-  PanelRightOpen,
   Palette,
-  Plus,
-  Pencil,
   Play,
   Send,
   Redo2,
   RotateCw,
   SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Square,
   Undo2,
   X,
 } from 'lucide-react'
 import Link from 'next/link'
+import { createPortal } from 'react-dom'
+import { useRouter } from 'next/navigation'
 import {
   useCallback,
   useEffect,
@@ -56,7 +68,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { useDashboard } from '@/components/dashboard'
+import { TeammateAvatar, useDashboard } from '@/components/dashboard'
+import { MinimizeButton } from '@/components/document-panel'
 import {
   DesignCanvas,
   type CanvasBoard,
@@ -69,10 +82,12 @@ import {
   type Selected,
 } from '@/components/design-canvas'
 import { DesignEdits, type DesignChange } from '@/components/design-edits'
+import { FitFill, ScreenNav, stepScreen, stepsScreens } from '@/components/design-screen-nav'
 import { DesignProperties, hex } from '@/components/design-properties'
 import { NewThread, useLastTeammate, useThreadDraft } from '@/components/new-thread'
-import { SidePanel } from '@/components/side-panel'
+import { SidePanel, useInSideTabs } from '@/components/side-panel'
 import { ShareButton, useShare } from '@/components/share-button'
+import { FileHeader, FileKindTile, HeaderDivider } from '@/components/file-frame'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import {
@@ -90,6 +105,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -98,9 +114,21 @@ import {
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { api, blobOfDataUrl, uploadFile } from '@/lib/api'
+import { useStartThread } from '@/lib/start-thread'
+import { useMediaQuery } from '@/lib/use-media-query'
+import { openBesideThread } from '@/lib/thread-side'
 import { movedTranslate } from '@/lib/design-move'
 import { stepOption } from '@/lib/design-options'
-import { addDesignEdit, useDesignEdits, useEditsSender } from '@/lib/pending-edits'
+import {
+  addDesignEdit,
+  designEditsOf,
+  designEditText,
+  removeDesignEdit,
+  setDesignEdits,
+  updateDesignEdit,
+  useDesignEdits,
+  useEditsSender,
+} from '@/lib/pending-edits'
 import { API_URL } from '@/lib/config'
 import { useLive } from '@/lib/use-live'
 import { cn } from '@/lib/utils'
@@ -112,7 +140,19 @@ type Target = {
 }
 
 /** A new thread to start, with its first message written. */
-type Starting = { title: string; description: string; text: string; teammateId?: string }
+type Starting = {
+  title: string
+  description: string
+  text: string
+  teammateId?: string
+  projectId?: string
+  /** What the message becomes as it is sent: the box shows a short line, this adds the rest. */
+  compose?: (text: string) => string
+  /** Once its thread has started with the message: what it carried is sent. */
+  onSent?: () => void
+  /** Once it is over: the box closed without sending, or the thread started or failed to. */
+  onSettled?: () => void
+}
 
 /** Wide enough for the properties beside the canvas. */
 const WIDE = 900
@@ -196,6 +236,8 @@ function DesignFrame({
   threadId,
   expanded,
   onExpand,
+  onCollapse,
+  onMinimize,
   onInfo,
   onStart,
   title,
@@ -205,6 +247,8 @@ function DesignFrame({
   picker,
   controls,
   hidden = false,
+  board: openOn,
+  boardAt,
 }: {
   /** The design's library folder ("acme/pricing.design"). */
   folder: string
@@ -215,6 +259,10 @@ function DesignFrame({
   threadId?: string
   expanded: boolean
   onExpand?: () => void
+  /** Back to the panel beside the page (expanded over it). */
+  onCollapse?: () => void
+  /** Put away to a button, the page behind showing (a phone, where the panel covers it). */
+  onMinimize?: () => void
   onInfo?: (info: DesignViewInfo) => void
   onStart: (start: Starting) => void
   title: string
@@ -229,6 +277,10 @@ function DesignFrame({
   controls: ReactNode
   /** Kept beside a thread while another one shows: changes wait until it shows again. */
   hidden?: boolean
+  /** Opens on this board alone, by its file ("signin.html"), once it loads. */
+  board?: string
+  /** With `board`: its place in the design's list, when two boards show that page. */
+  boardAt?: number
 }) {
   const folders = useMemo(
     () => (options && options.length > 1 && options.includes(folder) ? options : [folder]),
@@ -253,7 +305,7 @@ function DesignFrame({
   const [mode, setMode] = useState<CanvasMode>('select')
   const [selection, setSelection] = useState<Selected[]>([])
   const [inspected, setInspected] = useState<Record<string, Inspected>>({})
-  const [tab, setTab] = useState<'properties' | 'ask' | 'knobs' | null>(null)
+  const [tab, setTab] = useState<'properties' | 'knobs' | null>(null)
   const [folded, setFolded] = useState(false)
   useEffect(() => setFolded(localStorage.getItem(FOLDED) === '1'), [])
   const fold = (next: boolean) => {
@@ -262,12 +314,16 @@ function DesignFrame({
     else localStorage.removeItem(FOLDED)
   }
   const [values, setValues] = useState<Record<string, string>>({})
+  /** A board opened alone, by its key; null: all of them. */
+  const [focus, setFocus] = useState<string | null>(null)
+  /** The board opened alone fills the canvas's width (else it is fitted whole). */
+  const [fill, setFill] = useState(false)
+  /** Every knob, not only those of the board in view. */
+  const [allKnobs, setAllKnobs] = useState(false)
   const [notice, setNotice] = useState<{ text: string; href?: string; error?: boolean }>()
   const [busy, setBusy] = useState<string>()
   const [slides, setSlides] = useState(0)
   const [, rerender] = useState(0)
-  /** The Ask box takes the focus each time this changes: an element was picked in Comment. */
-  const [askFocus, setAskFocus] = useState(0)
   /** The version of the page each board shows. */
   const shown = useRef(new Map<string, string>())
   /** Each board's address: kept while its page is the one it shows, so a new view does not reload it. */
@@ -375,8 +431,9 @@ function DesignFrame({
             known[f]?.assets !== undefined &&
             v.assets !== undefined &&
             known[f]!.assets !== v.assets
-          designBoards(v.manifest).forEach((b, i) => {
-            const key = `${f}#${i}`
+          // A board's key is its place in the design's list, whatever the order it is drawn in.
+          designBoards(v.manifest).forEach((b) => {
+            const key = `${f}#${b.index}`
             const sha = v.files[b.file]
             const keep =
               !force && !assetsChanged && before[key] && sha && shown.current.get(key) === sha
@@ -389,6 +446,12 @@ function DesignFrame({
           })
         }
         setSrcs(after)
+        // Someone else's save (a teammate at work): the canvas follows it, or says what changed.
+        if (quietly && !force && Object.keys(before).length) {
+          const added = Object.keys(after).filter((k) => !before[k])
+          const changed = [...reloaded].filter((k) => after[k])
+          if (added.length || changed.length) canvas.current?.changed({ added, changed })
+        }
         for (const { folder: f, file } of same.values()) canvas.current?.reload(f, file)
         if (reloaded.size) {
           setSelection((all) => all.filter((s) => !reloaded.has(s.board)))
@@ -450,11 +513,11 @@ function DesignFrame({
           {
             key: f,
             title: v.manifest?.title || designName(f),
-            boards: designBoards(v.manifest).map((b, i) => ({
+            boards: designBoards(v.manifest).map((b) => ({
               ...b,
-              key: `${f}#${i}`,
+              key: `${f}#${b.index}`,
               folder: f,
-              src: srcs[`${f}#${i}`] ?? pageUrl(v, b.file),
+              src: srcs[`${f}#${b.index}`] ?? pageUrl(v, b.file),
             })),
           },
         ]
@@ -462,6 +525,37 @@ function DesignFrame({
     [folders, views, srcs],
   )
   const boardByKey = (key: string) => groups.flatMap((g) => g.boards).find((b) => b.key === key)
+  /** Every board, in reading order: the list to pick one from and to step through. */
+  const allBoards = groups.flatMap((g) => g.boards)
+  const focused = focus ? boardByKey(focus) : undefined
+  // A board that went away (the design changed): all of them again.
+  useEffect(() => {
+    if (focus && groups.length && !focused) setFocus(null)
+  }, [focus, focused, groups.length])
+  // Asked to open on a board: once it is there.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || !openOn) return
+    const own = groups.find((g) => g.key === folder)?.boards ?? []
+    const b =
+      own.find((x) => x.file === openOn && x.index === boardAt) ??
+      own.find((x) => x.file === openOn)
+    if (!b) return
+    opened.current = true
+    setFocus(b.key)
+  }, [groups, folder, openOn, boardAt])
+
+  function openBoard(key: string | null) {
+    setFocus(key)
+    setSelection([])
+    setAllKnobs(false)
+  }
+  /** The board before or after the one open alone: whether there was one. */
+  function step(by: 1 | -1) {
+    const next = stepScreen(allBoards, focus, by)
+    if (next) openBoard(next)
+    return !!next
+  }
 
   const wide = width >= WIDE
   /** Too narrow for the bar's labels: icons only. */
@@ -638,6 +732,11 @@ function DesignFrame({
 
   function onSelect(next: Selected[]) {
     setSelection(next)
+    // An element picked in Select, the panel folded: it opens on its properties.
+    if (wide && folded && next.length && mode === 'select') {
+      fold(false)
+      setTab('properties')
+    }
     const last = next.at(-1)
     picking.current = mode === 'comment' && last ? `${last.board}:${last.h}` : null
   }
@@ -655,12 +754,27 @@ function DesignFrame({
       applyUndo(e.shiftKey ? edits.current!.redo() : edits.current!.undo())
     } else if (mode === 'select' && !mod && !e.altKey && arrows[e.key] && selection.length) {
       const [x, y] = arrows[e.key]!
-      const step = e.shiftKey ? 10 : 1
-      if (nudge(x * step, y * step)) e.preventDefault()
+      const by = e.shiftKey ? 10 : 1
+      if (nudge(x * by, y * by)) e.preventDefault()
+    } else if (
+      focus &&
+      !mod &&
+      !e.altKey &&
+      !e.shiftKey &&
+      (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      selection.length === 0
+    ) {
+      // One board open alone: the previous or next one.
+      if (step(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault()
     } else if (e.key === 'Escape') {
       if (mode === 'comment' && selection.length === 0) {
         e.preventDefault()
         setMode('select')
+        return
+      }
+      if (selection.length === 0 && focus) {
+        e.preventDefault()
+        openBoard(null)
         return
       }
       if (selection.length === 0) return
@@ -685,7 +799,7 @@ function DesignFrame({
 
   const name = designName(folder)
   const exportBoard = () =>
-    lastBoard ?? canvasBoards().find((b) => b.folder === folder) ?? groups[0]?.boards[0]
+    lastBoard ?? focused ?? canvasBoards().find((b) => b.folder === folder) ?? groups[0]?.boards[0]
 
   async function exporting(label: string, work: () => Promise<void>) {
     setBusy(label)
@@ -698,13 +812,29 @@ function DesignFrame({
     setBusy(undefined)
   }
 
-  const exportPng = () =>
+  const exportPng = (which?: CanvasBoard) =>
     exporting('Capturing…', async () => {
-      const board = exportBoard()
+      const board = which ?? exportBoard()
       if (!board) return
       const [image] = await canvas.current!.capture(board.key)
       if (image) download(image.data, `${name}-${board.file.replace(/\.html$/, '')}.png`)
     })
+
+  /** A link that opens the design on this board alone, in the library. */
+  async function copyBoardLink(board: CanvasBoard) {
+    // The board by its place too: two boards may show one page (a design's viewports).
+    const query = new URLSearchParams({
+      design: board.folder,
+      board: board.file,
+      screen: String(board.index),
+    })
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/app/library?${query}`)
+      setNotice({ text: `Copied a link to ${board.title ?? board.file}.` })
+    } catch {
+      setNotice({ text: 'Could not copy the link.', error: true })
+    }
+  }
 
   const exportPptx = () =>
     exporting('Making the deck…', async () => {
@@ -734,60 +864,115 @@ function DesignFrame({
   const commentFolder = lastBoard?.folder ?? folder
 
   // Beside its thread, a comment waits in the thread's composer with the other edits, to go
-  // in one message (lib/pending-edits.ts); elsewhere, or when that composer cannot take it
-  // (the member may not write there), it goes at once.
-  const designEdits = useDesignEdits(threadId)
+  // in one message (lib/pending-edits.ts). Elsewhere, or when that composer cannot take it
+  // (the member may not write there), comments stack on the canvas, kept for this design
+  // until they are sent together, to the thread that made it (or a new one).
   const editsSender = useEditsSender(threadId)
   const pending = !!threadId && !!editsSender
+  const stackKey = pending ? threadId! : `design:${folder}`
+  const designEdits = useDesignEdits(stackKey)
   const boardKeys = new Set(groups.flatMap((g) => g.boards.map((b) => b.key)))
   const ownEdits = designEdits.filter(
     (e) => folders.includes(e.folder) || (e.board && boardKeys.has(e.board)),
   )
-  const pins = ownEdits.flatMap((e) => {
+  /**
+   * The comment being written or read, in a bubble beside its element: a new one (on the element
+   * just clicked in Comment), or one waiting in the composer (its pin clicked).
+   */
+  const [bubble, setBubble] = useState<{
+    board: string
+    rect: { x: number; y: number; width: number; height: number }
+    target: Target | null
+    /** The pending edit it shows; absent: a new comment. */
+    edit?: string
+  } | null>(null)
+  /** A comment's number: its place among the composer's edits. */
+  const numberOf = (id: string) => {
+    const at = editsSender?.order.indexOf(id) ?? -1
+    return at >= 0 ? at + 1 : designEdits.findIndex((e) => e.id === id) + 1
+  }
+  /**
+   * The board a comment is on now: the one with its key while it shows the same page, else the
+   * first that shows that page (boards before it deleted or duplicated), else none.
+   */
+  const boardOfEdit = (e: (typeof designEdits)[number]) => {
+    if (!e.board) return undefined
+    const b = boardByKey(e.board)
+    if (!e.file || (b && b.file === e.file)) return b
+    return allBoards.find((o) => o.folder === e.folder && o.file === e.file)
+  }
+  /** The comments on an element, numbered; those whose board went away have no pin. */
+  const stacked = ownEdits.flatMap((e) => {
     if (!e.board || !e.rect) return []
-    const at = editsSender?.order.indexOf(e.id) ?? -1
     return [
-      { key: e.id, board: e.board, rect: e.rect, n: at >= 0 ? at + 1 : designEdits.indexOf(e) + 1 },
+      {
+        key: e.id,
+        board: boardOfEdit(e)?.key,
+        rect: e.rect,
+        n: numberOf(e.id),
+        open: bubble?.edit === e.id,
+      },
     ]
   })
+  const pins = stacked.flatMap((p) => (p.board ? [{ ...p, board: p.board }] : []))
 
-  // Beside its thread (not expanded over it, where its composer is out of sight), an element
-  // picked in Comment goes straight to the composer's edits, where its note is written, as an
-  // element picked in the preview does; elsewhere the Ask box opens on it.
-  const direct = pending && !expanded
-  const onPicked = useRef<(board: CanvasBoard, element: Inspected) => void>(() => {})
-  onPicked.current = (board, element) => {
-    if (direct && threadId) {
-      const at: Target = { board, element }
-      addDesignEdit(threadId, {
-        folder: board.folder,
-        board: board.key,
-        rect: element.rect,
-        label: commentLabel(at, board.folder),
-        where: commentWhere({ folder: board.folder, target: at }),
-        note: '',
-      })
-      // Its numbered pin marks it now.
-      setSelection([])
-      return
-    }
-    setTab('ask')
-    setAskFocus((n) => n + 1)
+  // Leaving Comment, or the board going away, closes it.
+  useEffect(() => {
+    if (bubble && !bubble.edit && mode !== 'comment') setBubble(null)
+  }, [bubble, mode])
+
+  function openPin(id: string) {
+    const e = ownEdits.find((x) => x.id === id)
+    const board = e && boardOfEdit(e)?.key
+    if (!board || !e.rect) return
+    if (focus && focus !== board) openBoard(board)
+    setBubble({ board, rect: e.rect, target: null, edit: id })
   }
 
-  async function sendComment(body: string) {
+  /** A pin from the list: brought into view, its bubble open. */
+  function goToPin(id: string) {
+    const e = ownEdits.find((x) => x.id === id)
+    const board = e && boardOfEdit(e)?.key
+    if (!board || !e.rect) return
+    const rect = e.rect
+    if (focus && focus !== board) openBoard(board)
+    // Once the board is the one shown.
+    requestAnimationFrame(() => canvas.current?.reveal(board, rect))
+    setBubble({ board, rect, target: null, edit: id })
+  }
+
+  const onPicked = useRef<(board: CanvasBoard, element: Inspected) => void>(() => {})
+  // In Comment, a click on an element opens a bubble beside it to write what should change.
+  onPicked.current = (board, element) => {
+    setSelection([])
+    setBubble({ board: board.key, rect: element.rect, target: { board, element } })
+  }
+
+  /**
+   * A comment, on an element (`at`, else the selection's) or the whole design: beside its thread
+   * it waits in the composer with the other edits; elsewhere it goes to the thread at once.
+   */
+  async function sendComment(
+    body: string,
+    at: Target | null = target,
+    rect: { x: number; y: number; width: number; height: number } | null = at?.element
+      ? (lastInspected?.rect ?? null)
+      : null,
+  ) {
+    const where = at?.board.folder ?? commentFolder
     if (pending && threadId) {
       addDesignEdit(threadId, {
-        folder: commentFolder,
-        board: target?.board.key ?? null,
-        rect: target?.element ? (lastInspected?.rect ?? null) : null,
-        label: commentLabel(target, commentFolder),
-        where: commentWhere({ folder: commentFolder, target }),
+        folder: where,
+        board: at?.board.key ?? null,
+        ...(at ? { file: at.board.file } : {}),
+        rect,
+        label: commentLabel(at, where),
+        where: commentWhere({ folder: where, target: at }),
         note: body.trim(),
       })
       return true
     }
-    const text = commentText({ folder: commentFolder, target, body })
+    const text = commentText({ folder: where, target: at, body })
     if (!commentThread) {
       onStart({
         title: 'Send the comment in a new thread',
@@ -814,6 +999,414 @@ function DesignFrame({
       setNotice({ text: (e as Error).message, error: true })
       return false
     }
+  }
+
+  /** A board's place in the design's list: its key ends with it. */
+  const indexOf = (key: string) => Number(key.slice(key.lastIndexOf('#') + 1))
+
+  /** A board as `design.json` has it: the fields the canvas knows, and those it does not. */
+  type Board = DesignBoard & Record<string, unknown>
+
+  /** The design's boards as the view gives them: its own, else those shown for its viewports. */
+  const viewRef = useRef(view)
+  viewRef.current = view
+  /** The boards of the view shown now (read through its ref: callbacks made once use it too). */
+  const viewBoards = (): Board[] => {
+    const v = viewRef.current
+    const manifest = v?.manifest ?? null
+    if (manifest?.boards?.length && v?.boards?.length === manifest.boards.length)
+      return v.boards as Board[]
+    if (manifest?.boards?.length) return manifest.boards
+    // Without boards of its own: those the canvas shows, without places, so they stay in rows.
+    return designBoards(manifest)
+      .sort((p, q) => p.index - q.index)
+      .map(({ x: _x, y: _y, row: _row, index: _index, ...b }) => b)
+  }
+  /**
+   * The boards and the version of `design.json` they are, as this canvas last knew them (the
+   * view's, or what its own last save wrote), and `order`: the version whose boards' order the
+   * canvas shows. A key names a board by its place in that order, so a change made on a list in
+   * another order (a delete or a duplicate saved, the view not back yet) would hit another board.
+   */
+  const known = useRef<{ boards: Board[]; sha: string | null; order: string | null } | null>(null)
+  /** Versions of `design.json` this canvas wrote or wrote over: a view of one is behind. */
+  const ours = useRef(new Set<string>())
+  /** Changes to the boards, one after the other, each made on the list the last one wrote. */
+  const boardQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const boardSaves = useRef(0)
+  /** The view as the canvas shows it: the known list follows it, unless a save is on its way. */
+  const followView = useCallback(() => {
+    const v = viewRef.current
+    if (!v || boardSaves.current) return
+    const sha = v.manifestSha ?? null
+    // The version this canvas wrote last, back in the view: same list, its order shown now.
+    if (known.current && known.current.sha === sha) known.current.order = sha
+    // A view from before what this canvas wrote: a newer one is on its way.
+    else if (known.current && sha && ours.current.has(sha)) return
+    else known.current = { boards: viewBoards(), sha, order: sha }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the view through its ref
+  }, [])
+  useEffect(() => followView(), [view, followView])
+
+  function queueBoards<T>(work: () => Promise<T>): Promise<T> {
+    boardSaves.current++
+    const run = boardQueue.current
+      .catch(() => {})
+      .then(work)
+      .finally(() => {
+        boardSaves.current--
+        followView()
+      })
+    boardQueue.current = run
+    return run
+  }
+
+  /**
+   * Writes a list over the version `base`, and knows it as the last one. Boards at `copies` are
+   * copies: the API makes each its page as it writes the list, and gives the list with them.
+   */
+  async function putBoards(
+    boards: Board[],
+    base: string | null,
+    order: string | null | 'new',
+    more: { trash?: string[]; copies?: { index: number; from: string }[] } = {},
+  ) {
+    const saved = await api<{ sha256: string; boards: Board[] }>('/designs/boards', {
+      method: 'PUT',
+      body: {
+        path: folder,
+        boards,
+        base,
+        ...(more.trash?.length ? { trash: more.trash } : {}),
+        ...(more.copies?.length ? { copies: more.copies } : {}),
+      },
+    })
+    if (base) ours.current.add(base)
+    known.current = {
+      boards: saved.boards,
+      sha: saved.sha256,
+      order: order === 'new' ? saved.sha256 : order,
+    }
+    return saved
+  }
+
+  /**
+   * A change to the boards themselves (moved, renamed, resized, deleted, duplicated), saved into
+   * `design.json`. Made in turn, on the list the last change wrote (`change` gets it and gives
+   * the new one, with the pages it copied), and refused when the order of the boards changed
+   * since the canvas showed it: a key names a board by its place in that order. It is a step of
+   * undo, as a page's change is: undo puts the list back (copied pages to the trash), redo makes
+   * the change again, both only on the version the step left, else they say so and it stays.
+   */
+  async function changeBoards(
+    change: (boards: Board[]) => { after: Board[]; copies?: Set<Board> } | null,
+    done: string,
+    options: { reorders?: boolean } = {},
+  ) {
+    setNotice(undefined)
+    const shown = viewRef.current?.manifestSha ?? null
+    const fail = (message: string) => {
+      setNotice({ text: message, error: true })
+      return new Error(message)
+    }
+    const order = (current: { order: string | null }) => (options.reorders ? 'new' : current.order)
+    /** The change on the list known now; null when there is nothing to change. */
+    const apply = async (said: string) => {
+      const current = known.current!
+      const result = change(current.boards)
+      if (!result) return null
+      const copies = result.after.flatMap((b, index) =>
+        result.copies?.has(b) ? [{ index, from: b.file }] : [],
+      )
+      try {
+        const saved = await putBoards(result.after, current.sha, order(current), { copies })
+        setNotice({ text: `${said}.` })
+        // The copies' pages, made with it: an undo sends them to the trash.
+        const made = copies.map((c) => saved.boards[c.index]!.file)
+        return { before: current.boards, made, at: saved.sha256 }
+      } catch (e) {
+        throw fail((e as Error).message)
+      }
+    }
+    let step: { before: Board[]; made: string[]; at: string } | null
+    try {
+      step = await queueBoards(async () => {
+        known.current ??= { boards: viewBoards(), sha: shown, order: shown }
+        if (known.current.order !== shown) throw fail('The screens are updating. Try again.')
+        return apply(done)
+      })
+    } catch (e) {
+      if (!(e instanceof Error) || !e.message) return
+      setNotice({ text: e.message, error: true })
+      return
+    }
+    if (!step) return
+    const s = step
+    /** Runs a history action in turn, only on the version the step left. */
+    const onIts = (work: () => Promise<void>) =>
+      queueBoards(async () => {
+        if (known.current?.sha !== s.at)
+          throw fail('The screens changed since: this can’t be undone any more.')
+        await work()
+      })
+    edits.current!.pushStep({
+      kind: 'design',
+      undo: () =>
+        onIts(async () => {
+          const current = known.current!
+          try {
+            s.at = (
+              await putBoards(s.before, current.sha, order(current), { trash: s.made })
+            ).sha256
+          } catch (e) {
+            throw fail((e as Error).message)
+          }
+          setNotice({ text: `${done}: undone.` })
+        }),
+      redo: () =>
+        onIts(async () => {
+          const again = await apply(`${done}: redone`)
+          if (!again) throw fail('Nothing to redo.')
+          Object.assign(s, again)
+        }),
+    })
+  }
+
+  /** The places in the design's list of the boards named by these keys, on this design. */
+  const placesOf = (keys: string[]) =>
+    [...new Set(keys.filter((k) => k.startsWith(`${folder}#`)).map(indexOf))].sort((a, b) => a - b)
+
+  function deleteBoards(keys: string[]) {
+    const gone = new Set(placesOf(keys))
+    if (!gone.size) return
+    if (focus && keys.includes(focus)) openBoard(null)
+    setSelection([])
+    void changeBoards(
+      (boards) => {
+        const after = boards.filter((_, i) => !gone.has(i))
+        if (!after.length) {
+          setNotice({ text: 'A design keeps one screen at least.', error: true })
+          return null
+        }
+        return { after }
+      },
+      gone.size === 1 ? 'Deleted' : `Deleted ${gone.size} screens`,
+      { reorders: true },
+    )
+  }
+
+  /** Where a copy of a board with a place goes: to its right, past any board already there. */
+  function freePlace(boards: Board[], board: Board) {
+    const width = board.width ?? 1280
+    const height = board.height ?? screenHeight(width)
+    const meets = (x: number, y: number) =>
+      boards.some((o) => {
+        if (o.x === undefined || o.y === undefined) return false
+        const w = o.width ?? 1280
+        const h = o.height ?? screenHeight(w)
+        return x < o.x + w && o.x < x + width && y < o.y + h && o.y < y + height
+      })
+    let x = board.x! + width + 80
+    while (meets(x, board.y!)) x += width + 80
+    return { x, y: board.y! }
+  }
+
+  /**
+   * Copies of boards, each beside its own (to its right, in free room, when boards have places,
+   * else after it in its row), showing a copy of its page, made by the API as it saves the list
+   * (none is made when it is refused). Undo puts the list back and sends the copies' pages to the
+   * trash; redo duplicates again, with new copies.
+   */
+  function duplicateBoards(keys: string[]) {
+    const which = placesOf(keys)
+    if (!which.length) return
+    void changeBoards(
+      (boards) => {
+        const after = [...boards]
+        const copies = new Set<Board>()
+        // From the last, so the places of the ones before do not move.
+        for (const i of [...which].reverse()) {
+          const board = boards[i]
+          if (!board) continue
+          // Its page for now: the copy's, once saved.
+          const copy: Board = {
+            ...board,
+            ...(board.title ? { title: `${board.title} copy`.slice(0, 120) } : {}),
+            ...(board.x !== undefined && board.y !== undefined ? freePlace(after, board) : {}),
+          }
+          copies.add(copy)
+          after.splice(i + 1, 0, copy)
+        }
+        return copies.size ? { after, copies } : null
+      },
+      which.length === 1 ? 'Duplicated' : `Duplicated ${which.length} screens`,
+      { reorders: true },
+    )
+  }
+
+  /** A comment stacked on the canvas, away from a composer that could take it. */
+  function stack(
+    body: string,
+    at: Target,
+    rect: { x: number; y: number; width: number; height: number },
+  ) {
+    addDesignEdit(stackKey, {
+      folder: at.board.folder,
+      board: at.board.key,
+      file: at.board.file,
+      rect,
+      label: commentLabel(at, at.board.folder),
+      where: commentWhere({ folder: at.board.folder, target: at }),
+      note: body.trim(),
+    })
+  }
+
+  // The teammate who made the design, as the dashboard knows it: a thread with them starts at once.
+  const { teammates } = useDashboard()
+  const router = useRouter()
+  const madeBy = teammates.find((t) => t.id === view?.teammate?.id)
+  const starter: {
+    start?: (text: string, projectId?: string) => Promise<{ id: string }>
+    why?: string
+  } = useStartThread(madeBy)
+
+  /**
+   * Ask the teammate about the design: its thread (the one that made it, else a new one with
+   * the teammate who did, in the box). Beside its own thread, the composer is there already:
+   * only once the design is expanded over it, to go back to it.
+   */
+  const askLabel = `Ask ${madeBy?.name ?? view?.teammate?.name ?? 'a teammate'}`
+  // Wide enough for the panel to sit beside the page (else it covers it).
+  const besidePage = useMediaQuery('(min-width: 1280px)')
+  // The teammate's own face, as in the thread; a spark when nobody made it.
+  const askIcon = madeBy ? (
+    <TeammateAvatar teammate={madeBy} className="size-4 text-[0.5rem]" />
+  ) : (
+    <Sparkles aria-hidden />
+  )
+  const askAction: { label: string; tip?: string; href?: string; onClick?: () => void } | null =
+    threadId && commentThread === threadId
+      ? !besidePage && onMinimize
+        ? {
+            label: askLabel,
+            tip: 'The thread, the design put away to its button',
+            onClick: onMinimize,
+          }
+        : expanded && onCollapse
+          ? { label: askLabel, tip: 'Back to the thread, beside the design', onClick: onCollapse }
+          : null
+      : commentThread
+        ? {
+            label: askLabel,
+            tip: `Open “${view?.thread?.title ?? 'its thread'}”, with the design beside it`,
+            onClick: () => {
+              // On a wide screen the thread opens with this design beside it, as left here.
+              if (window.matchMedia('(min-width: 1280px)').matches)
+                openBesideThread(commentThread, { kind: 'file', path: folder })
+              router.push(`/app/threads/${commentThread}`)
+            },
+          }
+        : {
+            label: askLabel,
+            tip: 'Start a thread about this design',
+            onClick: () =>
+              onStart({
+                title: `Ask about ${view?.manifest?.title || designName(folder)}`,
+                description: madeBy
+                  ? `No thread made this design that you can write to. Start one with ${madeBy.name}.`
+                  : 'No thread made this design that you can write to. Start one.',
+                text: `About the design ${mention(folder)}: `,
+                ...(madeBy ? { teammateId: madeBy.id } : {}),
+                ...(view?.projectId ? { projectId: view.projectId } : {}),
+              }),
+          }
+
+  /**
+   * The stacked comments on their way: one batch at a time, so a second click cannot send it
+   * again (to a second new thread). They stay stacked until it has them.
+   */
+  const stackSending = useRef(false)
+  const [stackInFlight, setStackInFlight] = useState(false)
+
+  /** The stacked comments, in one message: to the thread that made the design, else a new one. */
+  async function sendStack() {
+    if (stackSending.current) return
+    stackSending.current = true
+    setStackInFlight(true)
+    try {
+      await sendStackNow()
+    } finally {
+      stackSending.current = false
+      setStackInFlight(false)
+    }
+  }
+
+  async function sendStackNow() {
+    const list = ownEdits.filter((e) => e.note.trim())
+    if (!list.length || pending) return
+    const text = list.map(designEditText).join('\n\n')
+    const done = () =>
+      setDesignEdits(
+        stackKey,
+        designEditsOf(stackKey).filter((e) => !list.includes(e)),
+      )
+    if (!commentThread) {
+      // A thread with the teammate who made it, in the design's project, at once.
+      if (starter.start) {
+        setBusy('Sending…')
+        try {
+          const thread = await starter.start(text, view?.projectId ?? undefined)
+          done()
+          setNotice({
+            text: `Sent to ${madeBy?.name ?? 'the teammate'} in a new thread.`,
+            href: `/app/threads/${thread.id}`,
+          })
+        } catch (e) {
+          setNotice({ text: (e as Error).message, error: true })
+        }
+        setBusy(undefined)
+        return
+      }
+      // Nobody to send it to yet, or no computer to run on: the new-thread box, with a short
+      // first line to write over; the comments follow it as they are sent.
+      const about = `${list.length === 1 ? 'A comment' : `${list.length} comments`} on ${view?.manifest?.title || designName(folder)}`
+      let settled = () => {}
+      const over = new Promise<void>((resolve) => (settled = resolve))
+      onStart({
+        title:
+          list.length === 1
+            ? 'Send the comment in a new thread'
+            : `Send ${list.length} comments in a new thread`,
+        description: madeBy
+          ? `${starter.why} Pick where it runs.`
+          : 'No teammate made this design. Pick one to send them to.',
+        text: `${about}.`,
+        compose: (written) => `${written.trim()}\n\n${text}`,
+        // The comments stay stacked until the thread has them: the box closed, they wait still.
+        onSent: done,
+        // Sending stays on its way until then: another Send all cannot start a second thread.
+        onSettled: settled,
+        ...(madeBy ? { teammateId: madeBy.id } : {}),
+        ...(view?.projectId ? { projectId: view.projectId } : {}),
+      })
+      return over
+    }
+    setBusy('Sending…')
+    try {
+      await api(`/threads/${commentThread}/messages`, { body: { text } })
+      done()
+      setNotice(
+        commentThread === threadId
+          ? { text: 'Sent to this thread.' }
+          : {
+              text: `Sent to “${view?.thread?.title ?? 'the thread'}”.`,
+              href: `/app/threads/${commentThread}`,
+            },
+      )
+    } catch (e) {
+      setNotice({ text: (e as Error).message, error: true })
+    }
+    setBusy(undefined)
   }
 
   // -- Knobs -------------------------------------------------------------------
@@ -870,9 +1463,25 @@ function DesignFrame({
     groups
       .flatMap((g) => g.boards)
       .filter((b) => b.folder === lastBoard.folder && b.file === lastBoard.file).length > 1
+  // The knobs of the board in view (open alone, else the one selected), unless all are asked for.
+  const knobsBoard = focused ?? lastBoard
+  const knobsFile = knobsBoard?.folder === folder ? knobsBoard.file : undefined
+  const boardKnobs =
+    view && knobsFile && !allKnobs
+      ? view.knobs.filter((k) => !k.boards || k.boards.includes(knobsFile))
+      : view?.knobs
   const knobsPanel = view && view.knobs.length > 0 && (
     <Knobs
-      knobs={view.knobs}
+      knobs={boardKnobs ?? view.knobs}
+      {...(knobsBoard && knobsFile && boardKnobs && boardKnobs.length < view.knobs.length
+        ? {
+            scope: {
+              board: knobsBoard.title ?? knobsBoard.file,
+              total: view.knobs.length,
+              onShowAll: () => setAllKnobs(true),
+            },
+          }
+        : {})}
       values={values}
       onChange={setKnob}
       changed={changed.length}
@@ -881,46 +1490,34 @@ function DesignFrame({
       onReset={resetKnobs}
     />
   )
-  const askBox = view && (
-    <CommentBox
-      target={target}
-      focus={askFocus}
-      to={
-        commentThread === threadId && threadId
-          ? 'this thread'
-          : commentThread
-            ? `“${view.thread?.title}”`
-            : 'a new thread'
-      }
-      onClear={() => setSelection([])}
-      onSend={sendComment}
-      {...(pending &&
-        editsSender && {
-          pending: {
-            count: editsSender.count,
-            send: editsSender.send,
-            ...(editsSender.disabled && { disabled: editsSender.disabled }),
-          },
-        })}
-    />
-  )
 
   return (
-    <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-nowrap items-center gap-1 border-b px-2 py-1.5">
+    <div
+      ref={root}
+      className="flex min-h-0 flex-1 flex-col"
+      // A board open alone: ← and → from anywhere in the design (the screen list, its arrows),
+      // as from the canvas, which handles them first.
+      onKeyDown={(e) => {
+        if (e.defaultPrevented || !focus || selection.length) return
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+        if (!stepsScreens(e.target)) return
+        if (step(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault()
+      }}
+    >
+      <FileHeader>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="min-w-0 shrink justify-start gap-1.5 px-1.5"
+              className="h-9 min-w-0 shrink justify-start gap-2 rounded-lg px-1.5"
               tooltip={
                 picker ? 'Switch options, export, hand off' : 'About this design, export, hand off'
               }
             >
-              <Palette aria-hidden className="shrink-0 text-muted-foreground" />
-              <span className="truncate font-semibold">{title}</span>
+              <FileKindTile kind="design" icon={Palette} />
+              <span className="truncate text-[0.9375rem] font-semibold">{title}</span>
               <ChevronDown aria-hidden className="shrink-0 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
@@ -942,7 +1539,11 @@ function DesignFrame({
             {view && (
               <DropdownMenuItem asChild>
                 <a
-                  href={lastBoard ? (srcs[lastBoard.key] ?? view.url) : view.url}
+                  href={
+                    (lastBoard ?? focused)
+                      ? (srcs[(lastBoard ?? focused)!.key] ?? view.url)
+                      : view.url
+                  }
                   target="_blank"
                   rel="noreferrer noopener"
                 >
@@ -972,7 +1573,8 @@ function DesignFrame({
                   PDF (print)
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={!view} onSelect={() => void exportPng()}>
-                  Image (.png), {lastBoard ? 'the selected board' : 'the first board'}
+                  Image (.png),{' '}
+                  {lastBoard ? 'the selected board' : focused ? 'this board' : 'the first board'}
                 </DropdownMenuItem>
                 {slides > 0 && (
                   <DropdownMenuItem onSelect={() => void exportPptx()}>
@@ -1010,84 +1612,10 @@ function DesignFrame({
         </DropdownMenu>
         <span className="flex-1" />
         {view && <ShareButton key={view.entryId} name={title} link={shareLink} label={!compact} />}
-        {!wide && (
-          <>
-            <Button
-              type="button"
-              variant={(direct ? mode === 'comment' : tab === 'ask') ? 'secondary' : 'ghost'}
-              size={compact ? 'icon-sm' : 'sm'}
-              tooltip={
-                direct
-                  ? mode === 'comment'
-                    ? 'Stop commenting (Esc)'
-                    : `Comment: click elements and say what should change on each, then send them together${ownEdits.length ? ` · ${ownEdits.length} waiting in the composer` : ''} (C)`
-                  : ownEdits.length
-                    ? `Comment · ${ownEdits.length} waiting in the composer`
-                    : 'Comment'
-              }
-              aria-label={
-                compact || ownEdits.length
-                  ? `Comment${ownEdits.length ? `, ${ownEdits.length} waiting` : ''}`
-                  : undefined
-              }
-              aria-pressed={direct ? mode === 'comment' : tab === 'ask'}
-              disabled={!view}
-              onClick={() => {
-                if (!direct) return setTab(tab === 'ask' ? null : 'ask')
-                setSelection([])
-                setTab(null)
-                setMode(mode === 'comment' ? 'select' : 'comment')
-              }}
-            >
-              <MessageSquarePlus aria-hidden />
-              {!compact && 'Comment'}
-              {ownEdits.length > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-[0.6875rem] leading-4 font-semibold text-primary-foreground tabular-nums">
-                  {ownEdits.length}
-                </span>
-              )}
-            </Button>
-            {view && view.knobs.length > 0 && (
-              <Button
-                type="button"
-                variant={tab === 'knobs' ? 'secondary' : 'ghost'}
-                size={compact ? 'icon-sm' : 'sm'}
-                tooltip="Knobs"
-                aria-label={compact ? 'Knobs' : undefined}
-                aria-pressed={tab === 'knobs'}
-                onClick={() => setTab(tab === 'knobs' ? null : 'knobs')}
-              >
-                <SlidersHorizontal aria-hidden />
-                {!compact && 'Knobs'}
-              </Button>
-            )}
-            {onExpand && !expanded && (
-              <Button
-                type="button"
-                variant="ghost"
-                size={compact ? 'icon-sm' : 'sm'}
-                tooltip="Edit by hand: expand the design"
-                // The panel already takes the whole screen there.
-                className="max-xl:hidden"
-                aria-label={compact ? 'Edit' : undefined}
-                onClick={onExpand}
-              >
-                <Pencil aria-hidden />
-                {!compact && 'Edit'}
-              </Button>
-            )}
-          </>
-        )}
+        <HeaderDivider />
         {controls}
-      </div>
+      </FileHeader>
 
-      {mode === 'comment' && view && (
-        <p role="status" className="border-b px-3 py-1.5 text-xs text-muted-foreground">
-          {direct
-            ? `Click an element to add it to your edits, then say in the composer what should change there${ownEdits.length ? ` · ${ownEdits.length} added` : ''}. Esc to stop.`
-            : 'Click an element to comment on it. Esc to stop.'}
-        </p>
-      )}
       {(busy || notice) && (
         <p
           role="status"
@@ -1109,123 +1637,427 @@ function DesignFrame({
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="pointer-events-none absolute top-2 left-2 z-10 flex items-center gap-0.5 rounded-lg border bg-background p-0.5 shadow-sm [&>*]:pointer-events-auto">
-          <div role="radiogroup" aria-label="Mode" className="flex rounded-md bg-muted p-0.5">
-            {(
-              [
-                [
-                  'select',
-                  MousePointer2,
-                  'Select: pick elements to change, drag them to move them (V)',
-                ],
-                [
-                  'comment',
-                  MessageSquarePlus,
-                  'Comment: click elements to say what should change (C)',
-                ],
-                ['hand', Hand, 'Hand: drag to move around the canvas (H)'],
-                ['play', Play, 'Play: use the pages'],
-              ] as const
-            ).map(([m, Icon, title]) => (
-              <Hint key={m} label={title}>
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          {/* Where you are (left) and how it shows (right): one row, so they never overlap. */}
+          <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-start gap-2">
+            {allBoards.length > 1 && (
+              <ScreenNav groups={groups} focus={focus} onOpen={openBoard} start={lastBoard?.key} />
+            )}
+
+            <div className="pointer-events-none ml-auto flex shrink-0 items-center gap-0.5 rounded-full border bg-background p-1 shadow-sm [&>*]:pointer-events-auto">
+              {focused && <FitFill fill={fill} onFill={setFill} />}
+              {stacked.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 rounded-full px-2 tabular-nums"
+                      tooltip={
+                        pending
+                          ? 'Comments waiting in the composer'
+                          : 'Your comments, sent together'
+                      }
+                      aria-label={`Comments, ${stacked.length}`}
+                    >
+                      <MessageSquare aria-hidden />
+                      {stacked.length}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="max-h-[60vh] w-80 overflow-y-auto">
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                      {stacked.length === 1 ? '1 comment' : `${stacked.length} comments`}
+                      {pending ? ', sent with your next message' : ', sent together'}
+                    </DropdownMenuLabel>
+                    {stacked
+                      .slice()
+                      .sort((a, b) => a.n - b.n)
+                      .map((p) => {
+                        const e = ownEdits.find((x) => x.id === p.key)!
+                        return (
+                          <DropdownMenuItem
+                            key={p.key}
+                            className="items-start gap-2"
+                            onSelect={() => goToPin(p.key)}
+                          >
+                            <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full rounded-bl-[3px] bg-primary text-[0.625rem] font-semibold text-primary-foreground tabular-nums">
+                              {p.n}
+                            </span>
+                            <span className="flex min-w-0 flex-col">
+                              <span className="truncate text-xs text-muted-foreground">
+                                {(p.board && boardByKey(p.board)?.title) ?? e.label}
+                              </span>
+                              <span className="line-clamp-2 text-sm">
+                                {e.note || 'No note yet'}
+                              </span>
+                            </span>
+                          </DropdownMenuItem>
+                        )
+                      })}
+                    {(!pending || editsSender) && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          disabled={!!(pending && editsSender?.disabled) || !!busy || stackInFlight}
+                          onSelect={() => (pending ? editsSender?.send() : void sendStack())}
+                        >
+                          <Send aria-hidden />
+                          Send {stacked.length === 1 ? 'it' : `all ${stacked.length}`} now
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <Hint
+                label={mode === 'play' ? 'Stop playing' : 'Play: use the pages as in a browser'}
+              >
                 <button
                   type="button"
-                  role="radio"
-                  aria-checked={mode === m}
+                  aria-label="Play"
+                  aria-pressed={mode === 'play'}
                   onClick={() => {
-                    setMode(m)
-                    if (m === 'play' || m === 'comment') setSelection([])
+                    setSelection([])
+                    setMode(mode === 'play' ? 'select' : 'play')
                   }}
                   className={cn(
-                    'flex size-7 items-center justify-center rounded',
-                    mode === m
-                      ? 'bg-background text-foreground shadow-sm'
+                    'flex size-7 items-center justify-center rounded-full',
+                    mode === 'play'
+                      ? 'bg-accent text-foreground'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  <Icon aria-hidden className="size-3.5" />
-                  <span className="sr-only">{m}</span>
+                  <Play aria-hidden className="size-3.5" />
                 </button>
               </Hint>
-            ))}
+              {view && (wide || view.knobs.length > 0) && (
+                <Button
+                  type="button"
+                  variant={(wide ? !folded : tab === 'knobs') ? 'secondary' : 'ghost'}
+                  size="icon-sm"
+                  className="rounded-full"
+                  tooltip={wide ? (folded ? 'Show the panel' : 'Hide the panel') : 'Knobs'}
+                  aria-label={wide ? 'Panel' : 'Knobs'}
+                  aria-pressed={wide ? !folded : tab === 'knobs'}
+                  onClick={() => {
+                    // Beside the canvas: the panel, on the tab picked last (Properties at first).
+                    if (wide) fold(!folded)
+                    else setTab(tab === 'knobs' ? null : 'knobs')
+                  }}
+                >
+                  <SlidersHorizontal aria-hidden />
+                </Button>
+              )}
+            </div>
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            tooltip="Fit everything (⇧1)"
-            aria-label="Fit everything"
-            onClick={() => canvas.current?.fit()}
-          >
-            <Maximize aria-hidden />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            tooltip="Undo (⌘Z)"
-            aria-label="Undo"
-            disabled={!edits.current.canUndo}
-            onClick={() => applyUndo(edits.current!.undo())}
-          >
-            <Undo2 aria-hidden />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            tooltip="Redo (⇧⌘Z)"
-            aria-label="Redo"
-            disabled={!edits.current.canRedo}
-            onClick={() => applyUndo(edits.current!.redo())}
-          >
-            <Redo2 aria-hidden />
-          </Button>
-          {edits.current.busy && (
-            <span className="px-1.5 text-xs text-muted-foreground">Saving…</span>
-          )}
-        </div>
-        {error ? (
-          <p className="p-4 pt-14 text-sm text-destructive-text">{error}</p>
-        ) : groups.length === 0 ? (
-          <p className="p-4 pt-14 text-sm text-muted-foreground">Loading…</p>
-        ) : (
-          <DesignCanvas
-            handle={canvas}
-            groups={groups}
-            mode={mode}
-            selection={selection}
-            pins={pins}
-            onSelect={onSelect}
-            onMessage={onPage}
-            onKeyDown={onKeyDown}
-            onDrag={onDrag}
-            onDoubleClick={(s) => {
-              if (inspected[`${s.board}:${s.h}`]?.editable.text) canvas.current?.retype(s)
-            }}
-          />
-        )}
 
-        {wide && view && folded && (
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            tooltip="Show the panel"
-            aria-label="Show the panel"
-            className="absolute top-2 right-2 z-10 bg-background shadow-sm"
-            onClick={() => fold(false)}
-          >
-            <PanelRightOpen aria-hidden />
-          </Button>
-        )}
+          {error ? (
+            <p className="p-4 pt-14 text-sm text-destructive-text">{error}</p>
+          ) : groups.length === 0 ? (
+            <p className="p-4 pt-14 text-sm text-muted-foreground">Loading…</p>
+          ) : (
+            <DesignCanvas
+              handle={canvas}
+              groups={groups}
+              mode={mode}
+              selection={selection}
+              pins={pins}
+              onPin={openPin}
+              above={(place, size) => {
+                if (!bubble) return null
+                const box = place(bubble.board, bubble.rect)
+                if (!box) return null
+                const edit = bubble.edit ? ownEdits.find((e) => e.id === bubble.edit) : undefined
+                if (bubble.edit && !edit) return null
+                const width = 288
+                const left = Math.min(Math.max(8, box.left + 16), size.width - width - 8)
+                const top = Math.min(Math.max(8, box.top - 8), size.height - 200)
+                return (
+                  <CommentBubble
+                    key={bubble.edit ?? `${bubble.board}:${bubble.rect.x}:${bubble.rect.y}`}
+                    style={{ left, top, width }}
+                    on={
+                      edit
+                        ? edit.label
+                        : bubble.target
+                          ? commentLabel(bubble.target, bubble.target.board.folder)
+                          : ''
+                    }
+                    {...(edit ? { n: numberOf(edit.id), note: edit.note } : {})}
+                    to={pending ? 'Goes with your next message' : 'Sent with the other comments'}
+                    onClose={() => setBubble(null)}
+                    onSave={async (body) => {
+                      if (edit) {
+                        updateDesignEdit(stackKey, edit.id, body.trim())
+                        setBubble(null)
+                        return
+                      }
+                      if (!bubble.target) return
+                      if (pending) {
+                        if (await sendComment(body, bubble.target, bubble.rect)) setBubble(null)
+                        return
+                      }
+                      stack(body, bubble.target, bubble.rect)
+                      setBubble(null)
+                    }}
+                    {...(edit
+                      ? {
+                          onRemove: () => {
+                            removeDesignEdit(stackKey, edit.id)
+                            setBubble(null)
+                          },
+                        }
+                      : {})}
+                  />
+                )
+              }}
+              focus={focus}
+              fill={fill}
+              onOpenBoard={openBoard}
+              onPlaceBoards={(places) => {
+                const at = new Map(places.map((p) => [indexOf(p.key), p]))
+                void changeBoards(
+                  (boards) => ({
+                    after: boards.map((b, i) => {
+                      const p = at.get(i)
+                      return p ? { ...b, x: p.x, y: p.y } : b
+                    }),
+                  }),
+                  'Moved',
+                )
+              }}
+              onRenameBoard={(key, title) => {
+                const i = indexOf(key)
+                void changeBoards((boards) => {
+                  if (!boards[i] || (boards[i].title ?? '') === title) return null
+                  return {
+                    after: boards.map((b, j) => {
+                      if (j !== i) return b
+                      const { title: _, ...rest } = b
+                      return title ? { ...rest, title } : rest
+                    }),
+                  }
+                }, 'Renamed')
+              }}
+              onResizeBoard={(key, size, places) => {
+                const i = indexOf(key)
+                const at = places && new Map(places.map((p) => [indexOf(p.key), p]))
+                void changeBoards(
+                  (boards) => ({
+                    after: boards.map((b, j) => {
+                      const p = at?.get(j)
+                      return { ...b, ...(p ? { x: p.x, y: p.y } : {}), ...(j === i ? size : {}) }
+                    }),
+                  }),
+                  'Resized',
+                )
+              }}
+              onDeleteBoards={(keys) => void deleteBoards(keys)}
+              onDuplicateBoards={(keys) => void duplicateBoards(keys)}
+              boardActions={(b) => (
+                <>
+                  <BoardAction label="Open it alone" onClick={() => openBoard(b.key)}>
+                    <Square aria-hidden />
+                  </BoardAction>
+                  <DropdownMenu>
+                    <Hint label="More">
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`More for ${b.title ?? b.file}`}
+                          className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground [&>svg]:size-3.5"
+                          onPointerDown={(e) => e.stopPropagation()}
+                        >
+                          <Ellipsis aria-hidden />
+                        </button>
+                      </DropdownMenuTrigger>
+                    </Hint>
+                    <DropdownMenuContent align="end" className="w-52">
+                      {groups.length === 1 && (
+                        <>
+                          <DropdownMenuItem onSelect={() => void duplicateBoards([b.key])}>
+                            <Copy aria-hidden />
+                            Duplicate
+                            <DropdownMenuShortcut>⌘D</DropdownMenuShortcut>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => void deleteBoards([b.key])}
+                          >
+                            <Trash2 aria-hidden />
+                            Delete
+                            <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                        </>
+                      )}
+                      <DropdownMenuItem onSelect={() => void copyBoardLink(b)}>
+                        <Link2 aria-hidden />
+                        Copy a link to it
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => void exportPng(b)}>
+                        <Download aria-hidden />
+                        Export as an image (.png)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <a href={srcs[b.key] ?? b.src} target="_blank" rel="noreferrer noopener">
+                          <ExternalLink aria-hidden />
+                          Open in a new tab
+                        </a>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </>
+              )}
+              onSelect={onSelect}
+              onMessage={onPage}
+              onKeyDown={onKeyDown}
+              onDrag={onDrag}
+              onDoubleClick={(s) => {
+                if (inspected[`${s.board}:${s.h}`]?.editable.text) canvas.current?.retype(s)
+              }}
+            />
+          )}
+
+          <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5">
+            {mode === 'comment' && view && (
+              <p
+                role="status"
+                className="max-w-full truncate rounded-full bg-foreground/85 px-3 py-1 text-xs text-background shadow-sm"
+              >
+                Click an element to comment on it · Esc to stop
+              </p>
+            )}
+            {!pending && stacked.length > 0 && (
+              <div className="pointer-events-auto flex items-center gap-1 rounded-full border bg-background py-1 pr-1 pl-3 text-xs shadow-sm">
+                <span className="text-muted-foreground">
+                  {stacked.length === 1 ? '1 comment' : `${stacked.length} comments`}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 rounded-full px-2.5 text-xs"
+                  disabled={!!busy || stackInFlight}
+                  onClick={() => void sendStack()}
+                >
+                  Send {stacked.length === 1 ? 'it' : 'all'}
+                </Button>
+              </div>
+            )}
+            <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border bg-background p-1 shadow-sm">
+              <div role="radiogroup" aria-label="Mode" className="flex shrink-0 gap-0.5">
+                {(
+                  [
+                    [
+                      'select',
+                      MousePointer2,
+                      'Select: pick elements to change, drag them to move them (V)',
+                    ],
+                    ['hand', Hand, 'Hand: drag to move around the canvas (H)'],
+                    [
+                      'comment',
+                      MessageSquarePlus,
+                      `Comment: click an element and say what should change there${ownEdits.length ? ` · ${ownEdits.length} waiting in the composer` : ''} (C)`,
+                    ],
+                  ] as const
+                ).map(([m, Icon, title]) => (
+                  <Hint key={m} label={title}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={mode === m}
+                      aria-label={
+                        m === 'comment' && ownEdits.length
+                          ? `comment, ${ownEdits.length} waiting`
+                          : m
+                      }
+                      disabled={m === 'comment' && !view}
+                      onClick={() => {
+                        if (m === 'comment') {
+                          setSelection([])
+                          setMode(mode === 'comment' ? 'select' : 'comment')
+                          return
+                        }
+                        setMode(m)
+                      }}
+                      className={cn(
+                        'relative flex size-7 items-center justify-center rounded-full',
+                        mode === m
+                          ? 'bg-accent text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      <Icon aria-hidden className="size-3.5" />
+                      {m === 'comment' && ownEdits.length > 0 && (
+                        <span className="absolute -top-1 -right-1 rounded-full bg-primary px-1 text-[0.625rem] leading-3.5 font-semibold text-primary-foreground tabular-nums">
+                          {ownEdits.length}
+                        </span>
+                      )}
+                    </button>
+                  </Hint>
+                ))}
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                tooltip="Undo (⌘Z)"
+                aria-label="Undo"
+                disabled={!edits.current.canUndo}
+                onClick={() => applyUndo(edits.current!.undo())}
+              >
+                <Undo2 aria-hidden />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                tooltip="Redo (⇧⌘Z)"
+                aria-label="Redo"
+                disabled={!edits.current.canRedo}
+                onClick={() => applyUndo(edits.current!.redo())}
+              >
+                <Redo2 aria-hidden />
+              </Button>
+              {view && askAction && (
+                <>
+                  <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
+                  {askAction.href ? (
+                    <Button asChild variant="ghost" size="sm" className="h-7 rounded-full px-3">
+                      <Link href={askAction.href}>
+                        {askIcon}
+                        {askAction.label}
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 rounded-full px-3"
+                      tooltip={askAction.tip}
+                      onClick={askAction.onClick}
+                    >
+                      {askIcon}
+                      {askAction.label}
+                    </Button>
+                  )}
+                </>
+              )}
+              {edits.current.busy && (
+                <span className="px-1.5 text-xs text-muted-foreground">Saving…</span>
+              )}
+            </div>
+          </div>
+        </div>
+
         {wide && view && !folded && (
           <aside aria-label="Properties" className="flex w-[300px] shrink-0 flex-col border-l">
             <div role="tablist" className="flex items-center gap-1 border-b px-2 py-1.5">
               {(
                 [
                   ['properties', 'Properties'],
-                  ['ask', 'Ask'],
                   ...(view.knobs.length ? ([['knobs', 'Knobs']] as const) : []),
                 ] as const
               ).map(([t, label]) => (
@@ -1260,8 +2092,6 @@ function DesignFrame({
             </div>
             {panel === 'knobs' ? (
               knobsPanel
-            ) : panel === 'ask' ? (
-              askBox
             ) : lastInspected ? (
               <DesignProperties
                 element={lastInspected}
@@ -1271,7 +2101,15 @@ function DesignFrame({
                 onStyle={onStyle}
                 onAttrs={onAttrs}
                 onText={onText}
-                onAsk={() => setTab('ask')}
+                onAsk={() => {
+                  // A comment on it, in its bubble.
+                  if (last && lastBoard && lastInspected)
+                    setBubble({
+                      board: last.board,
+                      rect: lastInspected.rect,
+                      target: { board: lastBoard, element: lastInspected },
+                    })
+                }}
               />
             ) : (
               <p className="p-3 text-xs text-muted-foreground">
@@ -1288,28 +2126,10 @@ function DesignFrame({
         )}
       </div>
 
-      {!wide && (tab === 'ask' || (tab === 'knobs' && knobsPanel)) && (
-        <section aria-label="Design tools" className="flex max-h-[60%] min-h-0 flex-col border-t">
-          <div role="tablist" className="flex items-center gap-1 px-2 pt-1.5">
-            {(
-              [['ask', 'Comment'], ...(knobsPanel ? ([['knobs', 'Knobs']] as const) : [])] as const
-            ).map(([t, label]) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => setTab(t)}
-                className={cn(
-                  'rounded-md px-2 py-1 text-xs',
-                  tab === t
-                    ? 'bg-secondary font-medium'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {label}
-              </button>
-            ))}
+      {!wide && tab === 'knobs' && knobsPanel && (
+        <section aria-label="Knobs" className="flex max-h-[60%] min-h-0 flex-col border-t">
+          <div className="flex items-center gap-1 px-3 pt-1.5">
+            <span className="text-xs font-medium">Knobs</span>
             <span className="flex-1" />
             <Button
               type="button"
@@ -1322,7 +2142,7 @@ function DesignFrame({
             </Button>
           </div>
           <div className="min-h-0 overflow-y-auto [&>div]:max-h-none [&>div]:border-0">
-            {tab === 'ask' ? askBox : knobsPanel}
+            {knobsPanel}
           </div>
         </section>
       )}
@@ -1330,140 +2150,155 @@ function DesignFrame({
   )
 }
 
-function CommentBox({
-  target,
-  focus = 0,
+/**
+ * A comment in a bubble beside its element, as on a design tool's canvas: write it and press
+ * Enter; a comment waiting in the composer opens in it again, to change or remove it.
+ */
+function CommentBubble({
+  style,
+  on,
+  n,
+  note = '',
   to,
-  onClear,
-  onSend,
-  pending,
+  onSave,
+  onRemove,
+  onClose,
 }: {
-  target: Target | null
-  /** Takes the focus each time this changes past 0: an element was just picked. */
-  focus?: number
+  style: React.CSSProperties
+  /** What it is about: the element. */
+  on: string
+  /** Its number, once it waits in the composer. */
+  n?: number
+  note?: string
+  /** Where it goes. */
   to: string
-  onClear: () => void
-  onSend: (body: string) => Promise<boolean>
-  /** Comments wait in the thread's composer: how many wait there, and its send. */
-  pending?: { count: number; send?: () => void; disabled?: string }
+  onSave: (body: string) => Promise<void> | void
+  onRemove?: () => void
+  onClose: () => void
 }) {
-  const [body, setBody] = useState('')
-  const [sending, setSending] = useState(false)
+  const [body, setBody] = useState(note)
+  const [saving, setSaving] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
-    if (focus > 0) box.current?.focus({ preventScroll: true })
-  }, [focus])
-
-  async function send() {
-    if (!body.trim() || sending) return
-    setSending(true)
-    if (await onSend(body)) setBody('')
-    setSending(false)
+    const el = box.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  async function save() {
+    if (!body.trim() || saving) return
+    setSaving(true)
+    try {
+      await onSave(body)
+    } finally {
+      setSaving(false)
+    }
   }
-
-  const on = target
-    ? target.element
-      ? target.element.label || target.element.dataId || target.element.tag
-      : (target.board.title ?? target.board.file)
-    : null
-
   return (
-    <div className="p-3">
-      <div className="flex flex-col rounded-lg border bg-card transition-[box-shadow,border-color] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-        {on && (
-          <div className="flex px-2 pt-2">
-            <span className="flex min-w-0 items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs">
-              <Hint label={target?.element?.path}>
-                <span className="truncate">{on}</span>
-              </Hint>
-              <Hint label="On the whole design instead">
-                <button
-                  type="button"
-                  aria-label="On the whole design instead"
-                  className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                  onClick={onClear}
-                >
-                  <X aria-hidden className="size-3" />
-                </button>
-              </Hint>
-            </span>
-          </div>
+    <div
+      role="dialog"
+      aria-label={n ? `Comment ${n}` : 'New comment'}
+      className="pointer-events-auto absolute flex flex-col rounded-xl border bg-popover text-popover-foreground shadow-lg"
+      style={style}
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center gap-1.5 px-3 pt-2.5 text-xs text-muted-foreground">
+        {n !== undefined && (
+          <span className="flex size-4 shrink-0 items-center justify-center rounded-full rounded-bl-[2px] bg-primary text-[0.5625rem] font-semibold text-primary-foreground tabular-nums">
+            {n}
+          </span>
         )}
-        <Textarea
-          ref={box}
-          aria-label="Comment"
-          value={body}
-          rows={3}
-          placeholder={
-            on
-              ? 'What should change here?'
-              : 'What should change? Select an element to point at it.'
-          }
-          onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault()
-              void send()
-            }
-          }}
-          className="max-h-60 min-h-20 resize-none rounded-none border-0 bg-transparent text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-        />
-        <div className="flex items-center gap-2 py-1.5 pr-1.5 pl-3">
-          {pending ? (
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {pending.count
-                ? `${pending.count} waiting in the composer`
-                : 'Waits in the composer with your other edits'}
-            </span>
-          ) : (
-            <span
-              className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-              title={`To ${to}`}
-            >
-              To {to}
-            </span>
-          )}
-          {pending ? (
-            <Button
-              size="sm"
-              tooltip="Add to the edits (⌘↵)"
-              disabled={!body.trim() || sending}
-              onClick={() => void send()}
-            >
-              <Plus aria-hidden />
-              Add to edits
-            </Button>
-          ) : (
-            <Button
-              size="icon-sm"
-              tooltip="Send (⌘↵)"
-              aria-label="Send"
-              disabled={!body.trim() || sending}
-              onClick={() => void send()}
-            >
-              <Send aria-hidden />
-            </Button>
-          )}
-        </div>
+        <span className="min-w-0 flex-1 truncate">{on}</span>
+        <button
+          type="button"
+          aria-label="Close"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={onClose}
+        >
+          <X aria-hidden className="size-3.5" />
+        </button>
       </div>
-      {pending?.send && pending.count > 0 && (
-        <div className="mt-2 flex justify-end">
+      <Textarea
+        ref={box}
+        aria-label="Comment"
+        value={body}
+        rows={2}
+        placeholder="Add a comment…"
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            onClose()
+          } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            void save()
+          }
+        }}
+        className="max-h-48 min-h-12 resize-none rounded-none border-0 bg-transparent px-3 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+      />
+      <div className="flex items-center gap-1.5 px-2 pb-2 pl-3">
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{to}</span>
+        {onRemove && (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            disabled={!!pending.disabled}
-            tooltip={
-              pending.disabled ?? 'Send them in one message, with what is written in the composer'
-            }
-            onClick={pending.send}
+            className="h-7 text-muted-foreground"
+            onClick={onRemove}
           >
-            <Send aria-hidden />
-            Send {pending.count === 1 ? '1 edit' : `${pending.count} edits`}
+            Remove
           </Button>
-        </div>
-      )}
+        )}
+        <Button
+          type="button"
+          size="icon-sm"
+          className="size-7 rounded-full"
+          tooltip={n ? 'Save (↵)' : 'Add (↵)'}
+          aria-label={n ? 'Save' : 'Add'}
+          disabled={!body.trim() || saving || (!!n && body.trim() === note.trim())}
+          onClick={() => void save()}
+        >
+          <ArrowUp aria-hidden />
+        </Button>
+      </div>
     </div>
+  )
+}
+
+/** A board's action, beside its title on the canvas. */
+function BoardAction({
+  label,
+  onClick,
+  href,
+  children,
+}: {
+  label: string
+  onClick?: () => void
+  href?: string
+  children: ReactNode
+}) {
+  const className =
+    'flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground [&>svg]:size-3.5'
+  return (
+    <Hint label={label}>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer noopener"
+          aria-label={label}
+          className={className}
+        >
+          {children}
+        </a>
+      ) : (
+        <button type="button" aria-label={label} className={className} onClick={onClick}>
+          {children}
+        </button>
+      )}
+    </Hint>
   )
 }
 
@@ -1472,6 +2307,7 @@ const numberOf = (value: string) => Number.parseFloat(value)
 
 function Knobs({
   knobs,
+  scope,
   values,
   onChange,
   changed,
@@ -1480,6 +2316,8 @@ function Knobs({
   onReset,
 }: {
   knobs: DesignKnob[]
+  /** Only the knobs of one board are shown: which, and how to see them all. */
+  scope?: { board: string; total: number; onShowAll: () => void }
   values: Record<string, string>
   onChange: (knob: DesignKnob, value: string) => void
   changed: number
@@ -1489,6 +2327,21 @@ function Knobs({
 }) {
   return (
     <div className="flex max-h-[40%] flex-col gap-3 overflow-y-auto border-b px-3 py-3 data-[wide]:max-h-none">
+      {scope && (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">For {scope.board}</span>
+          <button
+            type="button"
+            className="ml-auto shrink-0 font-medium text-primary hover:underline"
+            onClick={scope.onShowAll}
+          >
+            Show all {scope.total}
+          </button>
+        </p>
+      )}
+      {knobs.length === 0 && (
+        <p className="text-xs text-muted-foreground">No knobs for this board.</p>
+      )}
       {knobs.map((k) => {
         const value = values[k.var] ?? k.value
         const id = `knob-${k.var}`
@@ -1575,6 +2428,7 @@ function Knobs({
 /** A thread to start from the viewer: a comment nobody can receive yet, or a hand-off. */
 function StartThreadDialog({ start, onClose }: { start: Starting; onClose: () => void }) {
   const { teammates } = useDashboard()
+  const router = useRouter()
   const draft = useThreadDraft()
   const [lastId, setLastId] = useLastTeammate()
   const [chosen, setChosen] = useState(start.teammateId)
@@ -1582,9 +2436,18 @@ function StartThreadDialog({ start, onClose }: { start: Starting; onClose: () =>
     teammates.find((t) => t.id === chosen) ?? teammates.find((t) => t.id === lastId) ?? teammates[0]
   const { setText } = draft
   useEffect(() => setText(start.text), [start.text, setText])
+  /** Sent: it settles once the thread has started (or failed to), not as the box closes. */
+  const sending = useRef(false)
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (o) return
+        if (!sending.current) start.onSettled?.()
+        onClose()
+      }}
+    >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{start.title}</DialogTitle>
@@ -1601,7 +2464,27 @@ function StartThreadDialog({ start, onClose }: { start: Starting; onClose: () =>
               },
             }}
             draft={draft}
-            rows={6}
+            rows={start.compose ? 2 : 6}
+            {...(start.compose ? { compose: start.compose } : {})}
+            {...(start.projectId ? { projectId: start.projectId } : {})}
+            {...(start.onSent
+              ? {
+                  // Once it has started, what it carried is sent, and the thread opens.
+                  onSending: (thread: Promise<{ id: string }>) => {
+                    sending.current = true
+                    onClose()
+                    thread
+                      .then(
+                        (t) => {
+                          start.onSent!()
+                          router.push(`/app/threads/${t.id}`)
+                        },
+                        () => {},
+                      )
+                      .finally(() => start.onSettled?.())
+                  },
+                }
+              : {})}
             autoFocus
             openAtOnce
           />
@@ -1611,6 +2494,33 @@ function StartThreadDialog({ start, onClose }: { start: Starting; onClose: () =>
       </DialogContent>
     </Dialog>
   )
+}
+
+/**
+ * A design put away, as a minimized document: a round button in the thread's top right corner,
+ * under its Preview and documents (where the thread keeps a place for it), the design back on a
+ * tap; elsewhere at the window's top right.
+ */
+function MinimizedDesign({ title, onRestore }: { title: string; onRestore: () => void }) {
+  const [corner, setCorner] = useState<Element | null>(null)
+  useEffect(() => setCorner(document.querySelector('[data-design-corner]')), [])
+  const button = (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      className={cn(
+        'rounded-full bg-card/90 shadow-sm backdrop-blur',
+        !corner && 'fixed top-2.5 right-2 z-40',
+      )}
+      aria-label={`Open the design ${title}`}
+      tooltip={title}
+      onClick={onRestore}
+    >
+      <Palette aria-hidden />
+    </Button>
+  )
+  return corner ? createPortal(button, corner) : button
 }
 
 /** A design beside the page, or expanded over it. */
@@ -1623,6 +2533,8 @@ export function DesignPanel({
   options,
   expand = false,
   hidden = false,
+  board,
+  boardAt,
 }: {
   folder: string
   version?: string
@@ -1640,9 +2552,16 @@ export function DesignPanel({
    * as they were, not loaded again when it shows.
    */
   hidden?: boolean
+  /** Opens on this board alone, by its file in the design ("signin.html"). */
+  board?: string
+  /** With `board`: its place in the design's list (`screen` in a link). */
+  boardAt?: number
 }) {
   const [info, setInfo] = useState<DesignViewInfo>()
   const [expanded, setExpanded] = useState(expand)
+  const tabbed = useInSideTabs()
+  /** Put away to its button, on a phone: the thread behind shows. */
+  const [minimized, setMinimized] = useState(false)
   const [start, setStart] = useState<Starting>()
   const sideBySide = !!options && options.length > 1
   // The option shown, switched from the title's menu; null: all of them side by side.
@@ -1651,6 +2570,7 @@ export function DesignPanel({
   const [shown, setShown] = useState(folder)
   if (shown !== folder) {
     setShown(folder)
+    setMinimized(false)
     setInfo(undefined)
     setPicked(sideBySide ? null : folder)
   }
@@ -1723,100 +2643,118 @@ export function DesignPanel({
   }, [expanded, start, hidden])
 
   return (
-    <SidePanel
-      aria-label={`Design ${title}`}
-      hidden={hidden}
-      onClose={onClose}
-      onKeyDown={onKeyDown}
-      tabIndex={-1}
-      raiseKey={folder}
-      // Expanded over the whole page; the same element, so the page keeps its state.
-      // The whole screen until the panel sits beside the page: a sheet over a page that
-      // scrolls would fight the canvas for the pointer.
-      className={cn(
-        'outline-none max-xl:top-0 max-xl:h-auto max-xl:rounded-none max-xl:border-t-0',
-        expanded &&
-          'inset-0 z-50 h-auto rounded-none border-0 xl:inset-0 xl:left-0 xl:z-50 xl:w-auto xl:border-l-0',
+    <>
+      <SidePanel
+        aria-label={`Design ${title}`}
+        hidden={hidden || minimized}
+        onClose={onClose}
+        onKeyDown={onKeyDown}
+        tabIndex={-1}
+        raiseKey={folder}
+        // Expanded over the whole page; the same element, so the page keeps its state.
+        // The whole screen until the panel sits beside the page: a sheet over a page that
+        // scrolls would fight the canvas for the pointer.
+        className={cn(
+          'outline-none max-xl:top-0 max-xl:h-auto max-xl:rounded-none max-xl:border-t-0',
+          expanded &&
+            'inset-0 z-50 h-auto rounded-none border-0 xl:inset-0 xl:left-0 xl:z-50 xl:w-auto xl:border-l-0',
+        )}
+      >
+        <DesignFrame
+          key={all ? '' : current}
+          folder={current}
+          {...(current === folder ? { version } : {})}
+          {...(all ? { options: choices.map((o) => o.path) } : {})}
+          threadId={threadId}
+          hidden={hidden}
+          {...(board && current === folder
+            ? { board, ...(boardAt !== undefined ? { boardAt } : {}) }
+            : {})}
+          expanded={expanded}
+          onExpand={() => setExpanded(true)}
+          onCollapse={() => setExpanded(false)}
+          onMinimize={() => setMinimized(true)}
+          onInfo={setInfo}
+          onStart={setStart}
+          title={
+            all
+              ? `${choices.length} options for ${designName(parent.replace(/\.options$/, '.design'))}`
+              : title
+          }
+          {...(switchable
+            ? {
+                picker: (
+                  <>
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                      {choices.length} options
+                    </DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={all ? '' : current}
+                      onValueChange={(v) => pick(v || null)}
+                    >
+                      {choices.map((o) => (
+                        <DropdownMenuRadioItem key={o.path} value={o.path}>
+                          <span className="truncate">{titleOf(o.path)}</span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                      <DropdownMenuRadioItem value="">All side by side</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSeparator />
+                  </>
+                ),
+              }
+            : {})}
+          about={
+            <>
+              Design
+              {info?.manifest?.designSystem && ` · ${info.manifest.designSystem}`}
+              {info?.teammate && ` · by ${info.teammate.name}`}
+              {parent && <span className="font-mono"> · {parent}</span>}
+            </>
+          }
+          {...(!all && info?.manifest?.description
+            ? { description: info.manifest.description }
+            : {})}
+          {...(libraryLink
+            ? { libraryHref: `/app/library?design=${encodeURIComponent(current)}` }
+            : {})}
+          controls={
+            // In the thread's tabs, their bar expands and closes it.
+            tabbed ? undefined : (
+              <>
+                <MinimizeButton onMinimize={() => setMinimized(true)} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  tooltip={expanded ? 'Back to the panel' : 'Expand'}
+                  aria-label={expanded ? 'Back to the panel' : 'Expand'}
+                  // Below xl the panel is the whole screen already.
+                  className="max-xl:hidden"
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={onClose}
+                  aria-label="Close design"
+                >
+                  <X aria-hidden />
+                </Button>
+              </>
+            )
+          }
+        />
+        {start && !hidden && (
+          <StartThreadDialog start={start} onClose={() => setStart(undefined)} />
+        )}
+      </SidePanel>
+      {minimized && !hidden && (
+        <MinimizedDesign title={title} onRestore={() => setMinimized(false)} />
       )}
-    >
-      <DesignFrame
-        key={all ? '' : current}
-        folder={current}
-        {...(current === folder ? { version } : {})}
-        {...(all ? { options: choices.map((o) => o.path) } : {})}
-        threadId={threadId}
-        hidden={hidden}
-        expanded={expanded}
-        onExpand={() => setExpanded(true)}
-        onInfo={setInfo}
-        onStart={setStart}
-        title={
-          all
-            ? `${choices.length} options for ${designName(parent.replace(/\.options$/, '.design'))}`
-            : title
-        }
-        {...(switchable
-          ? {
-              picker: (
-                <>
-                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                    {choices.length} options
-                  </DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    value={all ? '' : current}
-                    onValueChange={(v) => pick(v || null)}
-                  >
-                    {choices.map((o) => (
-                      <DropdownMenuRadioItem key={o.path} value={o.path}>
-                        <span className="truncate">{titleOf(o.path)}</span>
-                      </DropdownMenuRadioItem>
-                    ))}
-                    <DropdownMenuRadioItem value="">All side by side</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                  <DropdownMenuSeparator />
-                </>
-              ),
-            }
-          : {})}
-        about={
-          <>
-            Design
-            {info?.manifest?.designSystem && ` · ${info.manifest.designSystem}`}
-            {info?.teammate && ` · by ${info.teammate.name}`}
-            {parent && <span className="font-mono"> · {parent}</span>}
-          </>
-        }
-        {...(!all && info?.manifest?.description ? { description: info.manifest.description } : {})}
-        {...(libraryLink
-          ? { libraryHref: `/app/library?design=${encodeURIComponent(current)}` }
-          : {})}
-        controls={
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              tooltip={expanded ? 'Back to the panel' : 'Expand'}
-              aria-label={expanded ? 'Back to the panel' : 'Expand'}
-              // Below xl the panel is the whole screen already.
-              className="max-xl:hidden"
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onClose}
-              aria-label="Close design"
-            >
-              <X aria-hidden />
-            </Button>
-          </>
-        }
-      />
-      {start && !hidden && <StartThreadDialog start={start} onClose={() => setStart(undefined)} />}
-    </SidePanel>
+    </>
   )
 }

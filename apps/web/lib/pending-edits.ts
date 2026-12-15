@@ -16,6 +16,11 @@ export type DesignEdit = {
   folder: string
   /** The board it is on, by its key on the canvas, and where the element was on it. */
   board: string | null
+  /**
+   * The page of that board, when it has one: a board's key is its place in the design's list,
+   * which a board deleted or duplicated before it moves, so the page says which board it was.
+   */
+  file?: string
   rect: EditRect | null
   /** What its row names: the element, else the board or the design. */
   label: string

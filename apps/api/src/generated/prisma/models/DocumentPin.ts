@@ -21,8 +21,18 @@ export type DocumentPinModel = runtime.Types.Result.DefaultSelection<Prisma.$Doc
 
 export type AggregateDocumentPin = {
   _count: DocumentPinCountAggregateOutputType | null
+  _avg: DocumentPinAvgAggregateOutputType | null
+  _sum: DocumentPinSumAggregateOutputType | null
   _min: DocumentPinMinAggregateOutputType | null
   _max: DocumentPinMaxAggregateOutputType | null
+}
+
+export type DocumentPinAvgAggregateOutputType = {
+  position: number | null
+}
+
+export type DocumentPinSumAggregateOutputType = {
+  position: number | null
 }
 
 export type DocumentPinMinAggregateOutputType = {
@@ -31,6 +41,7 @@ export type DocumentPinMinAggregateOutputType = {
   memberId: string | null
   documentId: string | null
   pinnedAt: Date | null
+  position: number | null
 }
 
 export type DocumentPinMaxAggregateOutputType = {
@@ -39,6 +50,7 @@ export type DocumentPinMaxAggregateOutputType = {
   memberId: string | null
   documentId: string | null
   pinnedAt: Date | null
+  position: number | null
 }
 
 export type DocumentPinCountAggregateOutputType = {
@@ -47,9 +59,18 @@ export type DocumentPinCountAggregateOutputType = {
   memberId: number
   documentId: number
   pinnedAt: number
+  position: number
   _all: number
 }
 
+
+export type DocumentPinAvgAggregateInputType = {
+  position?: true
+}
+
+export type DocumentPinSumAggregateInputType = {
+  position?: true
+}
 
 export type DocumentPinMinAggregateInputType = {
   organizationId?: true
@@ -57,6 +78,7 @@ export type DocumentPinMinAggregateInputType = {
   memberId?: true
   documentId?: true
   pinnedAt?: true
+  position?: true
 }
 
 export type DocumentPinMaxAggregateInputType = {
@@ -65,6 +87,7 @@ export type DocumentPinMaxAggregateInputType = {
   memberId?: true
   documentId?: true
   pinnedAt?: true
+  position?: true
 }
 
 export type DocumentPinCountAggregateInputType = {
@@ -73,6 +96,7 @@ export type DocumentPinCountAggregateInputType = {
   memberId?: true
   documentId?: true
   pinnedAt?: true
+  position?: true
   _all?: true
 }
 
@@ -114,6 +138,18 @@ export type DocumentPinAggregateArgs<ExtArgs extends runtime.Types.Extensions.In
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
    * 
+   * Select which fields to average
+  **/
+  _avg?: DocumentPinAvgAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
+   * Select which fields to sum
+  **/
+  _sum?: DocumentPinSumAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
    * Select which fields to find the minimum value
   **/
   _min?: DocumentPinMinAggregateInputType
@@ -144,6 +180,8 @@ export type DocumentPinGroupByArgs<ExtArgs extends runtime.Types.Extensions.Inte
   take?: number
   skip?: number
   _count?: DocumentPinCountAggregateInputType | true
+  _avg?: DocumentPinAvgAggregateInputType
+  _sum?: DocumentPinSumAggregateInputType
   _min?: DocumentPinMinAggregateInputType
   _max?: DocumentPinMaxAggregateInputType
 }
@@ -154,7 +192,10 @@ export type DocumentPinGroupByOutputType = {
   memberId: string
   documentId: string
   pinnedAt: Date
+  position: number
   _count: DocumentPinCountAggregateOutputType | null
+  _avg: DocumentPinAvgAggregateOutputType | null
+  _sum: DocumentPinSumAggregateOutputType | null
   _min: DocumentPinMinAggregateOutputType | null
   _max: DocumentPinMaxAggregateOutputType | null
 }
@@ -183,6 +224,7 @@ export type DocumentPinWhereInput = {
   memberId?: Prisma.StringFilter<"DocumentPin"> | string
   documentId?: Prisma.StringFilter<"DocumentPin"> | string
   pinnedAt?: Prisma.DateTimeFilter<"DocumentPin"> | Date | string
+  position?: Prisma.IntFilter<"DocumentPin"> | number
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   member?: Prisma.XOR<Prisma.MemberScalarRelationFilter, Prisma.MemberWhereInput>
   document?: Prisma.XOR<Prisma.DocumentScalarRelationFilter, Prisma.DocumentWhereInput>
@@ -194,6 +236,7 @@ export type DocumentPinOrderByWithRelationInput = {
   memberId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   pinnedAt?: Prisma.SortOrder
+  position?: Prisma.SortOrder
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
   member?: Prisma.MemberOrderByWithRelationInput
   document?: Prisma.DocumentOrderByWithRelationInput
@@ -209,6 +252,7 @@ export type DocumentPinWhereUniqueInput = Prisma.AtLeast<{
   memberId?: Prisma.StringFilter<"DocumentPin"> | string
   documentId?: Prisma.StringFilter<"DocumentPin"> | string
   pinnedAt?: Prisma.DateTimeFilter<"DocumentPin"> | Date | string
+  position?: Prisma.IntFilter<"DocumentPin"> | number
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   member?: Prisma.XOR<Prisma.MemberScalarRelationFilter, Prisma.MemberWhereInput>
   document?: Prisma.XOR<Prisma.DocumentScalarRelationFilter, Prisma.DocumentWhereInput>
@@ -220,9 +264,12 @@ export type DocumentPinOrderByWithAggregationInput = {
   memberId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   pinnedAt?: Prisma.SortOrder
+  position?: Prisma.SortOrder
   _count?: Prisma.DocumentPinCountOrderByAggregateInput
+  _avg?: Prisma.DocumentPinAvgOrderByAggregateInput
   _max?: Prisma.DocumentPinMaxOrderByAggregateInput
   _min?: Prisma.DocumentPinMinOrderByAggregateInput
+  _sum?: Prisma.DocumentPinSumOrderByAggregateInput
 }
 
 export type DocumentPinScalarWhereWithAggregatesInput = {
@@ -234,11 +281,13 @@ export type DocumentPinScalarWhereWithAggregatesInput = {
   memberId?: Prisma.StringWithAggregatesFilter<"DocumentPin"> | string
   documentId?: Prisma.StringWithAggregatesFilter<"DocumentPin"> | string
   pinnedAt?: Prisma.DateTimeWithAggregatesFilter<"DocumentPin"> | Date | string
+  position?: Prisma.IntWithAggregatesFilter<"DocumentPin"> | number
 }
 
 export type DocumentPinCreateInput = {
   organizationId: string
   pinnedAt?: Date | string
+  position?: number
   workspace: Prisma.WorkspaceCreateNestedOneWithoutDocumentPinsInput
   member: Prisma.MemberCreateNestedOneWithoutDocumentPinsInput
   document: Prisma.DocumentCreateNestedOneWithoutPinsInput
@@ -250,11 +299,13 @@ export type DocumentPinUncheckedCreateInput = {
   memberId: string
   documentId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinUpdateInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutDocumentPinsNestedInput
   member?: Prisma.MemberUpdateOneRequiredWithoutDocumentPinsNestedInput
   document?: Prisma.DocumentUpdateOneRequiredWithoutPinsNestedInput
@@ -266,6 +317,7 @@ export type DocumentPinUncheckedUpdateInput = {
   memberId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinCreateManyInput = {
@@ -274,11 +326,13 @@ export type DocumentPinCreateManyInput = {
   memberId: string
   documentId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinUpdateManyMutationInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinUncheckedUpdateManyInput = {
@@ -287,6 +341,7 @@ export type DocumentPinUncheckedUpdateManyInput = {
   memberId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinListRelationFilter = {
@@ -310,6 +365,11 @@ export type DocumentPinCountOrderByAggregateInput = {
   memberId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   pinnedAt?: Prisma.SortOrder
+  position?: Prisma.SortOrder
+}
+
+export type DocumentPinAvgOrderByAggregateInput = {
+  position?: Prisma.SortOrder
 }
 
 export type DocumentPinMaxOrderByAggregateInput = {
@@ -318,6 +378,7 @@ export type DocumentPinMaxOrderByAggregateInput = {
   memberId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   pinnedAt?: Prisma.SortOrder
+  position?: Prisma.SortOrder
 }
 
 export type DocumentPinMinOrderByAggregateInput = {
@@ -326,6 +387,11 @@ export type DocumentPinMinOrderByAggregateInput = {
   memberId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   pinnedAt?: Prisma.SortOrder
+  position?: Prisma.SortOrder
+}
+
+export type DocumentPinSumOrderByAggregateInput = {
+  position?: Prisma.SortOrder
 }
 
 export type DocumentPinCreateNestedManyWithoutMemberInput = {
@@ -457,6 +523,7 @@ export type DocumentPinUncheckedUpdateManyWithoutDocumentNestedInput = {
 export type DocumentPinCreateWithoutMemberInput = {
   organizationId: string
   pinnedAt?: Date | string
+  position?: number
   workspace: Prisma.WorkspaceCreateNestedOneWithoutDocumentPinsInput
   document: Prisma.DocumentCreateNestedOneWithoutPinsInput
 }
@@ -466,6 +533,7 @@ export type DocumentPinUncheckedCreateWithoutMemberInput = {
   workspaceId: string
   documentId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinCreateOrConnectWithoutMemberInput = {
@@ -503,11 +571,13 @@ export type DocumentPinScalarWhereInput = {
   memberId?: Prisma.StringFilter<"DocumentPin"> | string
   documentId?: Prisma.StringFilter<"DocumentPin"> | string
   pinnedAt?: Prisma.DateTimeFilter<"DocumentPin"> | Date | string
+  position?: Prisma.IntFilter<"DocumentPin"> | number
 }
 
 export type DocumentPinCreateWithoutWorkspaceInput = {
   organizationId: string
   pinnedAt?: Date | string
+  position?: number
   member: Prisma.MemberCreateNestedOneWithoutDocumentPinsInput
   document: Prisma.DocumentCreateNestedOneWithoutPinsInput
 }
@@ -517,6 +587,7 @@ export type DocumentPinUncheckedCreateWithoutWorkspaceInput = {
   memberId: string
   documentId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinCreateOrConnectWithoutWorkspaceInput = {
@@ -548,6 +619,7 @@ export type DocumentPinUpdateManyWithWhereWithoutWorkspaceInput = {
 export type DocumentPinCreateWithoutDocumentInput = {
   organizationId: string
   pinnedAt?: Date | string
+  position?: number
   workspace: Prisma.WorkspaceCreateNestedOneWithoutDocumentPinsInput
   member: Prisma.MemberCreateNestedOneWithoutDocumentPinsInput
 }
@@ -557,6 +629,7 @@ export type DocumentPinUncheckedCreateWithoutDocumentInput = {
   workspaceId: string
   memberId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinCreateOrConnectWithoutDocumentInput = {
@@ -590,11 +663,13 @@ export type DocumentPinCreateManyMemberInput = {
   workspaceId: string
   documentId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinUpdateWithoutMemberInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutDocumentPinsNestedInput
   document?: Prisma.DocumentUpdateOneRequiredWithoutPinsNestedInput
 }
@@ -604,6 +679,7 @@ export type DocumentPinUncheckedUpdateWithoutMemberInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinUncheckedUpdateManyWithoutMemberInput = {
@@ -611,6 +687,7 @@ export type DocumentPinUncheckedUpdateManyWithoutMemberInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinCreateManyWorkspaceInput = {
@@ -618,11 +695,13 @@ export type DocumentPinCreateManyWorkspaceInput = {
   memberId: string
   documentId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinUpdateWithoutWorkspaceInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
   member?: Prisma.MemberUpdateOneRequiredWithoutDocumentPinsNestedInput
   document?: Prisma.DocumentUpdateOneRequiredWithoutPinsNestedInput
 }
@@ -632,6 +711,7 @@ export type DocumentPinUncheckedUpdateWithoutWorkspaceInput = {
   memberId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinUncheckedUpdateManyWithoutWorkspaceInput = {
@@ -639,6 +719,7 @@ export type DocumentPinUncheckedUpdateManyWithoutWorkspaceInput = {
   memberId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinCreateManyDocumentInput = {
@@ -646,11 +727,13 @@ export type DocumentPinCreateManyDocumentInput = {
   workspaceId: string
   memberId: string
   pinnedAt?: Date | string
+  position?: number
 }
 
 export type DocumentPinUpdateWithoutDocumentInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutDocumentPinsNestedInput
   member?: Prisma.MemberUpdateOneRequiredWithoutDocumentPinsNestedInput
 }
@@ -660,6 +743,7 @@ export type DocumentPinUncheckedUpdateWithoutDocumentInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   memberId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type DocumentPinUncheckedUpdateManyWithoutDocumentInput = {
@@ -667,6 +751,7 @@ export type DocumentPinUncheckedUpdateManyWithoutDocumentInput = {
   workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
   memberId?: Prisma.StringFieldUpdateOperationsInput | string
   pinnedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  position?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 
@@ -677,6 +762,7 @@ export type DocumentPinSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   memberId?: boolean
   documentId?: boolean
   pinnedAt?: boolean
+  position?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   member?: boolean | Prisma.MemberDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
@@ -688,6 +774,7 @@ export type DocumentPinSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   memberId?: boolean
   documentId?: boolean
   pinnedAt?: boolean
+  position?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   member?: boolean | Prisma.MemberDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
@@ -699,6 +786,7 @@ export type DocumentPinSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   memberId?: boolean
   documentId?: boolean
   pinnedAt?: boolean
+  position?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   member?: boolean | Prisma.MemberDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
@@ -710,9 +798,10 @@ export type DocumentPinSelectScalar = {
   memberId?: boolean
   documentId?: boolean
   pinnedAt?: boolean
+  position?: boolean
 }
 
-export type DocumentPinOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"organizationId" | "workspaceId" | "memberId" | "documentId" | "pinnedAt", ExtArgs["result"]["documentPin"]>
+export type DocumentPinOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"organizationId" | "workspaceId" | "memberId" | "documentId" | "pinnedAt" | "position", ExtArgs["result"]["documentPin"]>
 export type DocumentPinInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   member?: boolean | Prisma.MemberDefaultArgs<ExtArgs>
@@ -742,6 +831,10 @@ export type $DocumentPinPayload<ExtArgs extends runtime.Types.Extensions.Interna
     memberId: string
     documentId: string
     pinnedAt: Date
+    /**
+     * Where it sits under Pinned, in the same order as ThreadPin.position.
+     */
+    position: number
   }, ExtArgs["result"]["documentPin"]>
   composites: {}
 }
@@ -1173,6 +1266,7 @@ export interface DocumentPinFieldRefs {
   readonly memberId: Prisma.FieldRef<"DocumentPin", 'String'>
   readonly documentId: Prisma.FieldRef<"DocumentPin", 'String'>
   readonly pinnedAt: Prisma.FieldRef<"DocumentPin", 'DateTime'>
+  readonly position: Prisma.FieldRef<"DocumentPin", 'Int'>
 }
     
 

@@ -21,6 +21,16 @@ export function teammateUser(teammateId: string) {
   return user
 }
 
+/** The Linux user of a shared browser profile. Profile ids are lowercase cuids. */
+export function profileUser(profileId: string) {
+  const user = `bp-${profileId
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 28)}`
+  if (user.length < 4) throw new Error('Invalid browser profile id')
+  return user
+}
+
 export const teammateHome = (user: string) => `/home/${user}`
 
 async function helper(...args: string[]) {
@@ -50,6 +60,33 @@ export function ensureUser(user: string) {
     users.set(user, made)
   }
   return made
+}
+
+/** Once per shared browser profile user (`bp-<id>`). */
+export function ensureProfileUser(user: string) {
+  let made = users.get(user)
+  if (!made) {
+    made = helper('ensure-profile-user', user)
+    made.catch(() => users.delete(user))
+    users.set(user, made)
+  }
+  return made
+}
+
+/** Prepare the per-thread directory for a shared browser profile's filtered CDP socket. */
+export async function ensureBrowserSocketDir(sessionId: string, teammate: string, profile: string) {
+  await helper('browser-socket-dir', sessionId, teammate, profile)
+  return `/run/brigade-browser/${sessionId}/${teammate}/cdp.sock`
+}
+
+/** Remove the per-thread filtered CDP socket directory. */
+export async function dropBrowserSocketDir(sessionId: string, teammate?: string) {
+  await helper('browser-socket-drop', sessionId, ...(teammate ? [teammate] : []))
+}
+
+/** Stop a deleted shared browser profile's Chrome and remove its profile files on disk. */
+export async function removeProfileUser(profile: string) {
+  await helper('remove-profile-user', profile)
 }
 
 const containers = new Map<string, Promise<Record<string, string>>>()

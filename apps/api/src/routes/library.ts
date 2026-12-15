@@ -9,8 +9,10 @@ import {
   MoveLibraryFolder,
   SaveLibraryUpload,
   SetFolderAccess,
+  ShareFileRequest,
   LIBRARY_FILE_MAX,
   LIBRARY_READ_MAX,
+  libraryContentVersion,
   TRASH_DAYS,
   WriteLibraryText,
   WriteMemory,
@@ -61,12 +63,15 @@ import {
   readMemory,
   saveDocumentText,
   saveLibraryFile,
+  StaleMemory,
   search,
   writeMemory,
 } from '../library.js'
 import { fileKey, versionBytesKey } from '../library-objects.js'
+import { nextPinPosition } from '../lists.js'
 import { inspectObject } from '../object-check.js'
-import { shareFile, shareOf, unshareFile } from '../library-shares.js'
+import { shareFile, shareKind, unshareFile } from '../library-shares.js'
+import { appShareOf, appShareOptions, shareApp } from '../public-tools.js'
 import { libraryPreview } from '../previews.js'
 import { parseBody, requireRole, requireUser, requireWorkspace, type AppEnv } from '../scope.js'
 import { serveObject } from '../serve-object.js'
@@ -82,12 +87,17 @@ const MEDIA = /^(audio|video)\//
 /**
  * A file's bytes, to show or download, as they stream. Never run as a page on this origin. Audio,
  * video and large files come from the bucket's short-lived URL, never through the API.
+ * `lasting`: whether this URL always names the same bytes (a version, or a file's content URL
+ * naming its current version), so the browser may keep the redirect for the signed URL's
+ * minutes. Otherwise the redirect is asked again each time: a file saved again at the same path
+ * (same id, same URL) would else play its old bytes until the browser's copy ran out.
  */
 export async function fileResponse(
   c: Context,
   key: string,
   file: { path: string; contentType: string; size: number },
   download: boolean,
+  lasting = true,
 ) {
   const inline = !download && INLINE.test(file.contentType)
   const name = file.path.split('/').pop()!
@@ -95,7 +105,7 @@ export async function fileResponse(
   if (directUploads && (MEDIA.test(file.contentType) || file.size > LIBRARY_READ_MAX)) {
     const signed = await presignGet(key, { contentType: file.contentType, disposition })
     // The signed URL works a little longer than the browser keeps this.
-    c.header('cache-control', `private, max-age=${signed.seconds - 60}`)
+    c.header('cache-control', redirectCacheControl(signed.seconds, lasting))
     return c.redirect(signed.url, 302)
   }
   return serveObject(c, key, {
@@ -108,6 +118,10 @@ export async function fileResponse(
     'cache-control': 'private, no-cache',
   })
 }
+
+/** How long the browser keeps the redirect to a signed URL working `seconds`: see fileResponse. */
+export const redirectCacheControl = (seconds: number, lasting: boolean) =>
+  lasting ? `private, max-age=${seconds - 60}` : 'no-store'
 
 const folderParam = (value: string | undefined) => {
   const path = LibraryPath.safeParse(value ?? '')
@@ -136,6 +150,18 @@ async function memoryDocument(db: AppEnv['Variables']['db'], id: string) {
   })
   if (!row) throw new HTTPException(404, { message: 'Memory not found' })
   return row
+}
+
+const TAKEN = 'A file already has that path'
+
+/** A save that must make a new file: 409 when one is at its path, even one made meanwhile. */
+async function createOnly<T>(save: () => Promise<T>) {
+  try {
+    return await save()
+  } catch (error) {
+    if (error instanceof StaleMemory) throw new HTTPException(409, { message: TAKEN })
+    throw error
+  }
 }
 
 export const library = new Hono<AppEnv>()
@@ -172,6 +198,33 @@ export const library = new Hono<AppEnv>()
       folders,
       pinned: pins.map((p) => p.documentId),
     } satisfies LibraryTree)
+  })
+
+  /**
+   * This member's pinned files, where they placed them, else in the order they pinned them: the
+   * sidebar lists them under Pinned, among the pinned threads and lists (`pinPosition`, in the
+   * same order as theirs).
+   */
+  .get('/pinned', async (c) => {
+    const { db, scope } = c.var
+    const pins = await db.documentPin.findMany({
+      where: { memberId: scope.memberId, document: { kind: 'library', deletedAt: null } },
+      orderBy: [{ position: 'asc' }, { pinnedAt: 'asc' }],
+      select: { documentId: true, pinnedAt: true, position: true },
+    })
+    const rows = await db.document.findMany({
+      where: { id: { in: pins.map((p) => p.documentId) }, kind: 'library', deletedAt: null },
+      select: LIBRARY_FILE_COLUMNS,
+    })
+    const files = new Map((await libraryFiles(db, rows)).map((f) => [f.id, f]))
+    return c.json(
+      pins.flatMap((p) => {
+        const file = files.get(p.documentId)
+        return file
+          ? [{ ...file, pinnedAt: p.pinnedAt.toISOString(), pinPosition: p.position }]
+          : []
+      }),
+    )
   })
 
   /** The folders people made or set access on. */
@@ -269,23 +322,28 @@ export const library = new Hono<AppEnv>()
   /** Save a file uploaded straight to the bucket (POST /api/uploads, then its complete). */
   .post('/files', async (c) => {
     const { scope, db } = c.var
-    const { path, uploadId } = await parseBody(c.req.raw, SaveLibraryUpload)
+    const { path, uploadId, createOnly: onlyNew } = await parseBody(c.req.raw, SaveLibraryUpload)
     const upload = await readyUpload(db, { memberId: scope.memberId }, uploadId, 'library')
-    const row = await saveLibraryFile(
-      db,
-      scope,
-      { type: 'member', id: scope.memberId },
-      {
-        path,
-        contentType: upload.contentType,
-        upload: {
-          key: uploadBytesKey(scope, upload),
-          size: upload.size,
-          sha256: upload.sha256,
-          text: upload.text,
+    const save = () =>
+      saveLibraryFile(
+        db,
+        scope,
+        { type: 'member', id: scope.memberId },
+        {
+          path,
+          contentType: upload.contentType,
+          upload: {
+            key: uploadBytesKey(scope, upload),
+            size: upload.size,
+            sha256: upload.sha256,
+            text: upload.text,
+          },
         },
-      },
-    )
+        {},
+        onlyNew ? { expect: { absent: true } } : {},
+      )
+    // A copy (Duplicate) never replaces a file: refused, its upload kept to try another name.
+    const row = onlyNew ? await createOnly(save) : await save()
     await discardUpload(scope, upload.id)
     return c.json(await libraryFileOf(db, row), 201)
   })
@@ -320,12 +378,17 @@ export const library = new Hono<AppEnv>()
     const { scope, db } = c.var
     const input = await parseBody(c.req.raw, CreateLibraryText)
     if (await db.document.findFirst({ where: { kind: 'library', path: input.path } }))
-      throw new HTTPException(409, { message: 'A file already has that path' })
-    const row = await saveLibraryFile(
-      db,
-      scope,
-      { type: 'member', id: scope.memberId },
-      { path: input.path, bytes: new TextEncoder().encode(input.text) },
+      throw new HTTPException(409, { message: TAKEN })
+    // Checked again as it commits: a file made at that path meanwhile stays as it is.
+    const row = await createOnly(() =>
+      saveLibraryFile(
+        db,
+        scope,
+        { type: 'member', id: scope.memberId },
+        { path: input.path, bytes: new TextEncoder().encode(input.text) },
+        {},
+        { expect: { absent: true } },
+      ),
     )
     return c.json(await libraryFileOf(db, row), 201)
   })
@@ -540,10 +603,21 @@ export const library = new Hono<AppEnv>()
    * Its public link (docs/public-links.md), or null. POST turns it on (the one it has, or a new
    * one), DELETE turns it off: its address stops working at once. A viewer may only look.
    */
-  .get('/:id/share', async (c) => c.json({ share: await shareOf(c.var.db, c.req.param('id')) }))
+  .get('/:id/share', async (c) =>
+    c.json({ share: await appShareOf(c.var.db, c.var.scope, c.req.param('id')) }),
+  )
+  /** An app's: what its link could call on this member's behalf, to pick from (src/public-tools.ts). */
+  .get('/:id/share/app', async (c) =>
+    c.json(await appShareOptions(c.var.db, c.var.scope, c.req.param('id'))),
+  )
   .post('/:id/share', async (c) => {
     const { scope, db } = c.var
-    return c.json({ share: await shareFile(db, scope, scope.memberId, c.req.param('id')) })
+    const id = c.req.param('id')
+    const request = await parseBody(c.req.raw, ShareFileRequest)
+    // An app's link acts as this member: what it may call is theirs to pick.
+    if (shareKind(await libraryFile(db, id)).kind === 'app')
+      return c.json({ share: await shareApp(db, scope, id, request) })
+    return c.json({ share: await shareFile(db, scope, scope.memberId, id) })
   })
   .delete('/:id/share', async (c) => {
     const { scope, db } = c.var
@@ -552,9 +626,16 @@ export const library = new Hono<AppEnv>()
   })
 
   /** The file's bytes. Shown inline only for types that cannot run script on this origin. */
+  /** `?v=`: the version the dashboard knows of (libraryContentVersion); see fileResponse. */
   .get('/:id/content', async (c) => {
     const row = await libraryFile(c.var.db, c.req.param('id'))
-    return fileResponse(c, fileKey(c.var.scope, row), row, c.req.query('download') !== undefined)
+    return fileResponse(
+      c,
+      fileKey(c.var.scope, row),
+      row,
+      c.req.query('download') !== undefined,
+      c.req.query('v') === libraryContentVersion(row.updatedAt),
+    )
   })
 
   /** A Word document, spreadsheet or deck, readable in the dashboard. `?version=` for an older one. */
@@ -674,6 +755,8 @@ export const library = new Hono<AppEnv>()
   .post('/:id/pin', async (c) => {
     const { scope, db } = c.var
     const row = await libraryFile(db, c.req.param('id'))
+    // At the end of Pinned, below the threads, lists and files the member placed.
+    const position = await nextPinPosition(db, scope.memberId)
     await db.documentPin.upsert({
       where: { memberId_documentId: { memberId: scope.memberId, documentId: row.id } },
       create: {
@@ -681,6 +764,7 @@ export const library = new Hono<AppEnv>()
         workspaceId: scope.workspaceId,
         memberId: scope.memberId,
         documentId: row.id,
+        position,
       },
       update: {},
     })

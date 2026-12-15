@@ -93,19 +93,23 @@ export async function describeProject(request: Request): Promise<Result> {
   const id = `project-${request.requestId.replace(/[^\w-]/g, '').slice(0, 40)}`
   const workDir = join(paths.state, 'project-runs', id)
   try {
-    // Never on a Google account (the API picks none): Antigravity is behind a feature of its own.
-    if (request.account.provider === 'antigravity')
-      throw new Error('A project brief is not written with a Google account')
+    // Never on a Google account nor an API key only Pi runs on (the API picks none): each is
+    // behind a feature of its own.
+    const provider = request.account.provider
+    if (provider !== 'claude_code' && provider !== 'codex')
+      throw new Error(
+        `A project brief is not written with ${provider === 'antigravity' ? 'a Google account' : 'an API key'}`,
+      )
     const answer = await runOnce({
       spec: {
         sessionId: id,
         account: request.account,
-        teammate: { harness: request.account.provider, model: null },
+        teammate: { harness: provider, model: null },
       },
       noTools: true,
       workDir,
       prompt: describePrompt(request.url, request.text, request.logos),
-      model: TITLE_MODEL[request.account.provider],
+      model: TITLE_MODEL[provider]!,
       purpose: 'brief',
       usage: { kind: 'brief' },
       signal: AbortSignal.timeout(DESCRIBE_RUN_MS),

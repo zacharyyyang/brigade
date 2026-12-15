@@ -7,6 +7,7 @@
 // So on Codex they wait on nothing: the call returns at once, the ask stays open for the person
 // (HarnessThread's `later`, as one set aside for a message in aside.ts), the thread waits on them
 // once the turn is over, and their answer comes as a message of its own (answerLater).
+import type { TeammateHarness } from '@brigade/contracts'
 import { tool, type Tool } from 'ai'
 import type { WaitingCall } from './closed-turn.js'
 import { askUserQuestions, ticketAsks, ticketRefused } from './events.js'
@@ -19,6 +20,24 @@ const STILL_OPEN =
 
 const INVALID_QUESTIONS =
   'Invalid questions: give 1 to 4, each with an id and a question (and options, if any, each with an id and a label).'
+
+/**
+ * Brigade's ask tools that open without waiting on a harness (asksWithoutWaiting), by name.
+ * Codex and Antigravity: tickets and questions (createAgent). Claude Code: questions
+ * only. Its own question tool (AskUserQuestion) went through a hook Claude Code gives up on after
+ * 10 minutes, while Brigade still waited on the person: on Nov 28 a question left unanswered that
+ * long had Claude Code go on alone, unseen, until its next call of a Brigade tool (answer_message),
+ * which nothing served, held the turn 53 minutes until the member stopped it. So Claude Code's is
+ * turned off (claude-settings.ts) and it asks with ask_user, as Codex does. Its tickets still wait:
+ * a call of Brigade's own tool, not a hook. Pi's asks wait too.
+ */
+export function asksOpenAtOnce(harness: TeammateHarness | undefined): ReadonlySet<string> {
+  if (harness === 'codex' || harness === 'antigravity')
+    return new Set([OPEN_TICKET_TOOL, ASK_USER_TOOL])
+  if (harness === 'pi') return new Set()
+  // Claude Code, the default harness.
+  return new Set([ASK_USER_TOOL])
+}
 
 /** Open the ask; one that could not be kept is not open, and the teammate is told so. */
 async function opened(open: (call: WaitingCall) => Promise<void>, call: WaitingCall) {
@@ -83,4 +102,16 @@ export function asksWithoutWaiting(
       },
     }),
   }
+}
+
+/** The asks that open without waiting on this harness (asksOpenAtOnce), to replace the waiting ones. */
+export function asksAtOnce(
+  harness: TeammateHarness | undefined,
+  open: (call: WaitingCall) => Promise<void>,
+  closedApps?: () => readonly string[],
+): Record<string, Tool> {
+  const names = asksOpenAtOnce(harness)
+  return Object.fromEntries(
+    Object.entries(asksWithoutWaiting(open, closedApps)).filter(([name]) => names.has(name)),
+  )
 }

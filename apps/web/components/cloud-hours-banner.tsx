@@ -1,15 +1,19 @@
 'use client'
-// Brigade Cloud Starter's hours at the foot of the sidebar, once they run low (docs/billing.md,
-// Starter): from 80% of the period's hours, how many are used and when they start over, with
-// Upgrade to Max for owners and admins; at 100%, that the cloud computer sleeps until then. Not
-// dismissible: past the hours, teammates' cloud work waits. Folded to icons, a round button.
+// Brigade Cloud's hours at the foot of the sidebar, once they run low (docs/billing.md): from 80%
+// of the period's hours, how many are used and when they start over, with Upgrade to Max for
+// owners and admins on Your own AI (not on AI included, whose AI credits Max would drop); at
+// 100%, that the cloud computer sleeps until then. Your own AI's free trial instead, near its end
+// and once it ended, with Subscribe (lib/plans.ts). Not dismissible: past the hours or the trial,
+// teammates' cloud work waits. Folded to icons, a round button.
+import type { BillingResponse } from '@brigade/contracts'
 import { Gauge } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator } from '@/components/ui/activity-indicator'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Hint } from '@/components/ui/tooltip'
-import { upgradeToCloud, useApi, type ComputersResponse } from '@/lib/api'
+import { subscribeToCloud, upgradeToCloud, useApi, type ComputersResponse } from '@/lib/api'
+import { PLAN_INFO, trialCard, trialOf } from '@/lib/plans'
 import { openSettings } from '@/lib/settings-dialog'
 
 /** The share of the period's hours from which the card shows. */
@@ -50,24 +54,51 @@ export function hoursCard(hours: { used: number; included: number; resetsAt: str
 
 export function CloudHoursBanner({ admin }: { admin: boolean }) {
   const computers = useApi<ComputersResponse>('/computers')
+  // The plan and its trial; an older API without them, or the demo: hours only.
+  const billing = useApi<BillingResponse>('/billing')
   const { reload } = computers
+  const { reload: reloadBilling } = billing
   const [opening, setOpening] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
 
-  // Hours go by without an event: read them again now and then.
+  // Hours and days go by without an event: read them again now and then.
   useEffect(() => {
-    const timer = setInterval(() => void reload(), EVERY_MS)
+    const timer = setInterval(() => {
+      void reload()
+      void reloadBilling()
+      setNow(Date.now())
+    }, EVERY_MS)
     return () => clearInterval(timer)
-  }, [reload])
+  }, [reload, reloadBilling])
 
+  const trial = trialOf(billing.data)
+  const tier = billing.data?.plan?.active ? billing.data.plan.tier : undefined
   const hours = computers.data?.cloudHours
-  const card = hours ? hoursCard(hours) : null
+  // The trial's own card, or none while it runs: its hours are not a plan's to upgrade.
+  const card = trial ? trialCard(trial, now) : hours ? hoursCard(hours) : null
   if (!card) return null
+  const toTrial = !!trial
+  // Upgrade to Max from Your own AI (or a plan the page could not read); none on AI included.
+  const upgradable = !toTrial && tier !== 'included' && tier !== 'cloud'
+  const actionLabel = toTrial
+    ? `Subscribe · $${PLAN_INFO.starter.amount}/month`
+    : upgradable
+      ? 'Upgrade to Max'
+      : null
+  const tone =
+    'tone' in card
+      ? card.tone
+      : card.ended
+        ? { track: 'bg-destructive/20', fill: 'bg-destructive' }
+        : { track: 'bg-warning/20', fill: 'bg-warning' }
 
-  // Stripe's portal at the upgrade's confirmation; Billing, where it says why, if that fails.
-  async function upgrade() {
+  // Stripe's Checkout (after the trial) or its portal at the upgrade's confirmation; Billing,
+  // where it says why, if that fails.
+  async function act() {
     setOpening(true)
     try {
-      await upgradeToCloud()
+      if (toTrial) await subscribeToCloud('billing', 'starter')
+      else await upgradeToCloud()
     } catch {
       openSettings('/app/billing')
     } finally {
@@ -82,29 +113,31 @@ export function CloudHoursBanner({ admin }: { admin: boolean }) {
         <Progress
           value={card.percent}
           aria-label="Cloud computer hours used"
-          className={card.tone.track}
-          indicatorClassName={card.tone.fill}
+          className={tone.track}
+          indicatorClassName={tone.fill}
         />
         <p className="text-muted-foreground text-[0.8125rem] leading-snug">
           {card.line}
-          {!admin && ' Ask an owner or admin to upgrade.'}
+          {!admin &&
+            actionLabel &&
+            ` Ask an owner or admin to ${toTrial ? 'subscribe' : 'upgrade'}.`}
         </p>
-        {admin && (
+        {admin && actionLabel && (
           <Button
             size="sm"
             className="mt-0.5 w-full rounded-full"
             disabled={opening}
-            onClick={() => void upgrade()}
+            onClick={() => void act()}
           >
             {opening && <ActivityIndicator label="Opening Stripe" />}
-            Upgrade to Max
+            {actionLabel}
           </Button>
         )}
       </div>
       <Hint side="right" label={`${card.title}. ${card.line}`}>
         <button
           type="button"
-          onClick={() => (admin ? void upgrade() : openSettings('/app/billing'))}
+          onClick={() => (admin && actionLabel ? void act() : openSettings('/app/billing'))}
           aria-label={card.title}
           className="bg-primary text-primary-foreground hidden size-8 items-center justify-center rounded-full group-data-[collapsible=icon]:flex"
         >

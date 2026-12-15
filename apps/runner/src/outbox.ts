@@ -16,9 +16,43 @@ type Stream = {
   lastSeq: number
   acked: number
   pending: SequencedEvent[]
-  /** When each pending event was buffered, by seq: by this runner, or when it read them back. */
+  /**
+   * When each pending event was buffered, by seq: by this runner, or when it read them back. On
+   * the awake clock, which stops while the computer sleeps.
+   */
   bufferedAt: Map<number, number>
+  /** Since when its oldest pending event waits, as last told (waiting): it holds still. */
+  since?: { seq: number; at: number }
 }
+
+/** How often the awake clock looks at the time: a longer gap between two looks was sleep. */
+const TICK_MS = 1_000
+/** A gap past this between two looks: the computer slept (or the process was stopped). */
+const ASLEEP_MS = 5_000
+
+/**
+ * A clock that stops while the computer sleeps, in ms. No system clock does so everywhere: on
+ * macOS, Node's monotonic clock (mach_continuous_time) goes on through sleep, and so does
+ * Date.now(). So it ticks every second, and any look at it, a tick or not, first takes a gap
+ * longer than ASLEEP_MS since the last look as sleep: whatever runs first at a wake (an ack, an
+ * event, the heartbeat) sees the sleep already taken out. An event waits for the API only while
+ * the computer is awake: a Mac that slept ten minutes with one unacknowledged must not report it
+ * as waiting ten minutes, and alert, as it wakes (Dec 1, 2026).
+ */
+export function sleepAwareClock(wall: () => number = Date.now) {
+  let last = wall()
+  let asleep = 0
+  return () => {
+    const now = wall()
+    if (now - last > ASLEEP_MS) asleep += now - last - TICK_MS
+    last = now
+    return now - asleep
+  }
+}
+
+/** The runner's awake clock, ticking for as long as the process runs. */
+export const awakeClock = sleepAwareClock()
+setInterval(awakeClock, TICK_MS).unref()
 
 export class Outbox {
   private streams = new Map<string, Stream>()
@@ -27,7 +61,10 @@ export class Outbox {
   private readonly arrivalsFile: string
   private arrivals: Record<string, string>
 
-  constructor(private readonly dir: string) {
+  constructor(
+    private readonly dir: string,
+    private readonly awake: () => number = awakeClock,
+  ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     this.metaFile = join(dir, 'acked.json')
     this.arrivalsFile = join(dir, 'arrivals.json')
@@ -35,7 +72,7 @@ export class Outbox {
     const acked = this.readJson<Record<string, number>>(this.metaFile) ?? {}
     for (const [sessionId, seq] of Object.entries(acked))
       this.streams.set(sessionId, { lastSeq: seq, acked: seq, pending: [], bufferedAt: new Map() })
-    const now = Date.now()
+    const now = this.awake()
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
       const sessionId = file.slice(0, -'.jsonl'.length)
       const stream = this.stream(sessionId)
@@ -64,7 +101,7 @@ export class Outbox {
     const stream = this.stream(sessionId)
     const sequenced = { sessionId, seq: ++stream.lastSeq, event }
     stream.pending.push(sequenced)
-    stream.bufferedAt.set(sequenced.seq, Date.now())
+    stream.bufferedAt.set(sequenced.seq, this.awake())
     appendFileSync(this.file(sessionId), JSON.stringify(sequenced) + '\n', { mode: 0o600 })
     return sequenced
   }
@@ -157,16 +194,24 @@ export class Outbox {
   }
 
   /**
-   * The threads whose oldest unacknowledged event was buffered more than `ms` ago:
-   * since when, and their unacknowledged events in order.
+   * The threads whose oldest unacknowledged event has waited more than `ms` awake: since when
+   * (Date.now(), as if it had waited awake all along), and their unacknowledged events in order.
+   * `awake`: now on the awake clock.
    */
-  waiting(ms: number, now = Date.now()) {
+  waiting(ms: number, now = Date.now(), awake = this.awake()) {
     const waiting: { sessionId: string; since: number; events: SequencedEvent[] }[] = []
     for (const [sessionId, stream] of this.streams) {
       const oldest = stream.pending[0]
-      const since = oldest && (stream.bufferedAt.get(oldest.seq) ?? now)
-      if (since !== undefined && now - since > ms)
-        waiting.push({ sessionId, since, events: stream.pending })
+      if (!oldest) continue
+      const waited = awake - (stream.bufferedAt.get(oldest.seq) ?? awake)
+      if (waited <= ms) continue
+      // The two clocks drift by a millisecond now and then: the same wait keeps its time, or
+      // the API would hear of it again at each heartbeat. A sleep moves it.
+      const kept = stream.since
+      const since = now - waited
+      if (!kept || kept.seq !== oldest.seq || Math.abs(kept.at - since) >= 1000)
+        stream.since = { seq: oldest.seq, at: since }
+      waiting.push({ sessionId, since: stream.since!.at, events: stream.pending })
     }
     return waiting
   }

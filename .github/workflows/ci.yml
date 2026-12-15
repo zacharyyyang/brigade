@@ -169,6 +169,29 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/ci/test.mjs apps/desktop --import tsx
 
+  # The dashboard's Worker, built as its deploy builds it (scripts/deploy/workers.sh build web) and
+  # run in workerd: a build can succeed and give a Worker that throws on every request, which only
+  # production saw with Next 16.5.0 on @opennextjs/cloudflare 1.20.7 (#1099). The demo is the same
+  # code built with NEXT_PUBLIC_DEMO=1.
+  dashboard-worker:
+    name: Dashboard Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the Worker
+        run: scripts/deploy/workers.sh build web
+
+      - name: Pages answer without a server error
+        run: scripts/ci/worker-smoke.sh
+
   # The runner's bundle, as the API's deploy builds it (Workers Builds, scripts/deploy/workers.sh):
   # the API serves it as a Worker asset, and Workers take none past 25 MiB, so a bigger one fails
   # the deploy after the merge (#849, #888). bundle.sh fails past 24 MiB, here before the merge.

@@ -4,6 +4,7 @@ export * from './apps.js'
 export * from './attachments.js'
 export * from './feedback.js'
 export * from './board.js'
+export * from './browser-profiles.js'
 export * from './builtin-skills.js'
 export * from './cards.js'
 export * from './catalog-schemas.js'
@@ -14,6 +15,7 @@ export * from './commands.js'
 export * from './credentials.js'
 export * from './decisions.js'
 export * from './design.js'
+export * from './devices.js'
 export * from './dictation.js'
 export * from './email.js'
 export * from './errors.js'
@@ -21,9 +23,12 @@ export * from './features.js'
 export * from './goals.js'
 export * from './themes.js'
 export * from './inbox.js'
+export * from './included-ai.js'
+export * from './included-runs.js'
 export * from './initiatives.js'
 export * from './events.js'
 export * from './handback.js'
+export * from './terminals.js'
 export * from './library.js'
 export * from './lists.js'
 export * from './memory.js'
@@ -41,6 +46,7 @@ export * from './repositories.js'
 export * from './reviews.js'
 export * from './runner.js'
 export * from './schedules.js'
+export * from './side-chats.js'
 export * from './side-replies.js'
 export * from './signed-out.js'
 export * from './wakeups.js'
@@ -60,6 +66,7 @@ export * from './triggers.js'
 export * from './turn-retries.js'
 export * from './uploads.js'
 export * from './usage.js'
+export * from './widgets.js'
 
 /**
  * Bump when the runner protocol changes. 2: threads with several teammates.
@@ -139,8 +146,101 @@ export * from './usage.js'
  *     turn.completed carry what the Pi benchmark compares (harness, model, tool calls and errors).
  * 56: teammates on Antigravity (ANTIGRAVITY_PROTOCOL): ThreadSpec.teammate.harness and an account's
  *     provider may be `antigravity`, a Google account signed in with Antigravity's own `agy`.
+ * 57: agent swarms (SUBTHREADS_PROTOCOL, docs/sub-threads.md): ThreadSpec.tree (its level and root);
+ *     start_child's `computer`, `files`, `repos` and `wake`; a sub-thread above the last level starts
+ *     its own; the report status `needs_parent`; follow_thread on any thread it may write in.
+ * 58: a thread's own harness and model (THREAD_RUN_PROTOCOL): ThreadSpec.model, in the agent's key.
+ * 59: device simulators (DEVICE_PROTOCOL, docs/devices.md): ThreadSpec.devices; device.changed
+ *     events; device.* runner/hub messages for WebRTC signaling, input bridging and device_* tools.
+ * 60: OpenRouter accounts (OPENROUTER_PROTOCOL): an account's provider may be `openrouter`, an API
+ *     key pasted at its sign-in, which Pi runs its OpenRouter models on.
+ * 61: OpenAI-compatible endpoints (ENDPOINT_PROTOCOL): an account's provider may be `endpoint`,
+ *     its address given at its sign-in (account.login.start's `baseUrl`), its key pasted, and its
+ *     models listed back (account.login.done's `models`), which Pi runs as `endpoint/<account>/…`.
+ * 62: OpenAI-compatible endpoints on cloud computers too (ENDPOINT_CLOUD_PROTOCOL): the runner calls
+ *     them only through its relay, which follows no redirect and reaches only public addresses.
+ * 63: shared browser profiles on cloud computers (BROWSER_PROFILE_PROTOCOL): ThreadSpec.browserProfile,
+ *     browser.open/focus with optional profileId, browser.profile.delete, and restore.browserProfileIds.
+ * 64: the machine's own Claude login signed in again from Brigade (MACHINE_SIGN_IN_PROTOCOL):
+ *     account.login.start for a `machine` claude_code account, on a member's computer.
+ * 65: terminals that resize and run without control (TERMINAL_PROTOCOL): terminal.resize, a
+ *     terminal on a member's own computer (their login shell, as them), and a Brigade note to the
+ *     thread for what was run in one while nobody had control.
+ * 66: side chats (SIDE_CHAT_PROTOCOL, docs/side-panel.md): ThreadSpec.side, a thread that works in
+ *     its parent's folder and starts from a copy of its conversation.
+ * 67: Ultra and Persistent efforts (EFFORT_PROTOCOL): ThreadSpec.effort may be `ultra` or
+ *     `persistent`, which the runner gives only to a model that takes it (modelEffort).
+ * 68: AI included (INCLUDED_AI_PROTOCOL, docs/included-ai.md): an OpenRouter account may be
+ *     `included` (AccountRef.included), run through the API's proxy with the runner's own token,
+ *     never a key on the computer: by Pi on its OpenRouter models, and by Claude Code and Codex on
+ *     their own included model (includedRuns), though the account's provider is OpenRouter.
  */
-export const PROTOCOL_VERSION = 56
+export const PROTOCOL_VERSION = 68
+/**
+ * Runners from this version on run an included OpenRouter account (AccountRef.included) through the
+ * API's proxy. An older one would look for a key file it never had: the API keeps such a turn for
+ * the updated runner (hub sendKept), and refuses a thread's run on it meanwhile.
+ */
+export const INCLUDED_AI_PROTOCOL = 68
+/**
+ * Runners from this version on take the Ultra and Persistent efforts in ThreadSpec.effort and run
+ * each teammate at the nearest its model takes. An older runner's spec would refuse them: the API
+ * sends it Max instead (thread-spec.ts).
+ */
+export const EFFORT_PROTOCOL = 67
+/**
+ * Runners from this version on run a side chat (ThreadSpec.side) in its parent's folder, from a
+ * copy of its conversation. The API opens none on a computer whose runner is older: it would start
+ * afresh in a folder of its own.
+ */
+export const SIDE_CHAT_PROTOCOL = 66
+/**
+ * Runners from this version on resize a terminal (terminal.resize), open one on a member's own
+ * computer, and tell the thread what was run in one while nobody had control (docs/decisions.md, Takeover).
+ * The API sends no resize to an older runner (which would only log it as a bad message) and opens
+ * no terminal on a member's computer that runs one: it says that computer's Brigade must update.
+ */
+export const TERMINAL_PROTOCOL = 65
+/**
+ * Runners from this version on sign a member's machine's own Claude login in again
+ * (`claude auth login` with no config folder of Brigade's), so its signed-out card offers it.
+ * An older one refuses: the API says the computer's Brigade must update first.
+ */
+export const MACHINE_SIGN_IN_PROTOCOL = 64
+/**
+ * Runners from this version on support shared Chrome browser profiles (bp-<id> users, host-side
+ * filtered CDP relay sockets, exclusive per-profile locks, and profile browser backups).
+ */
+export const BROWSER_PROFILE_PROTOCOL = 63
+/**
+ * Runners from this version on sign in OpenRouter accounts (an API key) and run Pi's OpenRouter
+ * models on them. The API signs in none and starts no turn on one on an older runner, whose
+ * messages would not parse: it says the computer's Brigade must update first.
+ */
+export const OPENROUTER_PROTOCOL = 60
+/**
+ * Runners from this version on sign in OpenAI-compatible endpoints (an address and an API key)
+ * and run Pi on their models. The API adds none and starts no turn on one on an older runner.
+ */
+export const ENDPOINT_PROTOCOL = 61
+/**
+ * Runners from this version on sign in and run OpenAI-compatible endpoints on a cloud computer too
+ * (an older one refuses them there). The API adds none on a cloud computer with an older runner.
+ */
+export const ENDPOINT_CLOUD_PROTOCOL = 62
+/**
+ * Runners from this version on make a session's agent anew when the thread's own model changes
+ * (ThreadSpec.model in agentKey). An older one would keep a warm session on the old model while
+ * naming the new one: the API refuses a thread's pick there and runs the teammate's own.
+ */
+export const THREAD_RUN_PROTOCOL = 58
+/**
+ * Runners from this version on hand a sub-thread its computer, files and branches, and run one
+ * started on another computer than its parent's. The API starts none elsewhere on an older one:
+ * start_child says that computer's Brigade must update first. A runner offers the new fields only
+ * where its API sent ThreadSpec.tree (an older API would drop them).
+ */
+export const SUBTHREADS_PROTOCOL = 57
 /**
  * Runners from this version on run a teammate on Pi (TeammateHarness). The API starts no Pi turn on
  * an older one, whose spec would not parse: it says the computer's Brigade must update first.

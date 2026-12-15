@@ -1,7 +1,7 @@
 // The harness layer. This directory is the only place in Brigade that imports
 // the experimental AI SDK harness packages (spec: "keep every import inside
 // one module of the runner package").
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
@@ -16,6 +16,7 @@ import {
   ATTACHMENT_MAX,
   CODEX_DEFAULT_MODEL,
   LIBRARY_FILE_MAX,
+  RATE_LIMITED_ERROR,
   THEME_LIMITS,
   type AccountRef,
   type AgentEvent,
@@ -25,28 +26,41 @@ import {
   ANSWER_MESSAGE_TOOL,
   hasVisibleText,
   SHOW_WIDGET_TOOL,
+  type UsualEffort,
   type ThreadSpec,
   type TicketAnswer,
   type UsageRunKind,
   antigravityModelId,
+  bareToolName,
   harnessName,
   loginOf,
+  modelEffort,
   runModel,
   WIDGET_GUIDE_TOOL,
+  sideChatNote,
 } from '@brigade/contracts'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { ShotResult } from '../design-shot.js'
+import type { WidgetCheckInput, WidgetCheckResult } from '../widget-check.js'
 import { accountDir, accountEnv, accountToken } from '../accounts.js'
+import { codexHomeEnv, machineCodexEnv } from '../codex-home.js'
+import { readAntigravityLimits } from '../antigravity-usage.js'
 import { readCodexLimits } from '../codex-usage.js'
+import { codexDefaultFor, modelRefused, onSmallPlanModel, refusedDefault } from '../codex-plan.js'
 import {
   browserMcpServer,
   browserPort,
   ensureBrowser,
+  exclusiveBrowsers,
   isBrowserTool,
+  prepareProfileRelay,
+  startProfileRelay,
+  stopProfileRelay,
   threadTabsFile,
   touchBrowser,
 } from '../browsers.js'
+import { browserMcpHub, type BrowserMcpRegistration } from '../browser-mcp-hub.js'
 import { ensureAgentDesktop } from '../agent-desktop.js'
 import { ComputerUseError, computerUseApp, computerUseClient } from '../computer-use.js'
 import { CLOUD } from '../config.js'
@@ -66,7 +80,14 @@ import {
   threadTopicFiles,
   type MemorySnapshot,
 } from '../memory-layers.js'
-import { backup, checkout, gitEnv, type BundleStore, type CheckoutInput } from '../repos.js'
+import {
+  backup,
+  checkout,
+  gitEnv,
+  pushForSubthread,
+  type BundleStore,
+  type CheckoutInput,
+} from '../repos.js'
 import { writeSkills } from '../skills.js'
 import { copyIncluded } from '../repo-settings.js'
 import {
@@ -77,6 +98,7 @@ import {
   teammateHome,
 } from '../teammates.js'
 import { answerLater, asideAfterRestart, asideResult } from './aside.js'
+import { heldSection, keepHeld, stillWaiting, type HeldNote } from './held.js'
 import {
   answerAfterRestart,
   answerInNewSession,
@@ -92,7 +114,7 @@ import {
   type WaitingApproval,
   type WaitingCall,
 } from './closed-turn.js'
-import { asksWithoutWaiting } from './codex-asks.js'
+import { asksAtOnce, asksOpenAtOnce } from './codex-asks.js'
 import { lostWhy } from './codex-restart.js'
 import {
   changedTools,
@@ -107,6 +129,8 @@ import { autoCompactWindow, claudeProjectDir, TRANSCRIPT_ROTATE_BYTES } from './
 import { CODEX_SETTINGS } from './codex-settings.js'
 import { harnessEnv } from './env.js'
 import { useSharedBridge } from '../shared-bridges.js'
+import { includedNativeModel, isIncluded, relayedHarness } from '../included-ai.js'
+import { includedSetup } from './included.js'
 import { reportRunUsage } from '../usage.js'
 import {
   answered,
@@ -122,35 +146,45 @@ import {
 } from './events.js'
 import { createLocalSandboxSession, freePort, stopGroup } from './local-sandbox.js'
 import { toNative, WINDOWS } from '../windows.js'
-import { SIDE_REPLY_ENV } from './side-reply-env.js'
+import { SIDE_CHAT_ENV, SIDE_REPLY_ENV } from './side-reply-env.js'
 import { claimHandOver, type HandedOver } from '../hand-over.js'
-import { asTeammate, bridgeBrowser, threadNet } from '../thread-net.js'
+import { asTeammate, bridgeBrowser, bridgeBrowserMcp, threadNet } from '../thread-net.js'
 import { type PiPackage, loadPi } from '../pi-package.js'
-import { createPiHarness, piModel, piSkills } from './pi.js'
+import { createPiHarness, endpointOf, piModel, piSkills } from './pi.js'
+import { keyLimits } from '../openrouter.js'
+import {
+  antigravityToolProxy,
+  antigravityToolsNote,
+  piAppToolsNote,
+  piToolProxy,
+} from './antigravity-tools.js'
 import {
   antigravityEnv,
+  antigravityResume,
   createAntigravityHarness,
   holdAccount,
   isRemoved,
   refuseRemoved,
 } from './antigravity.js'
-import { ReplyWatch, terminalTools } from './replies.js'
+import { NO_ANSWER, ReplyWatch, terminalTools } from './replies.js'
 import { declareDone, Outbox } from './outbox.js'
 import { Arrivals } from './arrivals.js'
 import { filesFieldsOf, withUploads } from './call-files.js'
 import { stageStream, type StagedFile } from '../uploads.js'
 import { readCommand, reportWithFiles } from './report-files.js'
 import { backgroundTasks, backgroundWait, reportWaitsFor } from './background.js'
-import { StallWatch } from './stall.js'
+import { StallWatch, WORK_STALL_MS } from './stall.js'
 import {
   answerMessageTool,
   ASK_USER_TOOL,
   appTools,
+  boardTools,
   askUserTool,
   computerUseTools,
   CATALOG_TOOL,
   connectorTools,
   credentialTools,
+  deviceTools,
   doneTools,
   goalTools,
   themeTools,
@@ -172,22 +206,23 @@ import {
   chiefTools,
   playbookTools,
   playbookInstallTools,
-  showWidgetTool,
   startedThreadTools,
   type ComputerUse,
   type ConnectorCaller,
+  type DeviceTools,
   type ImageMaker,
   type LibraryCaller,
   type MachineRunTools,
   type PreviewTools,
   type ScheduleCaller,
-  widgetGuideTool,
 } from './tools.js'
+import { widgetTools, type WidgetToolOptions } from './widget-tools.js'
 import { desktopTools, macAppInput, macDesktopExec, type Desktop } from './desktop-tools.js'
 import { localDesktopExec, windowsComputer } from './windows-computer.js'
 
 export type {
   ConnectorCaller,
+  DeviceTools,
   LibraryCaller,
   MachineRunTools,
   PreviewTools,
@@ -198,12 +233,16 @@ export type {
 export type ThreadContext = {
   /** A teammate's own mirror of the library, filled before its first thread here. */
   libraryDir: (teammateId: string) => Promise<string>
+  /** Downloads a library file kept off this computer into the teammate's mirror (library.ts fetch). */
+  fetchLibrary?: (teammateId: string, path: string) => Promise<string>
   memoryFor: (teammateId: string) => MemorySnapshot
   callLibrary: LibraryCaller
   /** Create, list or change the teammate's schedules. */
   callSchedule: ScheduleCaller
   /** The thread's live preview: an app the teammate runs for people to try. */
   preview: PreviewTools
+  /** Mobile device simulators on the member's computer (devices feature, docs/devices.md). */
+  devices?: DeviceTools
   /**
    * Commands the teammate runs on the thread's machine of its own (machine-runs.ts): on a cloud
    * computer; offered only in a thread that has one (spec.machine).
@@ -231,7 +270,7 @@ export type ThreadContext = {
 }
 export type { CredentialRequester } from '../credentials.js'
 
-export { stripApiKeys, usePersonPath } from './env.js'
+export { stripApiKeys, stripRunnerMemoryEnv, usePersonPath } from './env.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -272,6 +311,12 @@ type SavedState = {
   movedAt?: string
   /** It arrived from this computer, and no turn has run here since: the next starts from the transcript. */
   arrivedFrom?: string
+  /**
+   * Why a new session (switchTo, newHarness) is still to be told the conversation so far: set until
+   * a prompt reached it (turn), so a session that never got one (its start failed, or a stop came
+   * first) does not leave the next one to start from the person's message alone.
+   */
+  untold?: string
   /** A turn was running when this was written: found on start, the process stopped without parking. */
   inTurn?: boolean
   /**
@@ -295,6 +340,11 @@ type SavedState = {
   /** The built-in tool calls the last turn stopped on, waiting to be approved, for the same reason. */
   approvals?: WaitingApproval[]
   /**
+   * Calls Brigade keeps waiting for a person's approval whose tool returned without their result
+   * (held.ts): a new session is told them (handoff), so it does not make them again.
+   */
+  held?: HeldNote[]
+  /**
    * Tickets and questions set aside for a message the person wrote instead of answering them
    * (aside.ts): still open, their answer comes as a message of its own (laterAnswer). With
    * `answer`: answered while messages waited on a decision, it goes in once made (keepsAnswer).
@@ -309,6 +359,8 @@ type SavedState = {
     calls: WaitingCall[]
     /** The text and thinking blocks it was writing, so far, by id. */
     texts?: [string, string][]
+    /** The emitted message id of each text block in `texts` (EventMapper). */
+    textIds?: [string, string][]
     reasoning?: [string, string][]
     /**
      * Since when the turn only waited on work in the background, what ran there, since when none
@@ -318,12 +370,24 @@ type SavedState = {
     background?: BackgroundWork[]
     quietSince?: number
     steered?: boolean
+    /** The shared browser MCP hub URL given to this handed-over bridge (Codex), if any. */
+    browserMcpUrl?: string
   }
 }
 
 const TRANSCRIPT_CHARS = 40_000
+/**
+ * A turn's parts the agent gives whether or not its prompt reached the model (a stream stopped
+ * before Codex's bridge sent it gives these alone): a pending handoff (untold) is not told by them.
+ * An error is one too: a usage limit says nothing of whether the prompt was kept.
+ */
+const UNHEARD = new Set(['start', 'finish', 'error', 'abort'])
+const SWITCHED =
+  'This conversation continues in a new session because the previous one could not go on (its account ran out of usage).'
 /** A turn cut off by this many restarts in a row is not continued again: it may be what stops the computer. */
 const MAX_RECOVERIES = 3
+/** What a turn's limit error keeps of the provider's words, in the thread and on its pause. */
+const LIMIT_CHARS = 2_000
 /** The tools whose turn waits on a person's answer. */
 const PERSON_TOOLS = new Set([OPEN_TICKET_TOOL, QUESTION_TOOL, ASK_USER_TOOL])
 /** What a teammate is told when the computer stopped without warning during its turn. */
@@ -372,7 +436,14 @@ function withModel(
 ) {
   if (teammate.harness === 'antigravity')
     return { model: antigravityModelId(teammate.model, effort ?? null) }
-  const model = runModel(teammate.harness, teammate.model)
+  // AI included under Claude Code or Codex: its native model, never the vendor account's default.
+  const relayed = account && relayedHarness(account, teammate.harness)
+  if (relayed) return { model: includedNativeModel(relayed, teammate.model) }
+  // Codex on Default: the model the account's ChatGPT plan has (codex-plan.ts).
+  const model =
+    teammate.harness === 'codex' && teammate.model === null
+      ? codexDefaultFor(account?.id)
+      : runModel(teammate.harness, teammate.model)
   if (!model) return {}
   // Pi resolves it under the login's own provider (pi.ts), never another one with that model.
   return { model: teammate.harness === 'pi' && account ? piModel(account, model) : model }
@@ -380,14 +451,18 @@ function withModel(
 
 /**
  * The login's own CLI and the teammate's model, for a run beside its turns (memory, a title, a
- * side reply): Claude Code or Codex. A Pi teammate's runs go to the CLI of the login it runs on.
+ * side reply): Claude Code or Codex. A Pi teammate's runs go to the CLI of the login it runs on,
+ * and stay on Pi on an OpenRouter key, which no CLI runs on.
  */
 const cliOf = (
   teammate: Pick<ThreadSpec['teammate'], 'harness' | 'model'>,
-): Pick<ThreadSpec['teammate'], 'harness' | 'model'> => ({
-  harness: loginOf(teammate.harness, teammate.model),
-  model: teammate.model,
-})
+): Pick<ThreadSpec['teammate'], 'harness' | 'model'> => {
+  const login = loginOf(teammate.harness, teammate.model)
+  return {
+    harness: login === 'openrouter' || login === 'endpoint' ? 'pi' : login,
+    model: teammate.model,
+  }
+}
 
 /**
  * An MCP server on stdio for Pi, whose client starts it from the runner's own process: on a cloud
@@ -417,6 +492,8 @@ type PiSetup = {
   skills: ReturnType<typeof piSkills>
   /** Pi's package, installed by the runner on first use (pi-package.ts). */
   pi: PiPackage
+  /** An endpoint account's address, key and models (endpointOf). */
+  endpoint?: Awaited<ReturnType<typeof endpointOf>>
 }
 
 function createAgent(
@@ -424,10 +501,11 @@ function createAgent(
   callConnector: ConnectorCaller,
   credentials: ThreadCredentials,
   mcpServers: Record<string, unknown>,
-  library: Parameters<typeof libraryTools>[0],
+  library: Parameters<typeof libraryTools>[0] & { widgets: WidgetToolOptions },
   checkoutRepo: (input: CheckoutInput) => Promise<unknown>,
   callSchedule: ScheduleCaller,
   preview: PreviewTools,
+  devices: DeviceTools | undefined,
   makeImage: ImageMaker | undefined,
   computer: ComputerUse | undefined,
   desktop: Desktop | undefined,
@@ -451,17 +529,22 @@ function createAgent(
   const onPi = spec.teammate.harness === 'pi'
   const onAntigravity = spec.teammate.harness === 'antigravity'
   const chief = spec.teammate.kind === 'chief'
-  // The thread's effort; none leaves each CLI on its own default.
-  const effort = spec.effort ?? undefined
+  // The thread's effort, as near as this teammate's model takes it (Ultra and Persistent only on
+  // the models that take them, Max on the others); none leaves each CLI on its own default.
+  const effort = spec.effort
+    ? (modelEffort(spec.teammate.harness, spec.teammate.model, spec.effort) ?? undefined)
+    : undefined
   if (onPi && !pi) throw new Error('A turn on Pi needs its setup (instructions, skills, package)')
   const harness =
     onPi && pi
       ? createPiHarness({
           pi: pi.pi,
           account: spec.account,
-          effort,
+          // Never Ultra nor Persistent: no Pi model takes them (modelEffort).
+          effort: effort as UsualEffort | undefined,
           mcpServers,
           skills: pi.skills,
+          ...(pi.endpoint ? { endpoint: pi.endpoint } : {}),
         })
       : onAntigravity
         ? createAntigravityHarness({ mcpServers })
@@ -474,7 +557,8 @@ function createAgent(
             })
           : createClaudeCode({
               ...settings,
-              ...(effort ? { effort } : {}),
+              // Never Ultra nor Persistent: no Claude model takes them (modelEffort).
+              ...(effort ? { effort: effort as UsualEffort } : {}),
               // Never deferred behind tool search: the tools that end most turns (a ticket, a card, the
               // thread done, a child's report) come right before the answer, with no tool load between.
               // Each load is a model round trip of its own (about 2 s; 538 in 928 turns before these).
@@ -502,8 +586,12 @@ function createAgent(
   const passing = !!spec.pass && chief
   const tools = passing
     ? {
-        search_workspace: libraryTools({ ...library, access: 'read', folders: [] })
-          .search_workspace!,
+        search_workspace: libraryTools({
+          ...library,
+          access: 'read',
+          folders: [],
+          fetchFile: undefined,
+        }).search_workspace!,
         list_items: listTools(callSchedule).list_items!,
         ...chiefTools(callSchedule, { pass: true, acts: spec.pass?.acts === true }),
       }
@@ -526,12 +614,18 @@ function createAgent(
             : {}),
         // Nor the workspace's other Apps: it has only those the playbook declares.
         ...appTools(callSchedule, { playbook: !!spec.playbook }),
+        // The Board, read only: what moves across the workspace's threads and routines; a
+        // playbook's run reads its own threads alone.
+        ...boardTools(callSchedule, { playbook: !!spec.playbook }),
         // Lists' items (docs/lists.md): read, attach to this thread, tick, add.
         ...listTools(callSchedule),
-        // A playbook's run may wait on another run's child (follow_thread); a dry run waits for nothing.
+        // Sub-threads (docs/sub-threads.md): started from a thread above the last level, where its
+        // API says the tree (spec.tree); followed from any thread it may write in, a playbook's
+        // run another run's child too. A dry run waits for nothing.
         ...childTools(callSchedule, {
           child: !!spec.parent,
-          follow: !!spec.playbook && !spec.playbook.dryRun,
+          follow: spec.playbook ? !spec.playbook.dryRun : !!spec.tree,
+          ...(spec.tree && !spec.playbook?.dryRun ? { tree: spec.tree } : {}),
         }),
         // Reviews of its pull requests, a child thread's too, which reports once its review is done; a
         // playbook decides.
@@ -563,6 +657,7 @@ function createAgent(
           scheduled: spec.origin === 'schedule',
         }),
         ...previewTools(preview, credentials),
+        ...(spec.devices && devices ? deviceTools(devices, { defer: codex }) : {}),
         // Heavy commands on the thread's machine of its own, where its starter chose one.
         // A message or an update ends their waits; the command goes on there (arrivals.ts).
         ...(spec.machine && machine
@@ -588,16 +683,18 @@ function createAgent(
         // Apps read and used by accessibility refs: on a Mac beside the tools above, on a cloud
         // computer in the teammate's own browser window.
         ...(desktop ? desktopTools(desktop) : {}),
-        // Claude Code asks with its own question tool; Codex's, Pi's and Antigravity's adapters have none.
-        ...(codex || onPi || onAntigravity ? { [ASK_USER_TOOL]: askUserTool } : {}),
+        // Brigade's question tool: no harness's own is used (Claude Code's is turned off,
+        // claude-settings.ts).
+        [ASK_USER_TOOL]: askUserTool,
         [OPEN_TICKET_TOOL]: openTicketTool,
         // Codex ends its turn whatever a call waits on: its asks open, return at once and are
         // answered by a message (codex-asks.ts). So do Antigravity's: a turn of its frozen on a
         // person cannot go on under a new bridge (the ACP adapter replays it only through the
-        // bridge it ran under), so it never waits on one.
-        ...(codex || onAntigravity ? asksWithoutWaiting(openAsk, closedApps) : {}),
-        [SHOW_WIDGET_TOOL]: showWidgetTool,
-        [WIDGET_GUIDE_TOOL]: widgetGuideTool,
+        // bridge it ran under), so it never waits on one. On Claude Code, questions do too
+        // (asksOpenAtOnce); its tickets wait.
+        ...asksAtOnce(spec.teammate.harness, openAsk, closedApps),
+        // show_widget, preview_widget and widget_guide (widget-tools.ts).
+        ...widgetTools(library.widgets),
         // A person's message given to the running turn, answered at once (steeredText in threads.ts).
         [ANSWER_MESSAGE_TOOL]: answerMessageTool,
         // Replies and choices are blocks in the reply (replyCard); the team, with its long instructions, a tool.
@@ -605,26 +702,42 @@ function createAgent(
         // Chief writes people's rules with them.
         ...(chief ? chiefTools(callSchedule, { pass: false }) : {}),
       }
+  // Antigravity forces all session MCP tools eager under a shared 20k-token budget and silently
+  // drops the largest ones (antigravity-tools.ts): proxy all Brigade & App tools behind two tiny
+  // tools (brigade_tools + brigade_call) and list their names in the appended system prompt.
+  // Pi sends every tool's schema with each request (piAppToolsNote): the Apps' tools, catalogs
+  // aside, go behind the proxy, read when used.
+  const pied = onPi ? piToolProxy(tools, apps) : undefined
+  const proxiedApps = pied?.proxied ?? []
+  const harnessTools = onAntigravity ? antigravityToolProxy(tools) : (pied?.tools ?? tools)
+  const instructions = onPi
+    ? [pi?.instructions, spec.teammate.instructions, piAppToolsNote(proxiedApps)]
+        .filter(Boolean)
+        .join('\n\n')
+    : onAntigravity
+      ? [spec.teammate.instructions, antigravityToolsNote(Object.keys(tools))]
+          .filter(Boolean)
+          .join('\n\n')
+      : spec.teammate.instructions
+  // Read together, at once: the account's Codex model (codex-plan.ts) can change while a thread
+  // attaches, and the agent, its key and the model it is known to run must agree.
+  const run = withModel(spec.teammate, spec.account, spec.effort)
+  const made = agentKey(spec)
   return {
+    /** The key and model the agent was made with (Live.made, Live.model). */
+    made,
+    model: run.model,
     agent: new HarnessAgent({
       harness,
-      tools,
+      tools: harnessTools,
       // The API is the enforcement point for connector calls and credentials; the harness does not ask again.
       toolApproval: Object.fromEntries(
-        Object.keys(tools).map((name) => [name, 'not-applicable' as const]),
+        Object.keys(harnessTools).map((name) => [name, 'not-applicable' as const]),
       ),
-      ...withModel(spec.teammate, spec.account, spec.effort),
-      ...(onPi
-        ? {
-            instructions: [pi?.instructions, spec.teammate.instructions]
-              .filter(Boolean)
-              .join('\n\n'),
-          }
-        : spec.teammate.instructions
-          ? { instructions: spec.teammate.instructions }
-          : {}),
+      ...run,
+      ...(instructions ? { instructions } : {}),
       // Codex cannot ask before built-in tool calls (spec, known limits). Antigravity can, but a
-      // turn waiting on an approval cannot be continued once parked (asksWithoutWaiting above).
+      // turn waiting on an approval cannot be continued once parked (asksAtOnce above).
       permissionMode: codex || onAntigravity ? 'allow-all' : spec.permissionMode,
       sandboxConfig: { workDir: '.' },
     }),
@@ -643,10 +756,16 @@ type Live = {
   sandbox: ReturnType<typeof createLocalSandboxSession>
   account: AccountRef
   credentials: ThreadCredentials
+  /** The CODEX_HOME it runs with, when not the machine's (codex-home.ts): its side replies' too. */
+  codexHome?: string
   /** The harness it runs on (TeammateHarness): a teammate moved to another starts anew. */
   harness?: string
   /** The connector tools, effort and suggestions the agent was made with (agentKey). */
   made: string
+  /** The model it was made to run (withModel), when Brigade set one. */
+  model?: string
+  /** The shared browser MCP hub URL given to this session's bridge (Codex), if any. */
+  browserMcpUrl?: string
   /**
    * Its tools' definitions (toolDigests), and those changed since the conversation was given
    * them, which the next message tells it (withToolChanges): emptied once told.
@@ -694,7 +813,7 @@ const harnessKey = (spec: ThreadSpec): string[] => {
 }
 
 /**
- * Which connector tools, effort and suggestions a spec gives: an agent made with others is out
+ * Which connector tools, effort, model and suggestions a spec gives: an agent made with others is out
  * of date (suggestions are its harness's environment, BRIGADE_PROMPT_SUGGESTIONS). An account
  * the teammate cannot use (ConnectorGrant.unavailable) too, and why: its instructions say so, and
  * are written only as a session starts. Left out of a usable account's key, as before it.
@@ -711,8 +830,33 @@ export const agentKey = (spec: ThreadSpec) =>
     spec.suggestions,
     // The machine's tools come and go with the starter's choice; left out when off, as before it.
     ...(spec.machine ? ['machine'] : []),
+    // Device simulator tools come and go with the devices feature flag; left out when off.
+    ...(spec.devices ? ['devices'] : []),
     // Its harness: a teammate moved to another one gets a new agent. Left out for Claude Code.
     ...harnessKey(spec),
+    // The thread's own model (picked in its composer), from the next turn on. Left out when none.
+    ...(spec.model ? [{ model: spec.model }] : []),
+    // Shared browser profile (BROWSER_PROFILE_PROTOCOL): switching profiles recreates the browser relay.
+    ...(spec.browserProfile ? [{ browserProfile: spec.browserProfile.id }] : []),
+    // Document library access: granting write or folder access mid-thread adds save_to_library and
+    // updates instructions. Left out when read-only with no folder exceptions, as before it.
+    ...(spec.library === 'read_write' || (spec.libraryFolders?.length ?? 0) > 0
+      ? [
+          {
+            library: spec.library,
+            folders: [...(spec.libraryFolders ?? [])]
+              .sort((a, b) => a.path.localeCompare(b.path))
+              .map((f) => [f.path, f.access]),
+          },
+        ]
+      : []),
+    // Codex on Default, once the account is known to run the small plans' model (codex-plan.ts):
+    // an agent made on the default before is made anew. Left out otherwise, as before it.
+    ...(spec.teammate?.harness === 'codex' &&
+    spec.teammate.model === null &&
+    onSmallPlanModel(spec.account?.id ?? '')
+      ? [{ codexModel: codexDefaultFor(spec.account?.id) }]
+      : []),
   ])
 
 type TurnStream = Awaited<ReturnType<Live['agent']['stream']>>['fullStream']
@@ -805,13 +949,69 @@ function resumable(harness: ThreadSpec['teammate']['harness'], resume: unknown):
     const { bridge: _bridge, ...rest } = data
     return { ...base, harnessId: 'antigravity', data: rest }
   }
-  if (harness !== 'codex') return { ...base, harnessId: 'claude-code', data: {} }
+  // By its session's id when known: a side chat works in the same folder (ThreadSpec.side), whose
+  // newest conversation may be the other's.
+  if (harness !== 'codex') {
+    const state = resume as
+      | {
+          data?: { claudeSessionId?: unknown }
+          continueFrom?: { data?: { claudeSessionId?: unknown } }
+        }
+      | undefined
+    const id = state?.continueFrom?.data?.claudeSessionId ?? state?.data?.claudeSessionId
+    return {
+      ...base,
+      harnessId: 'claude-code',
+      data: typeof id === 'string' && id ? { claudeSessionId: id } : {},
+    }
+  }
   const state = resume as
     { data?: { threadId?: unknown }; continueFrom?: { data?: { threadId?: unknown } } } | undefined
   const threadId = state?.continueFrom?.data?.threadId ?? state?.data?.threadId
   return typeof threadId === 'string' && threadId
     ? { ...base, harnessId: 'codex', data: { threadId } }
     : undefined
+}
+
+/** The Codex thread a saved conversation resumes, if it is one. */
+export function codexThreadId(resume: unknown): string | undefined {
+  const state = resumable('codex', resume) as { data: { threadId: string } } | undefined
+  return state?.data.threadId
+}
+
+/**
+ * How a side chat's first turn starts (ThreadSpec.side), from its parent's saved state: Claude
+ * Code and Codex fork the parent's conversation (`fork`, the state their session resumes, through
+ * the bridges' patches: SIDE_CHAT_ENV) when it is on the same account and harness and names its
+ * conversation; otherwise, and on Pi and Antigravity, the new session is told the parent's
+ * conversation as written (its transcript). Either way it is told where it is first (sideChatNote).
+ */
+export function sideStart(
+  parent: Pick<SavedState, 'accountId' | 'resume' | 'transcript'> | undefined,
+  spec: Pick<ThreadSpec, 'side' | 'teammate' | 'account'>,
+): { fork?: unknown; text: string } {
+  const side = spec.side!
+  const harness = spec.teammate.harness
+  const same =
+    !!parent?.resume &&
+    parent.accountId === spec.account.id &&
+    resumeHarness(parent.resume) === harness.replace('-', '_')
+  const resume =
+    same && (harness === 'claude_code' || harness === 'codex')
+      ? (resumable(harness, parent.resume) as { data?: Record<string, unknown> } | undefined)
+      : undefined
+  const fork =
+    resume && (resume.data?.claudeSessionId || resume.data?.threadId) ? resume : undefined
+  const note = sideChatNote({ parentTitle: side.parentTitle, digest: side.digest, forked: !!fork })
+  if (fork) return { fork, text: note }
+  const lines = (parent?.transcript ?? [])
+    .map((t) => `${t.role === 'user' ? 'User' : 'You'}: ${t.text}`)
+    .join('\n\n')
+  return {
+    text: [note, lines && `The main thread's conversation so far:\n\n${lines}`]
+      .filter(Boolean)
+      .join('\n\n'),
+  }
 }
 
 /** One thread: one harness session in its own working directory. */
@@ -823,9 +1023,12 @@ export class HarnessThread {
   private readonly toolCalls = new Map<string, { toolName: string; input: unknown }>()
   /** Text and thinking blocks under way, by id (see EventMapper), handed over with the turn. */
   private readonly texts = new Map<string, string>()
+  private readonly textIds = new Map<string, string>()
   private readonly reasoning = new Map<string, string>()
   /** Built-in tool calls waiting for a person's approval, by approval id. */
   private readonly approvals = new Map<string, { toolName: string; input: unknown }>()
+  /** Each call's tool and input as it started, until it finishes: what a held call was (held.ts). */
+  private readonly started = new Map<string, { toolName: string; input: unknown }>()
   /**
    * The turn's tool calls still open, by id, as their events went out: quiet is expected while
    * one runs (a command, a sub-agent, a ticket waiting on a person), StallWatch in turn().
@@ -835,7 +1038,14 @@ export class HarnessThread {
   private readonly given = new Set<string>()
   /** The teammate's browser is being started for this thread (browserUsed). */
   private browserStarting = false
+  /** Lazily starts the host-side filtered CDP relay for a shared browser profile on first use. */
+  private ensureProfileRelay: (() => Promise<void>) | undefined
   private saved: SavedState | undefined
+  /**
+   * A side chat's first session: the parent's conversation it forks (sideStart), until it has
+   * one of its own. Its session runs with SIDE_CHAT_ENV, which the bridges read.
+   */
+  private forkFrom: unknown
   /** The live session resumed a turn frozen mid-run (see frozenMidRun). */
   private frozen = false
   /** An update stopped the running turn's harness, which could not hand it over (handOver). */
@@ -896,7 +1106,16 @@ export class HarnessThread {
     this.outbox = new Outbox((event) => this.out(event))
   }
 
-  async run(input: ThreadInput, spec: ThreadSpec, signal: AbortSignal): Promise<TurnOutcome> {
+  async run(
+    input: ThreadInput,
+    spec: ThreadSpec,
+    signal: AbortSignal,
+    /**
+     * A limit that says not when it ends fails the turn (RATE_LIMITED), for Threads to try it
+     * again later, rather than pause it: Threads has tries left for it.
+     */
+    options: { retryLimits?: boolean } = {},
+  ): Promise<TurnOutcome> {
     this.spec = spec
     this.toolStats = { calls: 0, errors: 0 }
     await this.load()
@@ -919,7 +1138,18 @@ export class HarnessThread {
     let handoff: string | undefined
     // The first turn here since the thread moved: a new session, told the thread so far.
     const from = this.saved?.arrivedFrom
-    if (from !== undefined && (input.kind === 'prompt' || input.kind === 'resume')) {
+    // A side chat with no conversation of its own yet: from a copy of its parent's (sideStart).
+    const side =
+      input.kind === 'prompt' &&
+      spec.side &&
+      !this.live &&
+      !savedResume(this.saved, spec, spec.account)
+        ? sideStart(await this.parentState(spec), spec)
+        : undefined
+    this.forkFrom = side?.fork
+    if (side && input.kind === 'prompt') {
+      handoff = [side.text, input.text].filter(Boolean).join('\n\n')
+    } else if (from !== undefined && (input.kind === 'prompt' || input.kind === 'resume')) {
       handoff = [
         this.handoff(
           `This conversation continues in a new session because the thread moved to this computer from ${from}; the previous session stayed there.`,
@@ -946,14 +1176,23 @@ export class HarnessThread {
       handoff = [await this.newHarness(spec), input.text].filter(Boolean).join('\n\n')
     }
     // A new prompt runs on the account the API chose; an approval stays on the live session.
+    // The new session is told the message too, as after a move to another harness.
     else if (input.kind === 'prompt' && this.saved && this.saved.accountId !== spec.account.id) {
-      handoff = await this.switchTo(spec.account, 'unavailable', null)
+      handoff = [await this.switchTo(spec.account, 'unavailable', null), input.text]
+        .filter(Boolean)
+        .join('\n\n')
+    }
+    // A new session that was to be told the conversation so far was never given a prompt (its
+    // start failed, or a stop came first): told it now, whether that session is still live or not.
+    else if (input.kind === 'prompt' && this.saved?.untold) {
+      handoff = [this.handoff(this.saved.untold), input.text].filter(Boolean).join('\n\n')
     }
     if (input.kind === 'prompt') {
       this.remember('user', input.text)
       this.prompts++
       // Blocks a turn cut off left unfinished end with it.
       this.texts.clear()
+      this.textIds.clear()
       this.reasoning.clear()
       // A new turn reads what it is given now.
       this.arrivals.started()
@@ -975,6 +1214,8 @@ export class HarnessThread {
     let anew = false
     // What the person approved in the lost conversation, for the new session's turn.
     let approved: Call | undefined
+    // Run again on the small plans' model once already (refused).
+    let retriedOnSmallPlan = false
     try {
       for (;;) {
         const outcome = await this.turn(
@@ -983,6 +1224,24 @@ export class HarnessThread {
           approved,
         )
         approved = undefined
+        if (outcome.kind === 'refused') {
+          // Codex refused the default model on this account's plan (ChatGPT Free and Go): the
+          // turn runs again on the one those plans have, once. Decided by the model this turn's
+          // session ran, not the account's mark, which another thread may have set meanwhile. A
+          // model the person picked, or a refusal of the small plans' one, fails the turn as it said.
+          if (
+            !retriedOnSmallPlan &&
+            spec.teammate.harness === 'codex' &&
+            spec.teammate.model === null &&
+            outcome.model === CODEX_DEFAULT_MODEL
+          ) {
+            retriedOnSmallPlan = true
+            refusedDefault(this.current.id)
+            continue
+          }
+          this.emit({ type: 'error', message: outcome.error })
+          return (result = { status: 'failed', error: outcome.error })
+        }
         if (outcome.kind === 'lost') {
           // A new session resumes nothing: lost again, it is something else, and the turn fails.
           if (anew) {
@@ -990,6 +1249,26 @@ export class HarnessThread {
             return (result = { status: 'failed', error: outcome.error })
           }
           anew = true
+          // A side chat's fork that found no conversation: told the parent's as written instead.
+          if (this.forkFrom !== undefined && spec.side && input.kind === 'prompt') {
+            this.forkFrom = undefined
+            if (this.saved) {
+              delete this.saved.resume
+              delete this.saved.handedOver
+              await this.persist()
+            }
+            const written = sideStart(
+              {
+                ...((await this.parentState(spec)) ?? { accountId: '', transcript: [] }),
+                resume: undefined,
+              },
+              spec,
+            )
+            handoff = [written.text, input.text].filter(Boolean).join('\n\n')
+            input = { kind: 'prompt', text: handoff }
+            approved = outcome.approved
+            continue
+          }
           // The person's message is in the conversation the new session is told; anything else
           // the turn said (a restart, an answer and the call it is for) comes after it.
           const said = outcome.said ?? (input.kind === 'resume' ? input.text : undefined)
@@ -1005,6 +1284,24 @@ export class HarnessThread {
         // Out of usage: continue on the member's next account, or pause.
         const next = fallbacks.shift()
         const from = this.current.id
+        const said = outcome.message?.trim().slice(0, LIMIT_CHARS)
+        // A limit that says not when it ends may pass within minutes (a third-party endpoint's
+        // rate limit): the turn fails, and Threads tries it again later, on the same account.
+        // Not on a fallback the turn moved to (the try would start on the spec's spent account
+        // again), nor when the provider refuses for want of credits, which no wait brings back.
+        if (
+          !next &&
+          outcome.resetsAt === null &&
+          options.retryLimits &&
+          from === spec.account.id &&
+          !EventMapper.outOfCredits(said ?? '')
+        ) {
+          const error = `${RATE_LIMITED_ERROR}${said ? `: ${said}` : '.'}`
+          // Said first: a session that cannot be kept (a full disk) leaves no thread running.
+          this.emit({ type: 'error', message: error })
+          await this.drop().catch(() => undefined)
+          return (result = { status: 'failed', error })
+        }
         if (!next) {
           this.emit({
             type: 'account.switched',
@@ -1012,6 +1309,7 @@ export class HarnessThread {
             toAccountId: null,
             reason: 'usage_limit',
             resetsAt: outcome.resetsAt,
+            ...(said ? { message: said } : {}),
           })
           await this.park()
           return (result = { status: 'paused' })
@@ -1055,9 +1353,28 @@ export class HarnessThread {
       }
       // Codex's harness reports no limits (nor Pi's on a Codex login): read once the turn is over,
       // without holding it up.
-      if (result && loginOf(spec.teammate.harness, spec.teammate.model) === 'codex') {
+      if (
+        result &&
+        loginOf(spec.teammate.harness, spec.teammate.model) === 'codex' &&
+        !isIncluded(this.current)
+      ) {
         const account = this.current
         void readCodexLimits(account).then((limits) => {
+          if (limits?.length) this.emit({ type: 'usage.updated', accountId: account.id, limits })
+        })
+      }
+      // Nor OpenRouter's: its key's spending limit, if it has one, read from OpenRouter. AI
+      // included's has no key: the API writes its credits' usage itself as calls settle.
+      if (result && this.current.provider === 'openrouter' && !this.current.included) {
+        const account = this.current
+        void keyLimits(account, accountDir(account)).then((limits) => {
+          if (limits.length) this.emit({ type: 'usage.updated', accountId: account.id, limits })
+        })
+      }
+      // Nor Antigravity's: `agy usage --json`, read once the turn is over without holding it up.
+      if (result && this.current.provider === 'antigravity') {
+        const account = this.current
+        void readAntigravityLimits(account).then((limits) => {
           if (limits?.length) this.emit({ type: 'usage.updated', accountId: account.id, limits })
         })
       }
@@ -1089,6 +1406,7 @@ export class HarnessThread {
       return { input: { kind: 'resume', text: unseen } }
     // Done again from its last step, the turn writes its blocks anew.
     this.texts.clear()
+    this.textIds.clear()
     this.reasoning.clear()
     const recoveries = (saved.recoveries ?? 0) + 1
     if (recoveries > MAX_RECOVERIES) {
@@ -1261,9 +1579,6 @@ export class HarnessThread {
    * kept, after them. One that could not be kept never shows. Undefined for any other event.
    */
   private codexAsk(event: AgentEvent): Promise<AgentEvent[]> | undefined {
-    // Antigravity's asks return at once too (createAgent).
-    if (this.spec.teammate.harness !== 'codex' && this.spec.teammate.harness !== 'antigravity')
-      return undefined
     const id =
       event.type === 'ticket.opened'
         ? event.requestId
@@ -1273,6 +1588,10 @@ export class HarnessThread {
     // Seen by the mapper just before it made this event: its call, with its input.
     const call = id === undefined ? undefined : this.toolCalls.get(id)
     if (id === undefined || !call) return undefined
+    // Only an ask that returned at once (createAgent): Antigravity's and Codex's, Claude Code's
+    // questions. One its turn waits on is answered as the call's result.
+    if (!asksOpenAtOnce(this.spec.teammate.harness).has(bareToolName(call.toolName)))
+      return undefined
     const shown = this.keepAsk({ toolCallId: id, toolName: call.toolName, input: call.input }).then(
       () => true,
       (error: unknown) => {
@@ -1556,7 +1875,10 @@ export class HarnessThread {
     const spec = this.spec
     const codex = spec.teammate.harness === 'codex'
     const env = {
-      ...(await prepare(this.workDir, live.account, spec.sessionId, this.runAs)),
+      // In the home of the turn's Codex thread, which it forks.
+      ...(await prepare(this.workDir, live.account, spec.sessionId, this.runAs, {
+        home: live.codexHome,
+      })),
       // Its prompt is read once, and its tools differ from the turn's: no cache to share.
       CLAUDE_CODE_PROMPT_CACHE_TTL: '5m',
       // The bridges' patches: fork, write nothing, only read, wherever the turn can.
@@ -1574,7 +1896,7 @@ export class HarnessThread {
       tools: {},
       // Codex reads through its shell, which the bridge keeps read-only.
       ...(codex ? {} : { activeTools: ['read', 'glob', 'grep'] as never }),
-      ...withModel(spec.teammate),
+      ...withModel(spec.teammate, live.account),
       ...(spec.teammate.instructions ? { instructions: spec.teammate.instructions } : {}),
       permissionMode: codex ? 'allow-all' : 'allow-reads',
       sandboxConfig: { workDir: '.' },
@@ -1586,6 +1908,7 @@ export class HarnessThread {
       port: await freePort(),
       env,
       ...(this.runAs ? { runAs: this.runAs, thread: spec.sessionId } : {}),
+      ...(await relayedSandbox(live.account, spec.teammate.harness, this.runAs)),
     })
     try {
       const session = await agent.createSession({
@@ -1605,15 +1928,26 @@ export class HarnessThread {
       })
       try {
         let text = ''
-        const mapper = new EventMapper((event) => {
-          if (event.type === 'message.done') text = event.text
-          reportRunUsage(event, {
-            kind: 'side',
-            accountId: live.account.id,
-            sessionId: spec.sessionId,
-            teammateId: spec.teammate.id,
-          })
-        })
+        const mapper = new EventMapper(
+          (event) => {
+            if (event.type === 'message.done') text = event.text
+            reportRunUsage(event, {
+              kind: 'side',
+              accountId: live.account.id,
+              sessionId: spec.sessionId,
+              teammateId: spec.teammate.id,
+            })
+          },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          undefined,
+          undefined,
+          undefined,
+          spec.teammate.harness === 'antigravity',
+        )
         const result = await agent.stream({ session, prompt, abortSignal: signal })
         for await (const part of result.fullStream) mapper.map(part)
         if (signal.aborted) throw new Error('The side reply was stopped')
@@ -1696,7 +2030,9 @@ export class HarnessThread {
         groups,
         calls: [...this.toolCalls].map(([toolCallId, call]) => ({ toolCallId, ...call })),
         texts: [...this.texts],
+        textIds: [...this.textIds],
         reasoning: [...this.reasoning],
+        ...(live.browserMcpUrl ? { browserMcpUrl: live.browserMcpUrl } : {}),
         // The bridge said so before the update, and says it only once: the next runner keeps it.
         ...(this.waitingSince !== undefined
           ? {
@@ -1718,13 +2054,24 @@ export class HarnessThread {
    * the session attaches to it and stops it with its sandbox; gone, or left on another account,
    * the session starts a new one, rather than wait on its port (withoutBridge).
    */
-  private async takeHandedOver(account: AccountRef): Promise<number[]> {
+  private async takeHandedOver(account: AccountRef, browserMcpUrl?: string): Promise<number[]> {
     const saved = this.saved
     const handed = saved?.handedOver
     if (!saved || !handed) return []
     delete saved.handedOver
     for (const pgid of handed.groups) claimHandOver(pgid)
-    if (saved.accountId === account.id && (await this.bridgeAnswers(saved.resume))) {
+    // If the live bridge was given a shared browser MCP hub URL whose port/token changed across
+    // restart (e.g. its port was stolen before the new runner bound), start a fresh bridge instead
+    // of adopting one that would fail browser calls with ECONNREFUSED/404.
+    const mcpOk = !handed.browserMcpUrl || handed.browserMcpUrl === browserMcpUrl
+    // AI included's harness reached its relay through the runner before (harness/included.ts),
+    // gone with it: a new bridge starts, with a relay of this runner's.
+    if (
+      saved.accountId === account.id &&
+      mcpOk &&
+      !relayedHarness(account, this.spec.teammate.harness) &&
+      (await this.bridgeAnswers(saved.resume))
+    ) {
       // The turn goes on where it was: waiting on work in the background, if it was.
       this.waitingSince = handed.waitingSince
       this.background = handed.background ?? []
@@ -1734,6 +2081,9 @@ export class HarnessThread {
     }
     for (const pgid of handed.groups) void stopGroup(pgid, this.runAs)
     saved.resume = withoutBridge(saved.resume)
+    this.texts.clear()
+    this.textIds.clear()
+    this.reasoning.clear()
     return []
   }
 
@@ -1763,7 +2113,7 @@ export class HarnessThread {
     approved?: Call,
   ): Promise<
     | { kind: 'done'; result: TurnOutcome }
-    | { kind: 'exhausted'; resetsAt: string | null }
+    | { kind: 'exhausted'; resetsAt: string | null; message?: string }
     /**
      * The harness no longer has the conversation it resumed (EventMapper.sessionLost). `said`:
      * what to tell a new session of this turn's input; `approved`: the call it approved.
@@ -1776,6 +2126,11 @@ export class HarnessThread {
         /** Why the new session starts, when not that the harness lost the conversation. */
         why?: string
       }
+    /**
+     * Codex refused the model on the account's ChatGPT plan (codex-plan.ts); not shown yet.
+     * `model`: the one the refused session ran.
+     */
+    | { kind: 'refused'; error: string; model: string | undefined }
   > {
     let attached: Live | undefined
     // A turn before this one waits on nothing now; a turn handed over goes on waiting (attach).
@@ -1825,13 +2180,15 @@ export class HarnessThread {
     this.openCalls.clear()
     const open = this.openCalls
     const watch = new StallWatch({
+      // Answered, parked, or waiting on a person's approval: no bound. A tool call or background
+      // work open: bounded in a scheduled run nobody watches (stall.ts, WORK_STALL_MS).
       busy: () =>
-        early ||
-        frozenUnder() ||
-        open.size > 0 ||
-        this.approvals.size > 0 ||
-        this.background.length > 0 ||
-        this.waitingSince !== undefined,
+        early || frozenUnder() || this.approvals.size > 0
+          ? true
+          : open.size > 0 || this.background.length > 0 || this.waitingSince !== undefined
+            ? 'work'
+            : false,
+      ...(this.spec.origin === 'schedule' ? { workQuietMs: WORK_STALL_MS } : {}),
       onStall: (message) => {
         console.warn(`thread ${this.spec.sessionId}: ${message}`)
         stall.abort()
@@ -1915,6 +2272,7 @@ export class HarnessThread {
         }
         if (event.type === 'tool.started' || event.type === 'tool.finished')
           this.browserUsed(event.toolName)
+        this.noteHeld(event)
         if (event.type === 'message.done') this.remember('assistant', event.text)
         this.replies.see(event)
         if (event.type === 'message.done' && hasVisibleText(event.text)) this.steeredPending = false
@@ -1948,10 +2306,13 @@ export class HarnessThread {
       // A child reports, a playbook's run ends with its report, a schedule's run with its turn.
       !this.spec.parent && !this.spec.playbook && this.spec.origin !== 'schedule',
       () => this.spec.closedApps,
+      this.textIds,
+      (id) => `${randomUUID()}:${id}`,
+      this.spec.teammate.harness === 'antigravity',
     )
     try {
       // Its connector tools changed (an App granted from a ticket the turn waits on, or on the
-      // teammate's page between turns), or the thread's effort did: the harness stops and
+      // teammate's page between turns), or the thread's effort or model did: the harness stops and
       // resumes with an agent made anew. A new message while a turn is still unfinished
       // leaves that turn as it is.
       if (
@@ -2003,11 +2364,17 @@ export class HarnessThread {
           : input.kind === 'approval'
             ? this.approvals.get(input.approvalId)
             : undefined
+      /** This turn's prompt carries a pending handoff (untold) the session has not answered yet. */
+      let telling = false
       const consume = async (stream: TurnStream) => {
         const read = watch.streaming()
         try {
           for await (const part of stream) {
             watch.heard()
+            if (telling && !UNHEARD.has((part as { type?: string }).type ?? '')) {
+              telling = false
+              if (this.saved) delete this.saved.untold
+            }
             mapper.map(part)
             // A message given to the turn is read once the step's results went back and the
             // model writes again (arrivals.ts).
@@ -2120,11 +2487,20 @@ export class HarnessThread {
                   abortSignal: streamSignal(),
                 })
               : input.kind === 'prompt' || input.kind === 'resume'
-                ? await live.agent.stream({
-                    session: live.session,
-                    prompt: withToolChanges(live, say(text!)),
-                    abortSignal: streamSignal(),
-                  })
+                ? await live.agent
+                    .stream({
+                      session: live.session,
+                      prompt: withToolChanges(live, say(text!)),
+                      abortSignal: streamSignal(),
+                    })
+                    .then((stream) => {
+                      // The conversation so far reaches the new session with this prompt (run),
+                      // once the model answers anything (consume, UNHEARD): a stream given back
+                      // before the prompt went out (Codex's bridge sends it on a timer) and
+                      // stopped then never told it.
+                      telling = true
+                      return stream
+                    })
                 : input.kind === 'answer' || input.kind === 'ticket'
                   ? await live.agent.continueStream({
                       session: live.session,
@@ -2208,7 +2584,20 @@ export class HarnessThread {
       if (frozenUnder()) return { kind: 'done', result: { status: 'waiting' } }
       // A login from before tokens, refreshed during the turn, goes back to the shared account directory.
       if (this.runAs) await linkAccount(this.runAs, live.account).catch(() => undefined)
-      if (mapper.exhausted) return { kind: 'exhausted', resetsAt: mapper.exhausted.resetsAt }
+      // Asked for its reply, it wrote nothing again: the person reads why instead of nothing.
+      if (
+        ask &&
+        this.replies.silent() &&
+        !signal.aborted &&
+        !mapper.exhausted &&
+        !mapper.error &&
+        !live.session.hasUnfinishedTurn()
+      ) {
+        this.emit({ type: 'error', message: NO_ANSWER })
+        await this.persist()
+        return { kind: 'done', result: { status: 'failed', error: NO_ANSWER } }
+      }
+      if (mapper.exhausted) return { kind: 'exhausted', ...mapper.exhausted }
       if (live.session.hasUnfinishedTurn()) return { kind: 'done', result: { status: 'waiting' } }
       // An error reported inside the stream fails the turn (it was already emitted). The harness
       // reports a fatal one there too, not by throwing (its bridge killed: its channel stays
@@ -2217,6 +2606,7 @@ export class HarnessThread {
         await this.drop()
         // Its conversation gone from this computer: the thread goes on in a new session (run).
         if (mapper.lost) return lost(mapper.error, lostWhy(mapper.error))
+        if (mapper.refusedModel) return { kind: 'refused', error: mapper.error, model: live.model }
         return { kind: 'done', result: { status: 'failed', error: mapper.error } }
       }
       if (signal.aborted) await this.endCommands(live)
@@ -2237,10 +2627,14 @@ export class HarnessThread {
       }
       const message = errorMessage(error)
       const exhausted = EventMapper.exhaustedBy(message)
-      if (exhausted) return { kind: 'exhausted', resetsAt: exhausted.resetsAt }
+      if (exhausted) return { kind: 'exhausted', resetsAt: exhausted.resetsAt, message }
       if (EventMapper.sessionLost(message)) {
         await this.drop()
         return lost(message, lostWhy(message))
+      }
+      if (modelRefused(message)) {
+        await this.drop()
+        return { kind: 'refused', error: message, model: attached?.model }
       }
       this.emit({ type: 'error', message })
       await this.drop()
@@ -2248,6 +2642,8 @@ export class HarnessThread {
     } finally {
       clearTimeout(staleTimer)
       watch.stop()
+      if (this.spec.browserProfile?.oneThreadAtATime)
+        exclusiveBrowsers.release(this.spec.browserProfile.id, this.spec.sessionId)
     }
   }
 
@@ -2394,7 +2790,8 @@ export class HarnessThread {
    */
   private cloudDesktop(): Desktop | undefined {
     const user = this.runAs
-    if (!user || process.platform !== 'linux') return
+    // Shared browser profiles use CDP (`browser_*`) only in v1 to avoid cross-teammate X11/a11y collisions.
+    if (!user || process.platform !== 'linux' || this.spec.browserProfile) return
     return {
       exec: teammateDesktopExec(
         user,
@@ -2538,15 +2935,19 @@ export class HarnessThread {
       ...(this.saved?.recoveries ? { recoveries: this.saved.recoveries } : {}),
       // Still open for the person: their answer comes to the new session as a message.
       ...(this.saved?.later?.length ? { later: this.saved.later } : {}),
+      // Still waiting for a person too: the new session is told them, not to make them again.
+      ...(this.saved?.held?.length ? { held: this.saved.held } : {}),
       // The turn goes on there: its answer to the message steered in last still answers it.
       ...(this.saved?.steered ? { steered: this.saved.steered } : {}),
+      // The thread's arrival here, taken in already: without it, the next turn would take it in
+      // again (arrive), and start over from what was said before it, all since forgotten.
+      ...(this.saved?.movedAt ? { movedAt: this.saved.movedAt } : {}),
       accountId: account.id,
       transcript: this.saved?.transcript ?? [],
+      untold: SWITCHED,
     }
     await this.persist()
-    return this.handoff(
-      'This conversation continues in a new session because the previous one could not go on (its account ran out of usage).',
-    )
+    return this.handoff(SWITCHED)
   }
 
   /**
@@ -2558,14 +2959,16 @@ export class HarnessThread {
     this.saved = {
       ...(this.saved?.recoveries ? { recoveries: this.saved.recoveries } : {}),
       ...(this.saved?.later?.length ? { later: this.saved.later } : {}),
+      ...(this.saved?.held?.length ? { held: this.saved.held } : {}),
       ...(this.saved?.steered ? { steered: this.saved.steered } : {}),
+      // Taken in already, as in switchTo.
+      ...(this.saved?.movedAt ? { movedAt: this.saved.movedAt } : {}),
       accountId: spec.account.id,
       transcript: this.saved?.transcript ?? [],
+      untold: `This conversation continues in a new session because you now run on ${harnessName(spec.teammate.harness)}.`,
     }
     await this.persist()
-    return this.handoff(
-      `This conversation continues in a new session because you now run on ${harnessName(spec.teammate.harness)}.`,
-    )
+    return this.handoff(this.saved.untold!)
   }
 
   /**
@@ -2611,6 +3014,7 @@ export class HarnessThread {
       why,
       where,
       lines && `Conversation so far:\n\n${lines}`,
+      heldSection(this.saved?.held),
       lost && `${LATEST_REQUEST}\n\n${asked}`,
       (last || lost) && `Continue with the latest request if it is not finished yet.`,
     ]
@@ -2624,9 +3028,19 @@ export class HarnessThread {
    */
   private browserUsed(toolName: string) {
     if (!this.runAs || !isBrowserTool(toolName)) return
-    if (this.browserStarting) return touchBrowser(this.spec.teammate.id)
+    const profile = this.spec.browserProfile
+    const target = profile
+      ? { id: profile.id, name: profile.name, owner: 'profile' as const }
+      : { id: this.spec.teammate.id, name: this.spec.teammate.name, owner: 'teammate' as const }
+    if (this.browserStarting) return touchBrowser(target.id, Date.now(), target.owner)
     this.browserStarting = true
-    void ensureBrowser(this.spec.teammate)
+    const start = async () => {
+      if (profile?.oneThreadAtATime)
+        await exclusiveBrowsers.acquire(profile.id, this.spec.sessionId)
+      await this.ensureProfileRelay?.()
+      await ensureBrowser(target)
+    }
+    void start()
       .catch((error) => console.warn(`no browser for ${this.runAs}: ${errorMessage(error)}`))
       .finally(() => (this.browserStarting = false))
   }
@@ -2684,29 +3098,89 @@ export class HarnessThread {
   }
 
   private async attachHolding(account: AccountRef, release?: () => void): Promise<Live> {
-    const env = {
-      ...(await prepare(this.workDir, account, this.spec.sessionId, this.runAs)),
+    const prepared = await prepare(this.workDir, account, this.spec.sessionId, this.runAs, {
+      // A side chat's fork: in the home of the parent's Codex thread, which it forks.
+      thread: codexThreadId(this.forkFrom ?? savedResume(this.saved, this.spec, account)),
+    })
+    const env: typeof prepared = {
+      ...prepared,
+      // The bridges' patches fork the parent's conversation into one of its own (sideStart).
+      ...(this.forkFrom !== undefined ? SIDE_CHAT_ENV : {}),
       ...gitEnv(this.spec.git),
     }
-    // On a cloud computer the teammate has its own browser, signed in where a person signed it in.
-    // It starts at the first browser tool call (browserUsed), not with every turn.
+    // On a cloud computer the teammate uses either its private browser or the thread's shared
+    // browser profile. It starts at the first browser tool call (browserUsed), not with every turn.
     let browserError: string | undefined
-    const browser = this.runAs
-      ? await browserPort(this.spec.teammate.id)
-          .then(async (port) => {
+    const sharedProfile = this.spec.browserProfile ?? null
+    let browserTarget: number | { socket: string } | null = null
+    let credentialBrowser: { port: number; tabsFile: string; runAs?: string } | undefined
+    let mcpCacheTabsFile: string | undefined
+    let hasProfileRelay = false
+    let ensureProfileRelay: (() => Promise<void>) | undefined
+    if (this.runAs) {
+      if (sharedProfile) {
+        try {
+          const port = await browserPort(sharedProfile.id, 'profile')
+          const preparedRelay = await prepareProfileRelay({
+            profileId: sharedProfile.id,
+            sessionId: this.spec.sessionId,
+            teammateUser: this.runAs,
+          })
+          const relayUser = this.runAs
+          const relaySession = this.spec.sessionId
+          let relayStart: Promise<void> | undefined
+          ensureProfileRelay = () => {
+            if (!relayStart) {
+              relayStart = startProfileRelay({
+                profileId: sharedProfile.id,
+                sessionId: relaySession,
+                teammateUser: relayUser,
+                chromePort: port,
+                oneThreadAtATime: sharedProfile.oneThreadAtATime,
+              }).then(
+                () => undefined,
+                (error) => {
+                  relayStart = undefined
+                  throw error
+                },
+              )
+            }
+            return relayStart
+          }
+          this.ensureProfileRelay = ensureProfileRelay
+          hasProfileRelay = true
+          browserTarget = { socket: preparedRelay.socketPath }
+          mcpCacheTabsFile = threadTabsFile(this.runAs, this.spec.sessionId)
+          credentialBrowser = {
+            port,
+            tabsFile: preparedRelay.tabsFile,
+            runAs: preparedRelay.profileUser,
+          }
+        } catch (error) {
+          browserError = errorMessage(error)
+          console.warn(`no shared browser ${sharedProfile.id} for ${this.runAs}: ${browserError}`)
+        }
+      } else {
+        const port = await browserPort(this.spec.teammate.id)
+          .then(async (p) => {
             // In the thread's own network, its loopback is its own: the browser's port is bridged in.
             const net = await threadNet(this.spec.sessionId)
             if (net) await bridgeBrowser(net, this.runAs!)
-            return port
+            return p
           })
           .catch((error) => {
             browserError = errorMessage(error)
             console.warn(`no browser for ${this.runAs}: ${browserError}`)
             return null
           })
-      : null
-    const tabsFile =
-      browser && this.runAs ? threadTabsFile(this.runAs, this.spec.sessionId) : undefined
+        if (port !== null) {
+          browserTarget = port
+          mcpCacheTabsFile = threadTabsFile(this.runAs, this.spec.sessionId)
+          credentialBrowser = { port, tabsFile: mcpCacheTabsFile }
+        }
+      }
+    }
+    const tabsFile = mcpCacheTabsFile
     const libraryDir = await this.context.libraryDir(this.spec.teammate.id)
     // Memory loads through the harness's own instruction file: each memory's core, and its
     // topics as files beside it, read when the work touches them.
@@ -2716,53 +3190,116 @@ export class HarnessThread {
       this.workDir,
     )
     this.loaded = memoryKeys(memory)
-    await writeMemoryFiles(this.workDir, threadTopicFiles(memory, this.spec), this.runAs).catch(
-      (error) => console.warn(`could not write memory topics: ${errorMessage(error)}`),
-    )
+    // A side chat works in its parent's folder: the instructions, memory and skills there are its
+    // parent's, which it keeps, and writes only where they are missing (writeInstructions' keep).
+    const side = !!this.spec.side
     const text = instructions(
       this.spec,
       memory,
       libraryDir,
-      tabsFile
+      browserTarget
         ? { ready: true }
         : { ready: false, ...(browserError ? { error: browserError } : {}) },
     )
-    await writeInstructions(this.workDir, this.spec, text, this.runAs).catch((error) =>
-      console.warn(`could not write instructions: ${errorMessage(error)}`),
+    const wrote = await writeInstructions(this.workDir, this.spec, text, this.runAs, side).catch(
+      (error) => {
+        console.warn(`could not write instructions: ${errorMessage(error)}`)
+        return true
+      },
     )
     // Skills through the harness's own skills folder: Brigade's, then the workspace's.
     const skills = [...builtinSkills(this.spec, libraryDir), ...(this.spec.skills ?? [])]
-    await writeSkills(this.workDir, this.spec, skills, this.context.skillFile, this.runAs).catch(
-      (error) => console.warn(`could not write skills: ${errorMessage(error)}`),
-    )
+    if (!side || wrote) {
+      await writeMemoryFiles(this.workDir, threadTopicFiles(memory, this.spec), this.runAs).catch(
+        (error) => console.warn(`could not write memory topics: ${errorMessage(error)}`),
+      )
+      await writeSkills(this.workDir, this.spec, skills, this.context.skillFile, this.runAs).catch(
+        (error) => console.warn(`could not write skills: ${errorMessage(error)}`),
+      )
+    }
     const onPi = this.spec.teammate.harness === 'pi'
     const credentials = new ThreadCredentials({
       sessionId: this.spec.sessionId,
       request: this.requestCredential,
       ...(this.runAs ? { runAs: this.runAs } : {}),
-      ...(browser && tabsFile ? { browser: { port: browser, tabsFile } } : {}),
+      ...(credentialBrowser ? { browser: credentialBrowser } : {}),
       readFile: (file) => this.readFile(file, 1024 * 1024, 'A secret file'),
     })
     const computer = this.computerUse()
-    const { agent, tools, specs, apps } = createAgent(
+    // For Codex (which has no bridge-level `lazy` flag for stdio MCP), route browser MCP through
+    // the runner's single shared HTTP hub so turns that never browse spawn zero browser-relay
+    // processes. Falls back transparently to stdio when an older thread helper lacks `browser-mcp`.
+    let browserMcpReg: BrowserMcpRegistration | undefined
+    let browserMcpConfig: Record<string, unknown> | undefined
+    if (browserTarget && tabsFile) {
+      if (onPi) {
+        browserMcpConfig = await piMcpServer(
+          browserMcpServer(browserTarget, tabsFile),
+          this.runAs,
+          this.spec.sessionId,
+        )
+      } else if (this.runAs && this.spec.teammate.harness === 'codex') {
+        const stdioServer = browserMcpServer(browserTarget, tabsFile)
+        const browserMcpCacheDir = join(dirname(this.stateFile), 'browser-mcp')
+        try {
+          const net = await threadNet(this.spec.sessionId)
+          const hubPort = await browserMcpHub.port(browserMcpCacheDir)
+          const bridged = net ? await bridgeBrowserMcp(net, this.runAs, hubPort) : true
+          if (bridged) {
+            const runAs = this.runAs
+            const relayEnv = { ...env, HOME: teammateHome(runAs) }
+            const relayEnsure = ensureProfileRelay
+            browserMcpReg = await browserMcpHub.register({
+              cacheDir: browserMcpCacheDir,
+              tokenKey: this.key,
+              identity: [
+                stdioServer.command,
+                stdioServer.args[0],
+                stdioServer.args[stdioServer.args.length - 1],
+                typeof browserTarget === 'number' ? 'direct' : 'socket',
+              ],
+              ...(relayEnsure ? { beforeStart: relayEnsure } : {}),
+              spawn: async () => {
+                const { file, args } = asTeammate(runAs, net)
+                return spawn(file, [...args, stdioServer.command, ...stdioServer.args], {
+                  cwd: '/',
+                  env: relayEnv,
+                  stdio: ['pipe', 'pipe', 'pipe'],
+                  detached: true,
+                })
+              },
+              stop: (child) => {
+                try {
+                  child.stdin?.end()
+                } catch {}
+                const timer = setTimeout(() => {
+                  if (child.exitCode === null && child.pid) void stopGroup(child.pid, runAs)
+                }, 2_000)
+                timer.unref?.()
+              },
+            })
+            browserMcpConfig = { url: browserMcpReg.url }
+          } else {
+            browserMcpConfig = stdioServer
+          }
+        } catch (error) {
+          console.warn(
+            `browser MCP hub unavailable for ${this.runAs}, falling back to stdio: ${errorMessage(error)}`,
+          )
+          browserMcpConfig = stdioServer
+        }
+      } else {
+        browserMcpConfig = browserMcpServer(browserTarget, tabsFile, {
+          lazy:
+            this.spec.teammate.harness !== 'codex' && this.spec.teammate.harness !== 'antigravity',
+        })
+      }
+    }
+    const { agent, tools, specs, apps, made, model } = createAgent(
       this.spec,
       (call) => this.callWithFiles(call),
       credentials,
-      browser && tabsFile
-        ? {
-            browser: onPi
-              ? await piMcpServer(
-                  browserMcpServer(browser, tabsFile),
-                  this.runAs,
-                  this.spec.sessionId,
-                )
-              : browserMcpServer(browser, tabsFile, {
-                  lazy:
-                    this.spec.teammate.harness !== 'codex' &&
-                    this.spec.teammate.harness !== 'antigravity',
-                }),
-          }
-        : {},
+      browserMcpConfig ? { browser: browserMcpConfig } : {},
       {
         access: this.spec.library,
         folders: this.spec.libraryFolders,
@@ -2774,6 +3311,31 @@ export class HarnessThread {
         renderDesign: (folder, options) =>
           renderDesign(resolvePath(this.workDir, folder), this.runAs, options),
         tools: this.spec.tools,
+        ...(this.context.fetchLibrary
+          ? {
+              fetchFile: (path: string) => this.context.fetchLibrary!(this.spec.teammate.id, path),
+            }
+          : {}),
+        widgets: {
+          check: (input) =>
+            checkWidget(
+              {
+                ...input,
+                ...(input.file ? { file: resolvePath(this.workDir, input.file) } : {}),
+                out: join(this.workDir, '.widget-shots'),
+                name: `widget-${randomBytes(4).toString('hex')}`,
+              },
+              this.runAs,
+            ),
+          readFile: (file, max, what) => this.readFile(file, max, what),
+          upload: (name, bytes) =>
+            this.context.uploadFile({
+              sessionId: this.spec.sessionId,
+              teammateId: this.spec.teammate.id,
+              name,
+              bytes,
+            }),
+        },
       },
       async (request) => {
         const result = await checkout({
@@ -2797,18 +3359,29 @@ export class HarnessThread {
           : result
       },
       async (call) =>
-        reportWithFiles(this.reportsWhenDone(await this.themeFileCall(call)), {
-          read: (file, max) => this.readFile(file, max, 'Files sent with a report'),
-          upload: (name, bytes) =>
-            this.context.uploadFile({
-              sessionId: this.spec.sessionId,
-              teammateId: this.spec.teammate.id,
-              name,
-              bytes,
-            }),
-          send: this.context.callSchedule,
-        }),
+        reportWithFiles(
+          await this.subthreadBranches(this.reportsWhenDone(await this.themeFileCall(call))),
+          {
+            read: (file, max) =>
+              this.readFile(
+                file,
+                max,
+                call.operation.name === 'start_child'
+                  ? 'Files for a sub-thread'
+                  : 'Files sent with a report',
+              ),
+            upload: (name, bytes) =>
+              this.context.uploadFile({
+                sessionId: this.spec.sessionId,
+                teammateId: this.spec.teammate.id,
+                name,
+                bytes,
+              }),
+            send: this.context.callSchedule,
+          },
+        ),
       this.context.preview,
+      this.context.devices,
       this.spec.imageAccount ? (input, signal) => this.makeImage(input, signal) : undefined,
       computer,
       computer
@@ -2820,12 +3393,17 @@ export class HarnessThread {
       this.arrivals,
       (call) => this.openAsk(call),
       onPi
-        ? { instructions: text, skills: piSkills(this.workDir, skills), pi: await loadPi() }
+        ? {
+            instructions: text,
+            skills: piSkills(this.workDir, skills),
+            pi: await loadPi(),
+            endpoint: await endpointOf(this.spec.account),
+          }
         : undefined,
       // Its latest spec's: an agent kept across turns sees a flag changed since it was made.
       () => this.spec.closedApps,
     )
-    const adopt = await this.takeHandedOver(account)
+    const adopt = await this.takeHandedOver(account, browserMcpReg?.url)
     const sandbox = createLocalSandboxSession({
       id: this.key,
       workingDirectory: this.workDir,
@@ -2861,28 +3439,48 @@ export class HarnessThread {
       ...(this.runAs ? { runAs: this.runAs, thread: this.spec.sessionId } : {}),
       // Pi's adapter runs bash in it (its file tools): dash, Ubuntu's sh, refuses that.
       ...(this.spec.teammate.harness === 'pi' ? { shell: 'bash' as const } : {}),
+      ...(await relayedSandbox(account, this.spec.teammate.harness, this.runAs)),
       // The harness the runner before handed over, which this session attaches to: stopped with it.
       ...(adopt.length ? { adopt } : {}),
     })
-    if (release) {
+    if (release || hasProfileRelay || browserMcpReg) {
       const destroy = sandbox.destroy.bind(sandbox)
+      const relayUser = hasProfileRelay ? this.runAs : undefined
+      const relaySession = this.spec.sessionId
+      const mcpReg = browserMcpReg
+      const clearEnsure = ensureProfileRelay
       // Its own object (createLocalSandboxSession), whose type says its methods are read-only.
       ;(sandbox as unknown as { destroy: () => Promise<void> }).destroy = async () => {
         try {
           return await destroy()
         } finally {
-          release()
+          release?.()
+          mcpReg?.dispose()
+          if (clearEnsure && this.ensureProfileRelay === clearEnsure)
+            this.ensureProfileRelay = undefined
+          if (relayUser) await stopProfileRelay(relaySession, relayUser).catch(() => undefined)
         }
       }
     }
     await this.rotateOversizedTranscript()
-    const saved = savedResume(this.saved, this.spec, account)
-    const resume = saved ? withTools(saved, tools) : undefined
-    const session = await agent.createSession({
-      sessionId: this.key,
-      sandboxSession: sandbox,
-      ...(resume ? { resumeFrom: resume as never } : {}),
-    })
+    const saved = this.forkFrom ?? savedResume(this.saved, this.spec, account)
+    const resume = saved
+      ? withTools(
+          this.spec.teammate.harness === 'antigravity' ? antigravityResume(saved) : saved,
+          tools,
+        )
+      : undefined
+    let session: HarnessAgentSession
+    try {
+      session = await agent.createSession({
+        sessionId: this.key,
+        sandboxSession: sandbox,
+        ...(resume ? { resumeFrom: resume as never } : {}),
+      })
+    } catch (error) {
+      browserMcpReg?.dispose()
+      throw error
+    }
     // A Google account removed while the session started (account.remove): it does not go on.
     if (account.provider === 'antigravity' && isRemoved(account.id)) {
       await session.destroy().catch(() => undefined)
@@ -2897,8 +3495,13 @@ export class HarnessThread {
         sandbox,
         account,
         credentials,
+        ...(!this.runAs && env.CODEX_HOME && account.source === 'machine'
+          ? { codexHome: env.CODEX_HOME }
+          : {}),
         harness: this.spec.teammate.harness,
-        made: agentKey(this.spec),
+        made,
+        ...(model ? { model } : {}),
+        ...(browserMcpReg ? { browserMcpUrl: browserMcpReg.url } : {}),
       },
       specs,
       resume,
@@ -3041,9 +3644,26 @@ export class HarnessThread {
     })
   }
 
+  /**
+   * A side chat's parent's saved state on this computer (sideStart): the same teammate's, named as
+   * that thread names it (the thread alone for its starting teammate).
+   */
+  private async parentState(spec: ThreadSpec): Promise<SavedState | undefined> {
+    if (!spec.side) return undefined
+    const { parentId, starter } = spec.side
+    const key = starter ? parentId : `${parentId}-${spec.teammate.id}`
+    return readFile(join(dirname(this.stateFile), `${key}.json`), 'utf8').then(
+      (text) => {
+        const parsed = JSON.parse(text) as SavedState
+        return parsed.accountId ? parsed : undefined
+      },
+      () => undefined,
+    )
+  }
+
   private async load() {
     if (this.saved) return
-    this.saved = await readFile(this.stateFile, 'utf8').then(
+    const read = await readFile(this.stateFile, 'utf8').then(
       (text) => {
         const parsed = JSON.parse(text) as SavedState & { type?: string }
         // State written before accounts existed held only the resume payload.
@@ -3053,12 +3673,17 @@ export class HarnessThread {
       },
       () => undefined,
     )
+    // Loaded meanwhile by another caller (a decision's settleHeld beside a turn): theirs stands,
+    // with any change made to it since.
+    if (this.saved) return
+    this.saved = read
     for (const { toolCallId, ...call } of [
       ...(this.saved?.waiting ?? []),
       ...(this.saved?.handedOver?.calls ?? []),
     ])
       if (!this.toolCalls.has(toolCallId)) this.toolCalls.set(toolCallId, call)
     for (const [id, text] of this.saved?.handedOver?.texts ?? []) this.texts.set(id, text)
+    for (const [raw, id] of this.saved?.handedOver?.textIds ?? []) this.textIds.set(raw, id)
     for (const [id, text] of this.saved?.handedOver?.reasoning ?? []) this.reasoning.set(id, text)
     for (const { approvalId, ...call } of this.saved?.approvals ?? [])
       if (!this.approvals.has(approvalId)) this.approvals.set(approvalId, call)
@@ -3084,6 +3709,49 @@ export class HarnessThread {
     const saved = this.saving.then(write, write)
     this.saving = saved.catch(() => undefined)
     return saved
+  }
+
+  /**
+   * A call whose tool said it still waits for a person (the connection dropped while it waited):
+   * kept, for a new session to be told it (handoff). Its tool and input are its start's.
+   */
+  private noteHeld(event: AgentEvent) {
+    if (event.type === 'tool.started') {
+      this.started.set(event.toolCallId, { toolName: event.toolName, input: event.input })
+      return
+    }
+    if (event.type !== 'tool.finished') return
+    const call = this.started.get(event.toolCallId)
+    this.started.delete(event.toolCallId)
+    const ticketId = call && event.isError ? stillWaiting(event.output) : undefined
+    if (!call || !ticketId) return
+    if (!this.saved) this.saved = { accountId: this.spec.account.id, transcript: [] }
+    this.saved.held = keepHeld(this.saved.held, {
+      toolCallId: event.toolCallId,
+      toolName: call.toolName,
+      input: call.input,
+      at: event.at,
+      ticketId,
+    })
+    void this.persist().catch((error) =>
+      console.warn(`could not save thread state: ${errorMessage(error)}`),
+    )
+  }
+
+  /**
+   * A person decided a held call's ticket (thread.settle): its note goes, and the thread's
+   * message with the decision says what to do now (a credential's approval asks for the call
+   * again, which the note would forbid).
+   */
+  async settleHeld(ticketId: string) {
+    await this.load()
+    if (!this.saved) return
+    const left = (this.saved.held ?? []).filter((h) => h.ticketId !== ticketId)
+    if (left.length) this.saved.held = left
+    else delete this.saved.held
+    // Written even when the note was gone already: a decision sent again after a write that
+    // failed finds it gone from memory, still on disk, where a restart would read it back.
+    await this.persist()
   }
 
   private remember(role: 'user' | 'assistant', text: string) {
@@ -3166,6 +3834,25 @@ export class HarnessThread {
     }
   }
 
+  /**
+   * A sub-thread's branches (start_child's `repos`), pushed to GitHub before it starts, so that it
+   * finds them wherever it runs (docs/sub-threads.md). One that cannot be (uncommitted changes, a
+   * branch nowhere) refuses the call, saying why.
+   */
+  private async subthreadBranches(call: Parameters<ScheduleCaller>[0]) {
+    const { operation } = call
+    if (operation.name !== 'start_child' || !operation.repos?.length) return call
+    for (const repo of operation.repos)
+      await pushForSubthread({
+        spec: this.spec,
+        workDir: this.workDir,
+        ...(this.runAs ? { runAs: this.runAs } : {}),
+        repository: repo.repository,
+        branch: repo.branch,
+      })
+    return call
+  }
+
   private reportsWhenDone(call: Parameters<ScheduleCaller>[0]) {
     const waits = call.operation.name === 'report' ? reportWaitsFor(this.background) : undefined
     if (waits) throw new Error(waits)
@@ -3191,11 +3878,28 @@ export class HarnessThread {
  * The working directory and harness environment for an account: on a cloud
  * computer the teammate's own Linux user, home and private config directory.
  */
-async function prepare(workDir: string, account: AccountRef, sessionId: string, runAs?: string) {
+async function prepare(
+  workDir: string,
+  account: AccountRef,
+  sessionId: string,
+  runAs?: string,
+  /**
+   * The machine's own Codex login: the Codex thread the session resumes, whose home it keeps
+   * (machineCodexEnv), or the home to run in, as the thread's running session does (sideReply).
+   */
+  codex: { thread?: string } | { home: string | undefined } = {},
+) {
   if (!runAs) {
     await mkdir(workDir, { recursive: true })
+    const codexHome =
+      account.provider === 'codex' && account.source === 'machine'
+        ? 'home' in codex
+          ? codex.home
+          : await machineCodexEnv(codex.thread)
+        : undefined
     return harnessEnv({
       ...accountEnv(account),
+      ...codexHomeEnv(codexHome),
       ...(account.provider === 'antigravity'
         ? await antigravityEnv({ account, accountDir: accountDir(account), home: homedir() })
         : {}),
@@ -3204,6 +3908,18 @@ async function prepare(workDir: string, account: AccountRef, sessionId: string, 
   }
   await ensureUser(runAs)
   await execFileAsync('sudo', ['-n', '-u', runAs, 'mkdir', '-p', workDir], { cwd: '/' })
+  // An OpenRouter key: Pi reads it in the runner (pi.ts), so nothing of the account goes to the
+  // teammate, neither a linked folder nor its key.
+  if (account.provider === 'openrouter' || account.provider === 'endpoint') {
+    if (account.source !== 'brigade')
+      throw new Error('Only accounts signed in through Brigade can run on a cloud computer')
+    return harnessEnv({
+      ...(await containerEnv(runAs, sessionId)),
+      HOME: teammateHome(runAs),
+      USER: runAs,
+      LOGNAME: runAs,
+    })
+  }
   if (account.provider === 'antigravity') {
     // No shared bridge nor linked config folder: its login is copied into the teammate's own.
     if (account.source !== 'brigade')
@@ -3228,6 +3944,18 @@ async function prepare(workDir: string, account: AccountRef, sessionId: string, 
     USER: runAs,
     LOGNAME: runAs,
   })
+}
+
+/**
+ * A sandbox's setup for AI included's account under Claude Code or Codex (harness/included.ts):
+ * its relay, and on a cloud computer the harness's bridge (prepare installs none for an OpenRouter
+ * account) and the tunnel into the thread's network. Nothing for any other account or harness.
+ */
+async function relayedSandbox(account: AccountRef, harness: string, runAs?: string) {
+  const relayed = relayedHarness(account, harness)
+  if (!relayed) return {}
+  if (runAs) await useSharedBridge(runAs, relayed === 'codex' ? 'codex' : 'claude-code')
+  return { setup: includedSetup(relayed, runAs ? teammateHome(runAs) : undefined) }
 }
 
 /** Most a teammate saves to the library in one call. */
@@ -3299,6 +4027,27 @@ async function renderDesign(
   return JSON.parse(stdout) as ShotResult
 }
 
+const WIDGET_CHECK = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  `widget-check${extname(fileURLToPath(import.meta.url))}`,
+)
+
+/** Check a widget with the computer's Chrome, as the teammate (widget-check.ts). */
+async function checkWidget(input: WidgetCheckInput, runAs?: string): Promise<WidgetCheckResult> {
+  const args = [WIDGET_CHECK, JSON.stringify(input)]
+  const { stdout } = await execFileAsync(
+    runAs ? 'sudo' : process.execPath,
+    runAs ? ['-n', '-u', runAs, process.execPath, ...args] : args,
+    { cwd: '/', timeout: 120_000, maxBuffer: 1024 * 1024 },
+  ).catch((error: { stderr?: string } & Error) => {
+    throw new Error(
+      `Could not check the widget: ${(error.stderr || errorMessage(error)).trim().slice(0, 1000)}`,
+    )
+  })
+  return JSON.parse(stdout) as WidgetCheckResult
+}
+
 /** The files under a folder, as the teammate on a cloud computer: paths relative to it. */
 async function listAs(folder: string, runAs?: string): Promise<string[]> {
   const dir = folder.replace(WINDOWS ? /[\\/]+$/ : /\/+$/, '')
@@ -3366,20 +4115,34 @@ async function runHolding(input: Parameters<typeof runOnce>[0], signal: AbortSig
     // Its prompt is read once: a one-hour cache write costs twice the input, a five-minute one 1.25 times.
     CLAUDE_CODE_PROMPT_CACHE_TTL: '5m',
   }
-  // A Pi teammate's runs go to its login's own CLI (cliOf), as before Pi.
+  // A Pi teammate's runs go to its login's own CLI (cliOf), as before Pi; on an API key, Pi.
   const teammate = cliOf(spec.teammate)
   const codex = teammate.harness === 'codex'
   const settings = { auth: {} }
   const agent = new HarnessAgent({
     harness:
-      teammate.harness === 'antigravity'
-        ? createAntigravityHarness({ mcpServers: {} })
-        : codex
-          ? createCodex({ ...settings, codexConfig: CODEX_SETTINGS })
-          : createClaudeCode(settings),
+      teammate.harness === 'pi'
+        ? createPiHarness({
+            pi: await loadPi(),
+            account: spec.account,
+            effort: undefined,
+            mcpServers: {},
+            skills: [],
+            ...(spec.account.provider === 'endpoint'
+              ? { endpoint: await endpointOf(spec.account) }
+              : {}),
+          })
+        : teammate.harness === 'antigravity'
+          ? createAntigravityHarness({ mcpServers: {} })
+          : codex
+            ? createCodex({ ...settings, codexConfig: CODEX_SETTINGS })
+            : createClaudeCode(settings),
     tools: {},
     ...(input.noTools ? { activeTools: [] } : {}),
-    ...(input.model ? { model: input.model } : withModel(teammate)),
+    // AI included under Claude Code or Codex runs its one model whatever the run asks (withModel).
+    ...(input.model && !relayedHarness(spec.account, teammate.harness)
+      ? { model: teammate.harness === 'pi' ? piModel(spec.account, input.model) : input.model }
+      : withModel(teammate, spec.account)),
     // Nothing to do but answer; Codex cannot ask, so it gets an empty directory.
     permissionMode: codex ? 'allow-all' : 'allow-reads',
     sandboxConfig: { workDir: '.' },
@@ -3390,6 +4153,7 @@ async function runHolding(input: Parameters<typeof runOnce>[0], signal: AbortSig
     port: await freePort(),
     env,
     ...(runAs ? { runAs, thread: spec.sessionId } : {}),
+    ...(await relayedSandbox(spec.account, teammate.harness, runAs)),
   })
   const session = await agent.createSession({
     sessionId: `${spec.sessionId}-${purpose}-${Date.now()}`,
@@ -3399,10 +4163,21 @@ async function runHolding(input: Parameters<typeof runOnce>[0], signal: AbortSig
     // A Google account removed while the run started (account.remove): it does not go on.
     if (spec.account.provider === 'antigravity') refuseRemoved(spec.account)
     let text = ''
-    const mapper = new EventMapper((event) => {
-      if (event.type === 'message.done') text = event.text
-      reportRunUsage(event, { ...input.usage, accountId: spec.account.id })
-    })
+    const mapper = new EventMapper(
+      (event) => {
+        if (event.type === 'message.done') text = event.text
+        reportRunUsage(event, { ...input.usage, accountId: spec.account.id })
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      spec.account.provider === 'antigravity',
+    )
     const result = await agent.stream({ session, prompt: input.prompt, abortSignal: signal })
     for await (const part of result.fullStream) mapper.map(part)
     if (mapper.exhausted) throw new Error('The account is out of usage')
@@ -3435,12 +4210,15 @@ export async function generateImage(input: {
   teammateId?: string
 }): Promise<{ savedPath: string; prompt?: string }> {
   const { account, runAs } = input
+  // AI included runs no image model: its relay takes only the included model's Responses calls.
+  if (isIncluded(account))
+    throw new Error('AI included cannot generate images: pick a ChatGPT account')
   // Its own empty folder: Codex runs without asking, and has nothing of the thread's to change.
   const dir = join(input.workDir, '.codex-image')
   const env = await prepare(dir, account, input.sessionId, runAs)
   const agent = new HarnessAgent({
     harness: createCodex({ auth: {}, codexConfig: CODEX_SETTINGS }),
-    model: CODEX_DEFAULT_MODEL,
+    model: codexDefaultFor(account.id),
     tools: {},
     permissionMode: 'allow-all',
     sandboxConfig: { workDir: '.' },

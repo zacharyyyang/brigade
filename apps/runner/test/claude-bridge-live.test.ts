@@ -18,7 +18,7 @@ const note = (what) => appendFileSync(process.env.FAKE_SDK_RECORD, JSON.stringif
 let queries = 0
 export function query({ prompt, options }) {
   const id = ++queries
-  note({ what: 'query', id, resume: options.resume ?? null, continue: options.continue ?? null })
+  note({ what: 'query', id, resume: options.resume ?? null, continue: options.continue ?? null, toolAliases: options.toolAliases ?? null })
   let client
   async function* run() {
     const base = { session_id: 'fake-session', usage: { input_tokens: 1, output_tokens: 1 } }
@@ -221,11 +221,15 @@ test("the host's tools cross once: a later turn sends only their hash, and a new
       home,
       prompts: ['call linear_whoami', 'call linear_whoami'],
     })
-    assert.equal(record.filter((r) => r.what === 'query').length, 2)
+    const queries = record.filter((r) => r.what === 'query')
+    assert.equal(queries.length, 2)
     assert.deepEqual(
       record.filter((r) => r.what === 'tool').map((r) => JSON.parse(r.result)),
       ['answer 1', 'answer 2'],
     )
+    // The turn that sent only the hash still aliases the bare tool name, as the first did.
+    assert.ok(queries[0]!.toolAliases?.linear_whoami, JSON.stringify(queries[0]))
+    assert.deepEqual(queries[1]!.toolAliases, queries[0]!.toolAliases)
     // The last start message the bridge got had the hash, and no tools.
     const runs = join(home, '.ai-sdk-harness', '.agent-runs')
     const [run] = await readdir(runs)

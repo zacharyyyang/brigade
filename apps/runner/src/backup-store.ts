@@ -65,6 +65,14 @@ export class BackupStore {
     return this.get(teammatePath(teammateId, kind), file)
   }
 
+  async putBrowserProfile(profileId: string, file: string) {
+    await this.put(browserProfilePath(profileId), file, (size) => ({ size }))
+  }
+
+  async getBrowserProfile(profileId: string, file: string) {
+    return this.get(browserProfilePath(profileId), file)
+  }
+
   async putLogin(accountId: string, login: AccountLogin) {
     const response = await this.request(loginPath(accountId), {
       method: 'PUT',
@@ -169,6 +177,8 @@ const folderPath = (name: FolderName, path: string) =>
   `/runner/folders/${encodeURIComponent(name.sessionId)}/${encodeURIComponent(name.teammateId)}${path}`
 const teammatePath = (teammateId: string, kind: TeammateBackupKind) =>
   `/runner/computer/teammates/${encodeURIComponent(teammateId)}/${kind}`
+const browserProfilePath = (profileId: string) =>
+  `/runner/computer/browser-profiles/${encodeURIComponent(profileId)}/browser`
 const loginPath = (accountId: string) =>
   `/runner/computer/accounts/${encodeURIComponent(accountId)}/login`
 

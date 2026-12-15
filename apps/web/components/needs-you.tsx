@@ -13,10 +13,11 @@ import {
   type QuestionAnswer,
   type TicketAnswer,
 } from '@brigade/contracts'
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { TeammateAvatar, useDashboard } from '@/components/dashboard'
+import { HarnessLogo } from '@/components/harness-logo'
 import { PlaybookApprovals } from '@/components/playbook-approvals'
 import { PullCard } from '@/components/pull-card'
 import {
@@ -29,15 +30,24 @@ import { useThreadPanel } from '@/components/thread-panel'
 import { resolvedLabel, TicketRow } from '@/components/ticket-row'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Hint } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { clickSettings } from '@/lib/settings-dialog'
 import { wakeLabel } from '@/lib/snooze'
 import {
   api,
+  harnessLabel,
+  mayPromptTicketSession,
+  resumeSummary,
+  resumeUsagePaused,
+  usageLimitProvider,
   waitingItemKey,
+  type Account,
   type ChoiceWaiting,
   type FailedThread,
   type FailingRoutine,
+  type Me,
   type PullWaiting,
   type Ticket,
 } from '@/lib/api'
@@ -223,11 +233,18 @@ type Queue = {
   teammate: { id: string; name: string } | null
 }
 
+/** Paused threads waiting on a provider's usage limit, grouped as one Needs you item. */
+type UsageLimitGroup = {
+  provider: Account['provider']
+  tickets: Ticket[]
+}
+
 /** What one thing waiting can be: exactly one of these. */
 type Kinds = {
   ticket: Ticket
   pull: PullWaiting
   queue: Queue
+  usageLimit: UsageLimitGroup
   choice: ChoiceWaiting
   failed: FailedThread
   routine: FailingRoutine
@@ -241,6 +258,122 @@ type OneOf<T> = {
  * request, choices to pick from, a failed thread or a failing routine.
  */
 type Waiting = { key: string; title: string; from?: string } & OneOf<Kinds>
+
+/**
+ * Threads paused on a provider's usage limit, grouped into one card: one click clears the
+ * out-of-usage mark and resumes all of them in a staggered wave, or dismisses all tickets.
+ */
+function UsageLimitGroupCard({
+  group,
+  me,
+  onAnswer,
+}: {
+  group: UsageLimitGroup
+  me: Me
+  onAnswer: Answer
+}) {
+  const { provider, tickets } = group
+  const label = harnessLabel(provider)
+  const count = tickets.length
+  const resumableCount = tickets.filter(
+    (t) => t.session && !t.session.controlledByMemberId && mayPromptTicketSession(t.session, me),
+  ).length
+  const resets = tickets
+    .map((t) => t.payload.resetsAt)
+    .filter((r): r is string => Boolean(r))
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0]
+  const preview = tickets.slice(0, 3)
+  const rest = tickets.slice(3)
+
+  const threadRow = (t: Ticket) =>
+    t.session ? (
+      <li key={t.id} className="flex min-w-0 items-center gap-1.5 text-sm">
+        <TeammateAvatar teammate={t.session.teammate} className="size-4 shrink-0 text-[0.5rem]" />
+        <span className="shrink-0 font-medium text-foreground">{t.session.teammate.name}</span>
+        <span aria-hidden className="text-muted-foreground">
+          ·
+        </span>
+        <Link
+          href={`/app/threads/${t.session.id}`}
+          className="min-w-0 truncate text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        >
+          {t.session.title}
+        </Link>
+      </li>
+    ) : null
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <From note={`${label} · ${count === 1 ? '1 thread paused' : `${count} threads paused`}`} />
+      <Card className="flex flex-col gap-3 px-4 py-3.5">
+        <div className="flex items-start gap-2.5">
+          <HarnessLogo harness={provider} className="mt-0.5 size-4 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">{label} ran out of usage</div>
+            <p className="text-sm text-muted-foreground">
+              {count === 1 ? '1 thread paused.' : `${count} threads paused.`}{' '}
+              {resets
+                ? `Resets ${new Date(resets).toLocaleString()}.`
+                : 'Upgrade your plan or add an account, then resume them in one click.'}
+            </p>
+          </div>
+        </div>
+        <ul className="flex flex-col gap-1.5">{preview.map(threadRow)}</ul>
+        {rest.length > 0 && (
+          <Collapsible>
+            <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+              <ChevronRight
+                className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
+                aria-hidden
+              />
+              Show {rest.length} more {rest.length === 1 ? 'thread' : 'threads'}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul className="mt-1.5 flex flex-col gap-1.5">{rest.map(threadRow)}</ul>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {resumableCount > 0 && (
+            <Button
+              size="sm"
+              onClick={() => {
+                let summary =
+                  resumableCount === 1 ? 'Resumed 1 thread' : `Resuming ${resumableCount} threads`
+                void onAnswer(summary, async () => {
+                  const result = await resumeUsagePaused({ provider })
+                  summary = resumeSummary(result)
+                  return result
+                }).catch(() => undefined)
+              }}
+            >
+              <RotateCcw className="size-3.5" aria-hidden />
+              {resumableCount === 1 ? 'Resume thread' : `Resume all ${resumableCount} threads`}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/app/accounts" onClick={(e) => clickSettings(e, '/app/accounts')}>
+              Add account
+            </Link>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              void onAnswer(count === 1 ? 'Dismissed' : `Dismissed ${count}`, async () => {
+                await Promise.all(
+                  tickets.map((t) => api(`/tickets/${t.id}/resolve`, { body: { approved: true } })),
+                )
+              }).catch(() => undefined)
+            }
+          >
+            {count === 1 ? 'Dismiss' : 'Dismiss all'}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  )
+}
 
 /**
  * A failure as one card: what it said, where to look, and the button that starts it again: Try
@@ -394,12 +527,13 @@ export function NeedsYou({
     if (id) setCurrentKey(`playbook:${id}`)
   }, [])
 
-  // A playbook's approvals, by the item they are together.
+  // A playbook's approvals, and a provider's usage-limit pauses, each grouped as one item.
   const queues = new Map<string, Ticket[]>()
+  const usageGroups = new Map<string, Ticket[]>()
   for (const t of tickets) {
-    if (!playbookApprovalOf(t)) continue
     const key = waitingItemKey(t)
-    queues.set(key, [...(queues.get(key) ?? []), t])
+    if (playbookApprovalOf(t)) queues.set(key, [...(queues.get(key) ?? []), t])
+    else if (t.type === 'usage_limit') usageGroups.set(key, [...(usageGroups.get(key) ?? []), t])
   }
 
   const waiting: Waiting[] = [
@@ -421,6 +555,20 @@ export function NeedsYou({
               count: t.playbook?.yours ?? queue.length,
               teammate: t.session?.teammate ?? null,
             },
+          },
+        ]
+      }
+      const usageGroup = usageGroups.get(key)
+      if (usageGroup) {
+        if (usageGroup[0] !== t) return []
+        const provider = usageLimitProvider(t)
+        const count = usageGroup.length
+        return [
+          {
+            key,
+            title: `${harnessLabel(provider)} out of usage · ${count === 1 ? '1 thread paused' : `${count} threads paused`}`,
+            from: harnessLabel(provider),
+            usageLimit: { provider, tickets: usageGroup },
           },
         ]
       }
@@ -588,6 +736,13 @@ export function NeedsYou({
           onEmptied={(label) => done(item, label)}
         />
       </div>
+    ) : item.usageLimit ? (
+      <UsageLimitGroupCard
+        key={item.key}
+        group={item.usageLimit}
+        me={me}
+        onAnswer={answerFor(item)}
+      />
     ) : item.choice ? (
       <ChoiceToMake key={item.key} choice={item.choice} onAnswer={answerFor(item)} />
     ) : item.failed ? (
@@ -657,7 +812,7 @@ export function NeedsYou({
   const others = sent ? items : items.filter((i) => i.key !== current?.key)
   const listed = others.slice(0, LISTED)
   const rest = others.slice(LISTED)
-  const moreTickets = rest.filter((i) => i.ticket || i.queue).length
+  const moreTickets = rest.filter((i) => i.ticket || i.queue || i.usageLimit).length
   const morePulls = rest.filter((i) => i.pull).length
   const moreChoices = rest.filter((i) => i.choice).length
   const moreFailed = rest.length - moreTickets - morePulls - moreChoices

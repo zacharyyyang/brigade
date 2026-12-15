@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { after, before, beforeEach, test } from 'node:test'
+import { after, before, beforeEach, mock, test } from 'node:test'
 import pg from 'pg'
 
 // A cloud computer marked running whose runner stays away, on a machine boat no longer saves, is
@@ -71,6 +71,14 @@ const boat = {
   refuseStop: new Set<string>(),
   /** Sandboxes whose next stop fails on the way (a 503), once. */
   failStopOnce: new Set<string>(),
+  /** By sandbox: what its machine answers a command; boat cannot reach it unless said. */
+  answers: new Map<string, { exitCode: number; stdout: string; until?: Promise<void> }>(),
+  /** The commands machines with an answer ran. */
+  ran: [] as { sandbox: string; command: string }[],
+  /** Sandboxes whose next resume fails (a 400), once: brought up all the same, or left down. */
+  refuseResumeOnce: new Map<string, 'up' | 'down'>(),
+  /** Called as a resume is refused, before boat answers. */
+  onRefusedResume: null as ((sandbox: string) => void) | null,
 }
 const longAgo = () => new Date(Date.now() - 2 * 60 * MIN)
 const conflict = (code: string) =>
@@ -119,7 +127,14 @@ Object.assign(BoatApi.prototype, {
   },
   resume: async ({ sandboxId }: { sandboxId: string }) => {
     boat.resumes.push(sandboxId)
-    boat.states.delete(sandboxId)
+    const refused = boat.refuseResumeOnce.get(sandboxId)
+    boat.refuseResumeOnce.delete(sandboxId)
+    if (refused !== 'down') boat.states.delete(sandboxId)
+    if (refused) boat.onRefusedResume?.(sandboxId)
+    if (refused)
+      throw Object.assign(new Error('Response returned an error code'), {
+        response: new Response('bad request', { status: 400 }),
+      })
     return {}
   },
   recover: async ({ sandboxId }: { sandboxId: string }) => {
@@ -133,9 +148,19 @@ Object.assign(BoatApi.prototype, {
     boat.creates.push(sandboxId)
     return { sandbox: { id: sandboxId, state: 'ready' } }
   },
-  command: async ({ sandboxId }: { sandboxId: string }) => {
+  command: async ({
+    sandboxId,
+    commandRequest,
+  }: {
+    sandboxId: string
+    commandRequest: { command: string }
+  }) => {
     boat.commands.push(sandboxId)
-    throw new Error('the sandbox agent is not reachable')
+    const answer = boat.answers.get(sandboxId)
+    if (!answer) throw new Error('the sandbox agent is not reachable')
+    boat.ran.push({ sandbox: sandboxId, command: commandRequest.command })
+    await answer.until
+    return { exitCode: answer.exitCode, stdout: answer.stdout, stderr: '' }
   },
 })
 
@@ -155,6 +180,7 @@ const {
 } = await import('../src/runner-away.js')
 type RunnerAway = import('../src/runner-away.js').RunnerAway
 const { computerProblem } = await import('../src/ops/checks.js')
+const { onFailureError } = await import('../src/ops/failures.js')
 const { AUTOMATIC_REPLACEMENT, drive, replaceAutomatically } =
   await import('../src/cloud-replace.js')
 const { localHub } = await import('../src/hub/memory-host.js')
@@ -478,6 +504,102 @@ test(
   },
 )
 
+test(
+  'a runner whose install a restore broke is installed again, at most once an hour, and the team told',
+  { skip },
+  async () => {
+    const computer = await runningComputer(30)
+    const sandbox = sandboxOf(computer)
+    const hub = localHub(workspaceId)
+    // Dec 4: its wrapper gone after a resume, boat went on saving the disk and running commands.
+    hub.runnerAway(computer.id, Date.now() - 10 * MIN)
+    savedAgo(computer, 1)
+    boat.answers.set(sandbox, { exitCode: 0, stdout: 'reinstalling\nreinstalled\n' })
+    const told: string[] = []
+    onFailureError((kind, error) => {
+      if (error.message.includes(computer.id)) told.push(kind)
+    })
+    const started = (n: number) => boat.ran.filter((r) => r.sandbox === sandbox).length >= n
+    const check = async (n: number) => {
+      hub.touch(computer.id)
+      await inHub(() => cloud.checkIdle(computer))
+      for (let i = 0; i < 200 && !started(n); i++)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      // Its answer handled: the failure noted, the audit written.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return boat.ran.filter((r) => r.sandbox === sandbox)[n - 1]?.command ?? ''
+    }
+    const now = Date.now()
+    mock.timers.enable({ apis: ['Date'], now })
+    try {
+      assert.match(await check(1), /^if \[ 1 = 0 \]/m)
+      assert.deepEqual(told, ['cloud:runner-reinstalled'])
+      const audited = await prisma.auditEntry.count({
+        where: { organizationId, action: 'runner.reinstalled', targetId: computer.id },
+      })
+      assert.equal(audited, 1)
+      // Still away 10 minutes later: its service started again, its install not touched.
+      boat.answers.set(sandbox, { exitCode: 0, stdout: '' })
+      mock.timers.setTime(now + 10 * MIN)
+      assert.match(await check(2), /^if \[ 0 = 0 \]/m)
+      // An hour after: may be installed again; this time it fails, and the team hears of that.
+      boat.answers.set(sandbox, { exitCode: 1, stdout: 'reinstalling\n' })
+      mock.timers.setTime(now + 70 * MIN)
+      assert.match(await check(3), /^if \[ 1 = 0 \]/m)
+      assert.deepEqual(told, ['cloud:runner-reinstalled', 'cloud:runner-reinstall-failed'])
+      // Tried, though failed: held back for the next hour too.
+      boat.answers.set(sandbox, { exitCode: 0, stdout: '' })
+      mock.timers.setTime(now + 80 * MIN)
+      assert.match(await check(4), /^if \[ 0 = 0 \]/m)
+    } finally {
+      mock.timers.reset()
+      boat.answers.delete(sandbox)
+    }
+  },
+)
+
+test('a reinstall boat has not finished is not joined by another start', { skip }, async () => {
+  const computer = await runningComputer(30)
+  const sandbox = sandboxOf(computer)
+  const hub = localHub(workspaceId)
+  hub.runnerAway(computer.id, Date.now() - 10 * MIN)
+  savedAgo(computer, 1)
+  let finish = () => {}
+  const until = new Promise<void>((resolve) => (finish = resolve))
+  boat.answers.set(sandbox, { exitCode: 0, stdout: 'reinstalling\nreinstalled\n', until })
+  const ran = () => boat.ran.filter((r) => r.sandbox === sandbox).length
+  const now = Date.now()
+  mock.timers.enable({ apis: ['Date'], now })
+  try {
+    hub.touch(computer.id)
+    await inHub(() => cloud.checkIdle(computer))
+    for (let i = 0; i < 200 && ran() < 1; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(ran(), 1)
+    // 6 minutes on, boat still running the install (a command may take 10): no second one.
+    mock.timers.setTime(now + 6 * MIN)
+    hub.touch(computer.id)
+    await inHub(() => cloud.checkIdle(computer))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(ran(), 1)
+    finish()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // Once it ended, the next minute's check may start it again (here, only start it).
+    boat.answers.set(sandbox, { exitCode: 0, stdout: '' })
+    mock.timers.setTime(now + 12 * MIN)
+    hub.touch(computer.id)
+    await inHub(() => cloud.checkIdle(computer))
+    for (let i = 0; i < 200 && ran() < 2; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(ran(), 2)
+    assert.match(boat.ran.filter((r) => r.sandbox === sandbox)[1]!.command, /^if \[ 0 = 0 \]/m)
+  } finally {
+    finish()
+    mock.timers.reset()
+    boat.answers.delete(sandbox)
+  }
+})
+
 test('a machine boat still saves is left as it is, its runner away or not', { skip }, async () => {
   const computer = await runningComputer(60)
   const hub = localHub(workspaceId)
@@ -689,6 +811,79 @@ test('an old VM being replaced is never started again', { skip }, async () => {
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.ok(!boat.resumes.includes(sandbox))
   assert.equal(await statusOf(computer.id), 'running')
+})
+
+// On Dec 14 and 15, a start's wait for boat ran out while boat brought the workspace computer up:
+// marked down (a critical alert) though it was up minutes later. Up at boat once its start
+// failed, it is running, and its runner's hello or the idle check takes it from there.
+test(
+  'a start that fails while boat brings the computer up leaves it running',
+  { skip },
+  async () => {
+    const computer = await runningComputer(30)
+    await prisma.computer.update({ where: { id: computer.id }, data: { status: 'stopped' } })
+    const sandbox = sandboxOf(computer)
+    boat.states.set(sandbox, 'archived')
+    boat.refuseResumeOnce.set(sandbox, 'up')
+    await inHub(() => cloud.ensureRunning(computer.id))
+    for (let i = 0; i < 100 && (await statusOf(computer.id)) === 'starting'; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.ok(boat.resumes.includes(sandbox))
+    assert.equal(await statusOf(computer.id), 'running')
+    // Still down at boat once its start failed: in error, as before.
+    const other = await runningComputer(30)
+    await prisma.computer.update({ where: { id: other.id }, data: { status: 'stopped' } })
+    boat.states.set(sandboxOf(other), 'archived')
+    boat.refuseResumeOnce.set(sandboxOf(other), 'down')
+    await inHub(() => cloud.ensureRunning(other.id))
+    assert.equal(await until(other.id, 'error'), 'error')
+  },
+)
+
+// Review of the change above: a stop while its start's failure asks boat how the computer is (its
+// plan ended, say) is kept, not overwritten with error.
+test('a stop while a failed start asks boat is kept', { skip }, async () => {
+  const computer = await runningComputer(30)
+  await prisma.computer.update({ where: { id: computer.id }, data: { status: 'stopped' } })
+  const sandbox = sandboxOf(computer)
+  boat.states.set(sandbox, 'archived')
+  boat.refuseResumeOnce.set(sandbox, 'down')
+  let reached!: () => void
+  const asked = new Promise<void>((resolve) => (reached = resolve))
+  let release!: () => void
+  boat.onRefusedResume = (id) => {
+    boat.holding = { sandbox: id, until: new Promise((resolve) => (release = resolve)), reached }
+  }
+  try {
+    await inHub(() => cloud.ensureRunning(computer.id))
+    await asked
+    await prisma.computer.update({ where: { id: computer.id }, data: { status: 'stopped' } })
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(await statusOf(computer.id), 'stopped')
+  } finally {
+    boat.onRefusedResume = null
+  }
+})
+
+// Review: a stop while a start is under way (its plan ended, say) is never undone by its resume.
+test('a computer stopped while its start waits is not resumed', { skip }, async () => {
+  const computer = await runningComputer(30)
+  await prisma.computer.update({ where: { id: computer.id }, data: { status: 'stopped' } })
+  const sandbox = sandboxOf(computer)
+  boat.states.set(sandbox, 'archived')
+  await inHub(() => cloud.ensureRunning(computer.id))
+  // The start's first read of boat waits while the computer is stopped.
+  let reached!: () => void
+  const asked = new Promise<void>((resolve) => (reached = resolve))
+  let release!: () => void
+  boat.holding = { sandbox, until: new Promise((resolve) => (release = resolve)), reached }
+  await asked
+  await prisma.computer.update({ where: { id: computer.id }, data: { status: 'stopped' } })
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.ok(!boat.resumes.includes(sandbox))
+  assert.equal(await statusOf(computer.id), 'stopped')
 })
 
 test('a runner back while boat is asked is left running', { skip }, async () => {

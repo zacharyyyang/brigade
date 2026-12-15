@@ -12,6 +12,15 @@ import type { Outgoing } from '@/components/queued-messages'
  */
 export const inThread = (m: Outgoing) => !m.movingTo && m.state !== 'moving'
 
+/**
+ * Whether this message's failure notice ("Not sent" / "Not delivered") should show now.
+ * One the API refused (`unsent`) failed for sure; one whose confirmation timer ran out
+ * (`failed`) waits until the thread's fresh events are in, so a thread reopened from cache or
+ * reconnecting does not flash red on a message that went through.
+ */
+export const showNotThrough = (m: Outgoing, fresh: boolean) =>
+  m.state === 'unsent' || (m.state === 'failed' && fresh)
+
 const NONE: Outgoing[] = []
 const lists = new Map<string, Outgoing[]>()
 const listeners = new Map<string, Set<() => void>>()

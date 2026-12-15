@@ -79,8 +79,8 @@ test.after(async () => {
 const spec = (sessionId: string) =>
   ({
     sessionId,
-    teammate: { id: 'mark', name: 'Mark', harness: 'claude-code' },
-    teammates: [{ id: 'mark', name: 'Mark', harness: 'claude-code' }],
+    teammate: { id: 'mark', name: 'Mark', harness: 'claude_code' },
+    teammates: [{ id: 'mark', name: 'Mark', harness: 'claude_code' }],
     account: { id: 'acct' },
     attachments: [],
   }) as unknown as ThreadSpec

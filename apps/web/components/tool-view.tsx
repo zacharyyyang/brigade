@@ -1,5 +1,5 @@
 'use client'
-// A tool (docs/tools.md) beside the page or a thread: its page in a sandboxed
+// A tool (docs/apps.md) beside the page or a thread: its page in a sandboxed
 // frame from the sandbox origin, and the dashboard's side of its bridge
 // (lib/tool-host.ts). What the page asks goes to the API with the person's
 // session; a write to an App and a message to the thread wait for the person
@@ -8,33 +8,49 @@
 // button, by the people allowed to. Ask talks about it with a teammate, as for any
 // library file (components/document-discussion.tsx): in the thread that saved it, else
 // in a new one, its mention in the reply box.
-import { PreviewElement, toolName, type ToolView } from '@brigade/contracts'
 import {
+  PreviewElement,
+  declaredOperations,
+  toolName,
+  type ToolAppNeed,
+  type ToolView,
+} from '@brigade/contracts'
+import {
+  AppWindow,
   ChevronDown,
   ExternalLink,
   KeyRound,
   Library,
   Maximize2,
-  MessageSquare,
   Minimize2,
+  Laptop,
+  SquareArrowOutUpRight,
   SquareMousePointer,
+  Trash2,
   RotateCw,
   TriangleAlert,
-  Wrench,
   X,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { useDashboard } from '@/components/dashboard'
+import { TeammateAvatar, useDashboard } from '@/components/dashboard'
 import { useDocumentDiscussion } from '@/components/document-discussion'
 import {
   libraryDocument,
   MinimizeButton,
   useOptionalDocumentPanel,
 } from '@/components/document-panel'
+import {
+  AskButton,
+  FileHeader,
+  FileKindTile,
+  FloatingBar,
+  HeaderDivider,
+} from '@/components/file-frame'
 import { ProviderTile, providerKind } from '@/components/provider-logo'
-import { SidePanel } from '@/components/side-panel'
+import { ShareButton, useShare } from '@/components/share-button'
+import { SidePanel, useInSideTabs } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -52,10 +68,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
+import { installApp, useInstalledApps } from '@/lib/desktop-apps'
+import { appWindowBridge, desktopBridge } from '@/lib/desktop-bridge'
 import { useElementPicker, type ElementPicker } from '@/lib/element-pickers'
 import { minimizesOnPageChange } from '@/lib/tool-aside'
-import { answer, bridgeRequest, connectPort, isBye, type ToolConfirm } from '@/lib/tool-host'
+import {
+  answer,
+  bridgeRequest,
+  connectPort,
+  isBye,
+  TOOL_FRAME_ALLOW,
+  type ToolConfirm,
+} from '@/lib/tool-host'
 import { cn } from '@/lib/utils'
 
 /** The frame's permissions: as a design's, its CSP the same (src/tools.ts on the API). */
@@ -64,37 +89,28 @@ const SANDBOX =
 
 type Asking = { what: ToolConfirm; resolve: (yes: boolean) => void; channel: number }
 
-export function ToolPanel({
+/**
+ * A tool's page and the dashboard's side of its bridge: its view (address and accounts), its
+ * frame, and what it asks the person to confirm, one at a time. The panel beside a page or a
+ * thread and the window of an installed app (ToolWindow) both hold one.
+ */
+function useToolHost({
   folder,
+  appId,
   threadId,
-  onClose,
-  libraryLink = true,
-  inDocuments = false,
-  hidden = false,
-  onMinimize,
+  setBadge,
 }: {
   folder: string
-  /** Shown beside this thread: its messages go to it. */
+  /** The app it must be (its index.html's id): another one saved at `folder` is refused. */
+  appId?: string
   threadId?: string
-  onClose: () => void
-  /** A button to the tool in the library (not when already there). */
-  libraryLink?: boolean
-  /** Shown by the document panel, which stays open from page to page. */
-  inDocuments?: boolean
-  /**
-   * Kept but not shown (beside a thread while another one shows, components/kept-previews.tsx;
-   * a minimized document): its page stays as it was, not loaded again when it shows.
-   */
-  hidden?: boolean
-  /** In the document panel: folds it into its button, as a document does (⌄, ⌘.). */
-  onMinimize?: () => void
+  /** Where the app has an icon of its own (an installed app's window): its badge. */
+  setBadge?: (count: number) => boolean
 }) {
   const { me } = useDashboard()
   const [view, setView] = useState<ToolView>()
   const [error, setError] = useState<string>()
   const [reload, setReload] = useState(0)
-  const [expanded, setExpanded] = useState(false)
-  const [accountsOpen, setAccountsOpen] = useState(false)
   // What the page asks the person to confirm, one at a time, in order.
   const [asking, setAsking] = useState<Asking[]>([])
   const frame = useRef<HTMLIFrameElement>(null)
@@ -102,27 +118,31 @@ export function ToolPanel({
   const current = useRef<ToolView | undefined>(undefined)
   current.current = view
 
+  const [moved, setMoved] = useState(false)
+  const body = useMemo(() => ({ path: folder, ...(appId && { id: appId }) }), [folder, appId])
   const load = useCallback(async () => {
     try {
-      const next = await api<ToolView>('/tools/view', { body: { path: folder } })
+      const next = await api<ToolView>('/apps/view', { body })
       setView(next)
       setError(undefined)
+      setMoved(false)
       return next
     } catch (e) {
+      setMoved(e instanceof ApiError && e.status === 409)
       setError(e instanceof Error ? e.message : String(e))
       return undefined
     }
-  }, [folder])
+  }, [body])
 
   // The view again (accounts changed) without reloading the page: its address stays.
   const refresh = useCallback(async () => {
     try {
-      const next = await api<ToolView>('/tools/view', { body: { path: folder } })
+      const next = await api<ToolView>('/apps/view', { body })
       setView((was) => (was ? { ...next, url: was.url } : next))
     } catch {
       // The page keeps what it had.
     }
-  }, [folder])
+  }, [body])
 
   useEffect(() => {
     setView(undefined)
@@ -137,6 +157,9 @@ export function ToolPanel({
       new Promise<boolean>((resolve) => setAsking((list) => [...list, { what, resolve, channel }])),
     [],
   )
+
+  const badge = useRef(setBadge)
+  badge.current = setBadge
 
   const target = threadId ?? (view?.thread?.mayPrompt ? view.thread.id : undefined)
   const target_ = useRef(target)
@@ -183,6 +206,7 @@ export function ToolPanel({
             me: { memberId: me.memberId, name: me.user.name },
             api: (path, body) => api(path, { body }),
             confirm: (what) => confirm(what, id),
+            ...(badge.current && { setBadge: badge.current }),
           },
           request,
         ).then((reply) => {
@@ -206,13 +230,66 @@ export function ToolPanel({
     [],
   )
 
+  const first = asking[0]
+  function settle(yes: boolean) {
+    if (!first) return
+    first.resolve(yes)
+    setAsking((list) => list.slice(1))
+  }
+  return {
+    view,
+    error,
+    moved,
+    reload,
+    again: () => setReload((n) => n + 1),
+    refresh,
+    frame,
+    target,
+    first,
+    settle,
+  }
+}
+
+export function ToolPanel({
+  folder,
+  threadId,
+  onClose,
+  libraryLink = true,
+  inDocuments = false,
+  hidden = false,
+  onMinimize,
+}: {
+  folder: string
+  /** Shown beside this thread: its messages go to it. */
+  threadId?: string
+  onClose: () => void
+  /** A button to the tool in the library (not when already there). */
+  libraryLink?: boolean
+  /** Shown by the document panel, which stays open from page to page. */
+  inDocuments?: boolean
+  /**
+   * Kept but not shown (beside a thread while another one shows, components/kept-previews.tsx;
+   * a minimized document): its page stays as it was, not loaded again when it shows.
+   */
+  hidden?: boolean
+  /** In the document panel: folds it into its button, as a document does (⌄, ⌘.). */
+  onMinimize?: () => void
+}) {
+  const { me } = useDashboard()
+  const { view, error, reload, again, refresh, frame, target, first, settle } = useToolHost({
+    folder,
+    threadId,
+  })
+  const [expanded, setExpanded] = useState(false)
+  const tabbed = useInSideTabs()
+  const [accountsOpen, setAccountsOpen] = useState(false)
+  const installed = useInstalledApps()
+  const install = installed && view ? installed.find((a) => a.appId === view.toolId) : undefined
+  const workspace = me.workspaces.find((w) => w.id === me.activeWorkspaceId)
+
   const title = view?.manifest?.title || toolName(folder)
   const slash = folder.lastIndexOf('/')
   const parent = slash >= 0 ? folder.slice(0, slash) : ''
-  const needs = view?.manifest?.apps ?? []
-  const missing = needs.filter((n) => !view?.accounts.some((a) => a.kind === n.kind)).length
-  const changed = view?.accounts.some((a) => a.changed) ?? false
-  const first = asking[0]
   // Its `index.html`, which its mention names. Not beside a thread: that one is already open.
   const toolId = view?.toolId
   const file = useMemo(
@@ -220,6 +297,8 @@ export function ToolPanel({
     [toolId, threadId, folder],
   )
   const discussion = useDocumentDiscussion(file)
+  // Its public link, live for anyone who opens it (docs/apps.md, Public links): its page's.
+  const shareLink = useShare(toolId)
   const documents = useOptionalDocumentPanel()
   // Ask opens a thread as the page: on a wide screen the tool moves to the document panel first,
   // which stays beside it. Below, a panel covers the page: it steps aside for the thread.
@@ -255,15 +334,9 @@ export function ToolPanel({
   // there: a new thread's composer takes no elements until its first message is sent.
   const opensThread = !picker && !threadId && Boolean(discussion && view?.thread?.mayPrompt)
 
-  function settle(yes: boolean) {
-    if (!first) return
-    first.resolve(yes)
-    setAsking((list) => list.slice(1))
-  }
-
   return (
     <SidePanel
-      aria-label={`Tool ${title}`}
+      aria-label={`App ${title}`}
       hidden={hidden}
       onClose={onClose}
       raiseKey={folder}
@@ -274,25 +347,24 @@ export function ToolPanel({
       )}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-nowrap items-center gap-1 border-b px-2 py-1.5">
+        <FileHeader>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="min-w-0 shrink justify-start gap-1.5 px-1.5"
-                tooltip="About this tool"
+                className="h-9 min-w-0 shrink justify-start gap-2 rounded-lg px-1.5"
+                tooltip="About this app"
               >
-                <Wrench aria-hidden className="shrink-0 text-muted-foreground" />
-                <span className="truncate font-semibold">{title}</span>
+                <FileKindTile kind="app" icon={AppWindow} />
+                <span className="truncate text-[0.9375rem] font-semibold">{title}</span>
                 <ChevronDown aria-hidden className="shrink-0 text-muted-foreground" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-80">
               <DropdownMenuLabel className="flex flex-col gap-1.5 font-normal">
                 <span className="text-xs break-words text-muted-foreground">
-                  Tool
+                  App
                   {view?.teammate && ` · by ${view.teammate.name}`}
                   {parent && <span className="font-mono"> · {parent}</span>}
                 </span>
@@ -310,7 +382,7 @@ export function ToolPanel({
               <DropdownMenuSeparator />
               {libraryLink && (
                 <DropdownMenuItem asChild>
-                  <Link href={`/app/library?tool=${encodeURIComponent(folder)}`}>
+                  <Link href={`/app/library?app=${encodeURIComponent(folder)}`}>
                     <Library aria-hidden />
                     Open in the library
                   </Link>
@@ -324,93 +396,79 @@ export function ToolPanel({
                   </a>
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => setReload((n) => n + 1)}>
-                <RotateCw aria-hidden />
-                Reload
-              </DropdownMenuItem>
+              {/* Brigade.app: the app in a window of its own, from its own icon. */}
+              {installed && view && workspace && (
+                <>
+                  <DropdownMenuSeparator />
+                  {install ? (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => void desktopBridge()?.apps?.open(view.toolId)}
+                      >
+                        <SquareArrowOutUpRight aria-hidden />
+                        Open in its own window
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => void desktopBridge()?.apps?.uninstall(view.toolId)}
+                      >
+                        <Trash2 aria-hidden />
+                        Uninstall from this computer
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        void installApp({
+                          appId: view.toolId,
+                          folder: view.folder,
+                          title,
+                          workspace: { id: workspace.id, name: workspace.name },
+                          pane: frame.current,
+                        }).catch(() => undefined)
+                      }
+                    >
+                      <Laptop aria-hidden />
+                      Install as app
+                      <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        Beta
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="flex-1" />
-          {view && select.available && (picker || opensThread) && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-pressed={select.on}
-              aria-label={select.on ? 'Stop selecting' : 'Select an element'}
-              tooltip={
-                select.on
-                  ? 'Stop selecting (Esc)'
-                  : picker
-                    ? 'Select elements in the tool and say what should change on each, then send them together'
-                    : `Select elements in the tool: opens its thread with ${discussion?.teammate?.name ?? 'its teammate'} first`
-              }
-              className={cn(select.on && 'bg-primary/12 text-primary hover:text-primary')}
-              onClick={() => {
-                if (picker) select.set(!select.on)
-                else if (opensThread) void ask()
-              }}
-            >
-              <SquareMousePointer aria-hidden />
-            </Button>
+          {view && <ShareButton key={view.toolId} name={title} link={shareLink} app />}
+          {view && <AccountsButton view={view} onClick={() => setAccountsOpen(true)} />}
+          <HeaderDivider />
+          {onMinimize && !expanded && !tabbed && <MinimizeButton onMinimize={onMinimize} />}
+          {/* In the thread's tabs, their bar expands and closes it. */}
+          {!tabbed && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                tooltip={expanded ? 'Back to the panel' : 'Expand'}
+                aria-label={expanded ? 'Back to the panel' : 'Expand'}
+                className="max-xl:hidden"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onClose}
+                aria-label="Close app"
+              >
+                <X aria-hidden />
+              </Button>
+            </>
           )}
-          {discussion?.teammate && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              tooltip={`Talk about this tool with ${discussion.teammate.name}`}
-              aria-label={`Ask ${discussion.teammate.name}`}
-              onClick={() => void ask()}
-            >
-              <MessageSquare aria-hidden />
-              <span className="max-sm:hidden">Ask {discussion.teammate.name}</span>
-            </Button>
-          )}
-          {needs.length > 0 && (
-            <Button
-              type="button"
-              variant={missing || changed ? 'secondary' : 'ghost'}
-              size="sm"
-              tooltip={
-                changed
-                  ? 'The tool changed: allow its accounts again'
-                  : missing
-                    ? `${missing} App${missing > 1 ? 's' : ''} to attach`
-                    : 'Accounts it uses'
-              }
-              onClick={() => setAccountsOpen(true)}
-            >
-              {changed || missing ? (
-                <TriangleAlert aria-hidden className="text-warning" />
-              ) : (
-                <KeyRound aria-hidden />
-              )}
-              Accounts
-            </Button>
-          )}
-          {onMinimize && !expanded && <MinimizeButton onMinimize={onMinimize} />}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            tooltip={expanded ? 'Back to the panel' : 'Expand'}
-            aria-label={expanded ? 'Back to the panel' : 'Expand'}
-            className="max-xl:hidden"
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClose}
-            aria-label="Close tool"
-          >
-            <X aria-hidden />
-          </Button>
-        </div>
+        </FileHeader>
         {select.on && (
           <p className="flex items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground">
             <SquareMousePointer aria-hidden className="size-4 shrink-0" />
@@ -418,7 +476,9 @@ export function ToolPanel({
             stop.
           </p>
         )}
-        <div className="relative min-h-0 flex-1 bg-background">
+        {/* Room under the app for the bar: over it, the bar would take the clicks meant for the
+            app's own controls at its bottom. */}
+        <div className="relative min-h-0 flex-1 bg-background pb-14">
           {error ? (
             <p className="p-4 text-sm text-muted-foreground">{error}</p>
           ) : view ? (
@@ -428,10 +488,68 @@ export function ToolPanel({
               src={view.url}
               title={title}
               sandbox={SANDBOX}
+              allow={TOOL_FRAME_ALLOW}
               referrerPolicy="no-referrer"
               className="block size-full border-0"
             />
           ) : null}
+          {(view || error) && (
+            <FloatingBar
+              ask={
+                discussion?.teammate && (
+                  <AskButton
+                    label={`Ask ${discussion.teammate.name}`}
+                    icon={
+                      <TeammateAvatar
+                        teammate={discussion.teammate}
+                        className="size-4 text-[0.5rem]"
+                      />
+                    }
+                    tooltip={`Talk about this app with ${discussion.teammate.name}`}
+                    onClick={() => void ask()}
+                  />
+                )
+              }
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="rounded-full"
+                tooltip="Reload"
+                aria-label="Reload"
+                onClick={again}
+              >
+                <RotateCw aria-hidden />
+              </Button>
+              {view && select.available && (picker || opensThread) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-pressed={select.on}
+                  aria-label={select.on ? 'Stop selecting' : 'Select an element'}
+                  tooltip={
+                    select.on
+                      ? 'Stop selecting (Esc)'
+                      : picker
+                        ? 'Select elements in the app and say what should change on each, then send them together'
+                        : `Select elements in the app: opens its thread with ${discussion?.teammate?.name ?? 'its teammate'} first`
+                  }
+                  className={cn(
+                    'rounded-full',
+                    select.on && 'bg-primary/12 text-primary hover:text-primary',
+                  )}
+                  onClick={() => {
+                    if (picker) select.set(!select.on)
+                    else if (opensThread) void ask()
+                  }}
+                >
+                  <SquareMousePointer aria-hidden />
+                </Button>
+              )}
+            </FloatingBar>
+          )}
         </div>
       </div>
       {/* Dialogs open over the whole page, outside the panel: none while it is hidden. What the
@@ -441,6 +559,102 @@ export function ToolPanel({
       )}
       {!hidden && first && <Confirm asking={first} onAnswer={settle} />}
     </SidePanel>
+  )
+}
+
+/** Accounts, when the app asks for Apps: warned while one is missing or the app changed. */
+function AccountsButton({ view, onClick }: { view: ToolView; onClick: () => void }) {
+  const needs = view.manifest?.apps ?? []
+  if (!needs.length) return null
+  const missing = needs.filter((n) => !view.accounts.some((a) => a.kind === n.kind)).length
+  const changed = view.accounts.some((a) => a.changed)
+  return (
+    <Button
+      type="button"
+      variant={missing || changed ? 'secondary' : 'ghost'}
+      size="sm"
+      tooltip={
+        changed
+          ? 'The app changed: allow its accounts again'
+          : missing
+            ? `${missing} account${missing > 1 ? 's' : ''} to attach`
+            : 'Accounts it uses'
+      }
+      onClick={onClick}
+    >
+      {changed || missing ? (
+        <TriangleAlert aria-hidden className="text-warning" />
+      ) : (
+        <KeyRound aria-hidden />
+      )}
+      Accounts
+    </Button>
+  )
+}
+
+/**
+ * An installed app's window (Brigade.app, docs/apps.md): the app alone, its Accounts button and
+ * the confirmations, as in its panel, without the panel's chrome. Its count shows on its own
+ * icon (macOS).
+ */
+export function ToolWindow({
+  folder,
+  appId,
+  onMoved,
+}: {
+  folder: string
+  appId: string
+  /** Another app is at `folder` now (this one moved meanwhile): find it again. */
+  onMoved: () => void
+}) {
+  const setBadge = useCallback((count: number) => {
+    const bridge = appWindowBridge()
+    if (!bridge) return false
+    bridge.apps.setBadge(count)
+    return bridge.info.platform === 'darwin'
+  }, [])
+  const { view, error, moved, reload, refresh, frame, first, settle } = useToolHost({
+    folder,
+    appId,
+    setBadge,
+  })
+  useEffect(() => {
+    if (moved) onMoved()
+  }, [moved, onMoved])
+  const [accountsOpen, setAccountsOpen] = useState(false)
+  const title = view?.manifest?.title || toolName(folder)
+  const needsAccounts = (view?.manifest?.apps?.length ?? 0) > 0
+  useEffect(() => {
+    document.title = title
+  }, [title])
+  return (
+    <main className="flex h-dvh flex-col bg-background" aria-label={`App ${title}`}>
+      {view && needsAccounts && (
+        <div className="flex items-center justify-end gap-1 border-b px-2 py-1.5">
+          <AccountsButton view={view} onClick={() => setAccountsOpen(true)} />
+        </div>
+      )}
+      <div className="relative min-h-0 flex-1">
+        {error ? (
+          <p className="p-4 text-sm text-muted-foreground">{error}</p>
+        ) : view ? (
+          <iframe
+            key={`${view.url}#${reload}`}
+            ref={frame}
+            src={view.url}
+            title={title}
+            sandbox={SANDBOX}
+            allow={TOOL_FRAME_ALLOW}
+            referrerPolicy="no-referrer"
+            className="block size-full border-0"
+          />
+        ) : null}
+      </div>
+      {accountsOpen && view && (
+        <ToolAccounts view={view} onChanged={refresh} onClose={() => setAccountsOpen(false)} />
+      )}
+      {first && <Confirm asking={first} onAnswer={settle} />}
+    </main>
   )
 }
 
@@ -459,8 +673,8 @@ function Confirm({ asking, onAnswer }: { asking: Asking; onAnswer: (yes: boolean
           </DialogTitle>
           <DialogDescription>
             {what.kind === 'write'
-              ? `The tool asks to run ${what.operation} with ${what.account}.`
-              : `The tool asks to send this message to ${what.thread}, in your name.`}
+              ? `The app asks to run ${what.operation} with ${what.account}.`
+              : `The app asks to send this message to ${what.thread}, in your name.`}
           </DialogDescription>
         </DialogHeader>
         {what.kind === 'write' ? (
@@ -497,7 +711,7 @@ function ToolAccounts({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const needs = view.manifest?.apps ?? []
+  const needs = needsByKind(view.manifest?.apps ?? [])
   const changed = view.accounts.some((a) => a.changed)
 
   async function run(path: string, body: unknown) {
@@ -508,6 +722,12 @@ function ToolAccounts({
       await onChanged()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      // Changed since it was shown: shown again as it is now, for the person to look at.
+      if (
+        e instanceof ApiError &&
+        (e.body as { code?: unknown } | undefined)?.code === 'app_changed'
+      )
+        await onChanged().catch(() => undefined)
     } finally {
       setBusy(false)
     }
@@ -519,23 +739,29 @@ function ToolAccounts({
         <DialogHeader>
           <DialogTitle>Accounts</DialogTitle>
           <DialogDescription>
-            Attach accounts only to tools you trust: the tool’s code sees what they return.
+            Attach accounts only to apps you trust: the app’s code sees what they return.
           </DialogDescription>
         </DialogHeader>
         {changed && (
           <div className="flex flex-col gap-2 rounded-md bg-muted p-3 text-sm">
             <p>
-              The tool changed since its accounts were attached: its calls wait until someone who
-              may attach them allows it again.
+              The app changed since its accounts were attached: its calls wait until someone who may
+              attach them allows it again.
             </p>
             <Button
               type="button"
               size="sm"
               className="self-start"
               disabled={busy || !view.mayAttach}
-              onClick={() => void run('/tools/accounts/allow', { path: view.folder })}
+              onClick={() =>
+                void run('/apps/accounts/allow', {
+                  path: view.folder,
+                  id: view.toolId,
+                  revision: view.revision,
+                })
+              }
             >
-              Allow the changed tool
+              Allow the changed app
             </Button>
           </div>
         )}
@@ -571,6 +797,7 @@ function ToolAccounts({
                         {!a.usable && ' · personal: only its owner’s calls use it'}
                         {a.changed && ' · waiting to be allowed again'}
                       </span>
+                      <OperationsLine operations={a.operations} />
                     </span>
                     {view.mayAttach && (
                       <Button
@@ -579,8 +806,9 @@ function ToolAccounts({
                         variant="ghost"
                         disabled={busy}
                         onClick={() =>
-                          void run('/tools/accounts/detach', {
+                          void run('/apps/accounts/detach', {
                             path: view.folder,
+                            id: view.toolId,
                             connectionId: a.connectionId,
                           })
                         }
@@ -595,17 +823,23 @@ function ToolAccounts({
                     key={a.connectionId}
                     className="flex items-center gap-2 rounded-md px-3 py-2 text-sm"
                   >
-                    <span className="min-w-0 flex-1 truncate">{a.account}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{a.account}</span>
+                      <OperationsLine operations={a.operations} />
+                    </span>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() =>
-                        void run('/tools/accounts', {
+                        void run('/apps/accounts', {
                           path: view.folder,
+                          id: view.toolId,
                           connectionId: a.connectionId,
                           access: need.access,
+                          // What it shows: refused once the app changed since.
+                          revision: view.revision,
                         })
                       }
                     >
@@ -615,8 +849,8 @@ function ToolAccounts({
                 ))}
                 {attached.length === 0 && offered.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    No account of {name} you may attach. Connect one in Apps, or ask the member who
-                    connected one.
+                    No account of {name} you may attach. Connect one in Connected apps, or ask the
+                    member who connected one.
                   </p>
                 )}
               </section>
@@ -708,4 +942,42 @@ function useToolSelect(
     [send],
   )
   return { available, on, set }
+}
+
+/**
+ * What an app asks of each App, as attaching an account of it gives it: one entry a kind, however
+ * many app.json lists. It changes things there when one of them does, and may call what the API
+ * lets it call with that account (declaredOperations): any operation when one lists none.
+ */
+function needsByKind(needs: readonly ToolAppNeed[]): ToolAppNeed[] {
+  const kinds = [...new Set(needs.map((n) => n.kind))]
+  return kinds.map((kind) => {
+    const same = needs.filter((n) => n.kind === kind)
+    const why = [...new Set(same.map((n) => n.why).filter((w): w is string => !!w))].join(' ')
+    const operations = declaredOperations(same)
+    return {
+      kind,
+      access: same.some((n) => n.access === 'read_write') ? 'read_write' : 'read',
+      ...(why ? { why } : {}),
+      ...(operations !== undefined ? { operations } : {}),
+    }
+  })
+}
+
+/**
+ * What the app may call with an account, as the API decides it: only the operations its app.json
+ * lists for it, or any of the attachment's access when it lists none for it. Nothing from an API
+ * that does not say.
+ */
+function OperationsLine({ operations }: { operations: string[] | null | undefined }) {
+  if (operations === undefined) return null
+  return (
+    <span className="block text-xs break-words text-muted-foreground">
+      {operations === null
+        ? 'Calls any operation its access allows'
+        : operations.length > 0
+          ? `Only calls ${operations.join(', ')}`
+          : 'Calls none of its operations'}
+    </span>
+  )
 }

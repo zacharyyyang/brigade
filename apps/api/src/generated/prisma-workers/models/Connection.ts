@@ -288,6 +288,7 @@ export type ConnectionWhereInput = {
   grants?: Prisma.GrantListRelationFilter
   calls?: Prisma.ConnectionCallListRelationFilter
   toolAccounts?: Prisma.ToolAccountListRelationFilter
+  leases?: Prisma.ConnectorLeaseListRelationFilter
   replyWatches?: Prisma.ReplyWatchListRelationFilter
   triggers?: Prisma.TriggerListRelationFilter
   subscriptions?: Prisma.SubscriptionListRelationFilter
@@ -321,6 +322,7 @@ export type ConnectionOrderByWithRelationInput = {
   grants?: Prisma.GrantOrderByRelationAggregateInput
   calls?: Prisma.ConnectionCallOrderByRelationAggregateInput
   toolAccounts?: Prisma.ToolAccountOrderByRelationAggregateInput
+  leases?: Prisma.ConnectorLeaseOrderByRelationAggregateInput
   replyWatches?: Prisma.ReplyWatchOrderByRelationAggregateInput
   triggers?: Prisma.TriggerOrderByRelationAggregateInput
   subscriptions?: Prisma.SubscriptionOrderByRelationAggregateInput
@@ -357,6 +359,7 @@ export type ConnectionWhereUniqueInput = Prisma.AtLeast<{
   grants?: Prisma.GrantListRelationFilter
   calls?: Prisma.ConnectionCallListRelationFilter
   toolAccounts?: Prisma.ToolAccountListRelationFilter
+  leases?: Prisma.ConnectorLeaseListRelationFilter
   replyWatches?: Prisma.ReplyWatchListRelationFilter
   triggers?: Prisma.TriggerListRelationFilter
   subscriptions?: Prisma.SubscriptionListRelationFilter
@@ -435,6 +438,7 @@ export type ConnectionCreateInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -465,6 +469,7 @@ export type ConnectionUncheckedCreateInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -495,6 +500,7 @@ export type ConnectionUpdateInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -525,6 +531,7 @@ export type ConnectionUncheckedUpdateInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -714,6 +721,20 @@ export type ConnectionUncheckedUpdateManyWithoutWorkspaceNestedInput = {
   update?: Prisma.ConnectionUpdateWithWhereUniqueWithoutWorkspaceInput | Prisma.ConnectionUpdateWithWhereUniqueWithoutWorkspaceInput[]
   updateMany?: Prisma.ConnectionUpdateManyWithWhereWithoutWorkspaceInput | Prisma.ConnectionUpdateManyWithWhereWithoutWorkspaceInput[]
   deleteMany?: Prisma.ConnectionScalarWhereInput | Prisma.ConnectionScalarWhereInput[]
+}
+
+export type ConnectionCreateNestedOneWithoutLeasesInput = {
+  create?: Prisma.XOR<Prisma.ConnectionCreateWithoutLeasesInput, Prisma.ConnectionUncheckedCreateWithoutLeasesInput>
+  connectOrCreate?: Prisma.ConnectionCreateOrConnectWithoutLeasesInput
+  connect?: Prisma.ConnectionWhereUniqueInput
+}
+
+export type ConnectionUpdateOneRequiredWithoutLeasesNestedInput = {
+  create?: Prisma.XOR<Prisma.ConnectionCreateWithoutLeasesInput, Prisma.ConnectionUncheckedCreateWithoutLeasesInput>
+  connectOrCreate?: Prisma.ConnectionCreateOrConnectWithoutLeasesInput
+  upsert?: Prisma.ConnectionUpsertWithoutLeasesInput
+  connect?: Prisma.ConnectionWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ConnectionUpdateToOneWithWhereWithoutLeasesInput, Prisma.ConnectionUpdateWithoutLeasesInput>, Prisma.ConnectionUncheckedUpdateWithoutLeasesInput>
 }
 
 export type ConnectionCreateNestedOneWithoutReplyWatchesInput = {
@@ -955,6 +976,7 @@ export type ConnectionCreateWithoutWorkspaceInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -984,6 +1006,7 @@ export type ConnectionUncheckedCreateWithoutWorkspaceInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -1042,6 +1065,142 @@ export type ConnectionScalarWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Connection"> | Date | string
 }
 
+export type ConnectionCreateWithoutLeasesInput = {
+  id?: string
+  organizationId: string
+  reach?: $Enums.ConnectionReach
+  inbox?: boolean
+  sendPolicy?: string
+  kind: $Enums.ConnectorKind
+  label: string
+  externalAccount?: string | null
+  externalUrl?: string | null
+  mcpUrl?: string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  status?: $Enums.ConnectionStatus
+  createdByMemberId: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  workspace: Prisma.WorkspaceCreateNestedOneWithoutConnectionsInput
+  app: Prisma.AppCreateNestedOneWithoutConnectionsInput
+  vaultSecret?: Prisma.VaultSecretCreateNestedOneWithoutConnectionInput
+  grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
+  calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
+  toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
+  triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
+  subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
+  attachments?: Prisma.AttachmentCreateNestedManyWithoutConnectionInput
+  mailAddress?: Prisma.MailAddressCreateNestedOneWithoutConnectionInput
+  mailMessages?: Prisma.MailMessageCreateNestedManyWithoutConnectionInput
+}
+
+export type ConnectionUncheckedCreateWithoutLeasesInput = {
+  id?: string
+  organizationId: string
+  workspaceId: string
+  appId: string
+  reach?: $Enums.ConnectionReach
+  inbox?: boolean
+  sendPolicy?: string
+  kind: $Enums.ConnectorKind
+  label: string
+  externalAccount?: string | null
+  externalUrl?: string | null
+  mcpUrl?: string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  status?: $Enums.ConnectionStatus
+  vaultSecretId?: string | null
+  createdByMemberId: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
+  calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
+  toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
+  triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
+  subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
+  attachments?: Prisma.AttachmentUncheckedCreateNestedManyWithoutConnectionInput
+  mailAddress?: Prisma.MailAddressUncheckedCreateNestedOneWithoutConnectionInput
+  mailMessages?: Prisma.MailMessageUncheckedCreateNestedManyWithoutConnectionInput
+}
+
+export type ConnectionCreateOrConnectWithoutLeasesInput = {
+  where: Prisma.ConnectionWhereUniqueInput
+  create: Prisma.XOR<Prisma.ConnectionCreateWithoutLeasesInput, Prisma.ConnectionUncheckedCreateWithoutLeasesInput>
+}
+
+export type ConnectionUpsertWithoutLeasesInput = {
+  update: Prisma.XOR<Prisma.ConnectionUpdateWithoutLeasesInput, Prisma.ConnectionUncheckedUpdateWithoutLeasesInput>
+  create: Prisma.XOR<Prisma.ConnectionCreateWithoutLeasesInput, Prisma.ConnectionUncheckedCreateWithoutLeasesInput>
+  where?: Prisma.ConnectionWhereInput
+}
+
+export type ConnectionUpdateToOneWithWhereWithoutLeasesInput = {
+  where?: Prisma.ConnectionWhereInput
+  data: Prisma.XOR<Prisma.ConnectionUpdateWithoutLeasesInput, Prisma.ConnectionUncheckedUpdateWithoutLeasesInput>
+}
+
+export type ConnectionUpdateWithoutLeasesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  reach?: Prisma.EnumConnectionReachFieldUpdateOperationsInput | $Enums.ConnectionReach
+  inbox?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sendPolicy?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumConnectorKindFieldUpdateOperationsInput | $Enums.ConnectorKind
+  label?: Prisma.StringFieldUpdateOperationsInput | string
+  externalAccount?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mcpUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  status?: Prisma.EnumConnectionStatusFieldUpdateOperationsInput | $Enums.ConnectionStatus
+  createdByMemberId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutConnectionsNestedInput
+  app?: Prisma.AppUpdateOneRequiredWithoutConnectionsNestedInput
+  vaultSecret?: Prisma.VaultSecretUpdateOneWithoutConnectionNestedInput
+  grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
+  calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
+  toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
+  triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
+  subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
+  attachments?: Prisma.AttachmentUpdateManyWithoutConnectionNestedInput
+  mailAddress?: Prisma.MailAddressUpdateOneWithoutConnectionNestedInput
+  mailMessages?: Prisma.MailMessageUpdateManyWithoutConnectionNestedInput
+}
+
+export type ConnectionUncheckedUpdateWithoutLeasesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
+  appId?: Prisma.StringFieldUpdateOperationsInput | string
+  reach?: Prisma.EnumConnectionReachFieldUpdateOperationsInput | $Enums.ConnectionReach
+  inbox?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sendPolicy?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumConnectorKindFieldUpdateOperationsInput | $Enums.ConnectorKind
+  label?: Prisma.StringFieldUpdateOperationsInput | string
+  externalAccount?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mcpUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  status?: Prisma.EnumConnectionStatusFieldUpdateOperationsInput | $Enums.ConnectionStatus
+  vaultSecretId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdByMemberId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
+  calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
+  toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
+  triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
+  subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
+  attachments?: Prisma.AttachmentUncheckedUpdateManyWithoutConnectionNestedInput
+  mailAddress?: Prisma.MailAddressUncheckedUpdateOneWithoutConnectionNestedInput
+  mailMessages?: Prisma.MailMessageUncheckedUpdateManyWithoutConnectionNestedInput
+}
+
 export type ConnectionCreateWithoutReplyWatchesInput = {
   id?: string
   organizationId: string
@@ -1064,6 +1223,7 @@ export type ConnectionCreateWithoutReplyWatchesInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
   attachments?: Prisma.AttachmentCreateNestedManyWithoutConnectionInput
@@ -1093,6 +1253,7 @@ export type ConnectionUncheckedCreateWithoutReplyWatchesInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
   attachments?: Prisma.AttachmentUncheckedCreateNestedManyWithoutConnectionInput
@@ -1138,6 +1299,7 @@ export type ConnectionUpdateWithoutReplyWatchesInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
   attachments?: Prisma.AttachmentUpdateManyWithoutConnectionNestedInput
@@ -1167,6 +1329,7 @@ export type ConnectionUncheckedUpdateWithoutReplyWatchesInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
   attachments?: Prisma.AttachmentUncheckedUpdateManyWithoutConnectionNestedInput
@@ -1195,6 +1358,7 @@ export type ConnectionCreateWithoutAppInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -1224,6 +1388,7 @@ export type ConnectionUncheckedCreateWithoutAppInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -1279,6 +1444,7 @@ export type ConnectionCreateWithoutVaultSecretInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -1308,6 +1474,7 @@ export type ConnectionUncheckedCreateWithoutVaultSecretInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -1353,6 +1520,7 @@ export type ConnectionUpdateWithoutVaultSecretInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -1382,6 +1550,7 @@ export type ConnectionUncheckedUpdateWithoutVaultSecretInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -1411,6 +1580,7 @@ export type ConnectionCreateWithoutGrantsInput = {
   vaultSecret?: Prisma.VaultSecretCreateNestedOneWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -1440,6 +1610,7 @@ export type ConnectionUncheckedCreateWithoutGrantsInput = {
   updatedAt?: Date | string
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -1485,6 +1656,7 @@ export type ConnectionUpdateWithoutGrantsInput = {
   vaultSecret?: Prisma.VaultSecretUpdateOneWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -1514,6 +1686,7 @@ export type ConnectionUncheckedUpdateWithoutGrantsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -1543,6 +1716,7 @@ export type ConnectionCreateWithoutCallsInput = {
   vaultSecret?: Prisma.VaultSecretCreateNestedOneWithoutConnectionInput
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -1572,6 +1746,7 @@ export type ConnectionUncheckedCreateWithoutCallsInput = {
   updatedAt?: Date | string
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -1617,6 +1792,7 @@ export type ConnectionUpdateWithoutCallsInput = {
   vaultSecret?: Prisma.VaultSecretUpdateOneWithoutConnectionNestedInput
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -1646,6 +1822,7 @@ export type ConnectionUncheckedUpdateWithoutCallsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -1676,6 +1853,7 @@ export type ConnectionCreateWithoutTriggersInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
   attachments?: Prisma.AttachmentCreateNestedManyWithoutConnectionInput
@@ -1705,6 +1883,7 @@ export type ConnectionUncheckedCreateWithoutTriggersInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
   attachments?: Prisma.AttachmentUncheckedCreateNestedManyWithoutConnectionInput
@@ -1750,6 +1929,7 @@ export type ConnectionUpdateWithoutTriggersInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
   attachments?: Prisma.AttachmentUpdateManyWithoutConnectionNestedInput
@@ -1779,6 +1959,7 @@ export type ConnectionUncheckedUpdateWithoutTriggersInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
   attachments?: Prisma.AttachmentUncheckedUpdateManyWithoutConnectionNestedInput
@@ -1808,6 +1989,7 @@ export type ConnectionCreateWithoutSubscriptionsInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   attachments?: Prisma.AttachmentCreateNestedManyWithoutConnectionInput
@@ -1837,6 +2019,7 @@ export type ConnectionUncheckedCreateWithoutSubscriptionsInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   attachments?: Prisma.AttachmentUncheckedCreateNestedManyWithoutConnectionInput
@@ -1882,6 +2065,7 @@ export type ConnectionUpdateWithoutSubscriptionsInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   attachments?: Prisma.AttachmentUpdateManyWithoutConnectionNestedInput
@@ -1911,6 +2095,7 @@ export type ConnectionUncheckedUpdateWithoutSubscriptionsInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   attachments?: Prisma.AttachmentUncheckedUpdateManyWithoutConnectionNestedInput
@@ -1939,6 +2124,7 @@ export type ConnectionCreateWithoutToolAccountsInput = {
   vaultSecret?: Prisma.VaultSecretCreateNestedOneWithoutConnectionInput
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -1968,6 +2154,7 @@ export type ConnectionUncheckedCreateWithoutToolAccountsInput = {
   updatedAt?: Date | string
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -2013,6 +2200,7 @@ export type ConnectionUpdateWithoutToolAccountsInput = {
   vaultSecret?: Prisma.VaultSecretUpdateOneWithoutConnectionNestedInput
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -2042,6 +2230,7 @@ export type ConnectionUncheckedUpdateWithoutToolAccountsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -2072,6 +2261,7 @@ export type ConnectionCreateWithoutAttachmentsInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -2101,6 +2291,7 @@ export type ConnectionUncheckedCreateWithoutAttachmentsInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -2146,6 +2337,7 @@ export type ConnectionUpdateWithoutAttachmentsInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -2175,6 +2367,7 @@ export type ConnectionUncheckedUpdateWithoutAttachmentsInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -2204,6 +2397,7 @@ export type ConnectionCreateWithoutMailAddressInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -2233,6 +2427,7 @@ export type ConnectionUncheckedCreateWithoutMailAddressInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -2278,6 +2473,7 @@ export type ConnectionUpdateWithoutMailAddressInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -2307,6 +2503,7 @@ export type ConnectionUncheckedUpdateWithoutMailAddressInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -2336,6 +2533,7 @@ export type ConnectionCreateWithoutMailMessagesInput = {
   grants?: Prisma.GrantCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutConnectionInput
@@ -2365,6 +2563,7 @@ export type ConnectionUncheckedCreateWithoutMailMessagesInput = {
   grants?: Prisma.GrantUncheckedCreateNestedManyWithoutConnectionInput
   calls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutConnectionInput
   toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutConnectionInput
+  leases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutConnectionInput
   replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutConnectionInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutConnectionInput
   subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutConnectionInput
@@ -2410,6 +2609,7 @@ export type ConnectionUpdateWithoutMailMessagesInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -2439,6 +2639,7 @@ export type ConnectionUncheckedUpdateWithoutMailMessagesInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -2487,6 +2688,7 @@ export type ConnectionUpdateWithoutWorkspaceInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -2516,6 +2718,7 @@ export type ConnectionUncheckedUpdateWithoutWorkspaceInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -2585,6 +2788,7 @@ export type ConnectionUpdateWithoutAppInput = {
   grants?: Prisma.GrantUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUpdateManyWithoutConnectionNestedInput
@@ -2614,6 +2818,7 @@ export type ConnectionUncheckedUpdateWithoutAppInput = {
   grants?: Prisma.GrantUncheckedUpdateManyWithoutConnectionNestedInput
   calls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutConnectionNestedInput
   toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutConnectionNestedInput
+  leases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutConnectionNestedInput
   replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutConnectionNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutConnectionNestedInput
   subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutConnectionNestedInput
@@ -2651,6 +2856,7 @@ export type ConnectionCountOutputType = {
   grants: number
   calls: number
   toolAccounts: number
+  leases: number
   replyWatches: number
   triggers: number
   subscriptions: number
@@ -2662,6 +2868,7 @@ export type ConnectionCountOutputTypeSelect<ExtArgs extends runtime.Types.Extens
   grants?: boolean | ConnectionCountOutputTypeCountGrantsArgs
   calls?: boolean | ConnectionCountOutputTypeCountCallsArgs
   toolAccounts?: boolean | ConnectionCountOutputTypeCountToolAccountsArgs
+  leases?: boolean | ConnectionCountOutputTypeCountLeasesArgs
   replyWatches?: boolean | ConnectionCountOutputTypeCountReplyWatchesArgs
   triggers?: boolean | ConnectionCountOutputTypeCountTriggersArgs
   subscriptions?: boolean | ConnectionCountOutputTypeCountSubscriptionsArgs
@@ -2698,6 +2905,13 @@ export type ConnectionCountOutputTypeCountCallsArgs<ExtArgs extends runtime.Type
  */
 export type ConnectionCountOutputTypeCountToolAccountsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.ToolAccountWhereInput
+}
+
+/**
+ * ConnectionCountOutputType without action
+ */
+export type ConnectionCountOutputTypeCountLeasesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ConnectorLeaseWhereInput
 }
 
 /**
@@ -2761,6 +2975,7 @@ export type ConnectionSelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   grants?: boolean | Prisma.Connection$grantsArgs<ExtArgs>
   calls?: boolean | Prisma.Connection$callsArgs<ExtArgs>
   toolAccounts?: boolean | Prisma.Connection$toolAccountsArgs<ExtArgs>
+  leases?: boolean | Prisma.Connection$leasesArgs<ExtArgs>
   replyWatches?: boolean | Prisma.Connection$replyWatchesArgs<ExtArgs>
   triggers?: boolean | Prisma.Connection$triggersArgs<ExtArgs>
   subscriptions?: boolean | Prisma.Connection$subscriptionsArgs<ExtArgs>
@@ -2847,6 +3062,7 @@ export type ConnectionInclude<ExtArgs extends runtime.Types.Extensions.InternalA
   grants?: boolean | Prisma.Connection$grantsArgs<ExtArgs>
   calls?: boolean | Prisma.Connection$callsArgs<ExtArgs>
   toolAccounts?: boolean | Prisma.Connection$toolAccountsArgs<ExtArgs>
+  leases?: boolean | Prisma.Connection$leasesArgs<ExtArgs>
   replyWatches?: boolean | Prisma.Connection$replyWatchesArgs<ExtArgs>
   triggers?: boolean | Prisma.Connection$triggersArgs<ExtArgs>
   subscriptions?: boolean | Prisma.Connection$subscriptionsArgs<ExtArgs>
@@ -2878,6 +3094,7 @@ export type $ConnectionPayload<ExtArgs extends runtime.Types.Extensions.Internal
     grants: Prisma.$GrantPayload<ExtArgs>[]
     calls: Prisma.$ConnectionCallPayload<ExtArgs>[]
     toolAccounts: Prisma.$ToolAccountPayload<ExtArgs>[]
+    leases: Prisma.$ConnectorLeasePayload<ExtArgs>[]
     replyWatches: Prisma.$ReplyWatchPayload<ExtArgs>[]
     triggers: Prisma.$TriggerPayload<ExtArgs>[]
     subscriptions: Prisma.$SubscriptionPayload<ExtArgs>[]
@@ -3333,6 +3550,7 @@ export interface Prisma__ConnectionClient<T, Null = never, ExtArgs extends runti
   grants<T extends Prisma.Connection$grantsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$grantsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GrantPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   calls<T extends Prisma.Connection$callsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$callsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ConnectionCallPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   toolAccounts<T extends Prisma.Connection$toolAccountsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$toolAccountsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ToolAccountPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  leases<T extends Prisma.Connection$leasesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$leasesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ConnectorLeasePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   replyWatches<T extends Prisma.Connection$replyWatchesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$replyWatchesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ReplyWatchPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   triggers<T extends Prisma.Connection$triggersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$triggersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TriggerPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   subscriptions<T extends Prisma.Connection$subscriptionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Connection$subscriptionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SubscriptionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -3875,6 +4093,30 @@ export type Connection$toolAccountsArgs<ExtArgs extends runtime.Types.Extensions
   take?: number
   skip?: number
   distinct?: Prisma.ToolAccountScalarFieldEnum | Prisma.ToolAccountScalarFieldEnum[]
+}
+
+/**
+ * Connection.leases
+ */
+export type Connection$leasesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ConnectorLease
+   */
+  select?: Prisma.ConnectorLeaseSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ConnectorLease
+   */
+  omit?: Prisma.ConnectorLeaseOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ConnectorLeaseInclude<ExtArgs> | null
+  where?: Prisma.ConnectorLeaseWhereInput
+  orderBy?: Prisma.ConnectorLeaseOrderByWithRelationInput | Prisma.ConnectorLeaseOrderByWithRelationInput[]
+  cursor?: Prisma.ConnectorLeaseWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ConnectorLeaseScalarFieldEnum | Prisma.ConnectorLeaseScalarFieldEnum[]
 }
 
 /**

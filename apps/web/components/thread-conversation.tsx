@@ -5,7 +5,12 @@
 // beside it (a file, the preview, the computer) need the room, so asking for one
 // expands it first.
 import {
+  FileText,
   Globe,
+  LayoutGrid,
+  MessagesSquare,
+  Palette,
+  PanelRight,
   ArrowDown,
   ArrowUp,
   CalendarClock,
@@ -23,7 +28,11 @@ import {
 } from 'lucide-react'
 import {
   defaultEffort,
+  effortLevels,
+  accountRuns,
   loginOf,
+  PRIVATE_BROWSER_PROFILE,
+  type BrowserProfileSummary,
   type Effort,
   formatPreviewElement,
   type TeammateHarness,
@@ -34,6 +43,8 @@ import {
   suggestionFor,
   toolFolderOf,
   designFolderOf,
+  designName,
+  type HarnessRun,
 } from '@brigade/contracts'
 import Link from 'next/link'
 import {
@@ -51,6 +62,7 @@ import { flushSync } from 'react-dom'
 import {
   ComposerMenu,
   ComputerIcon,
+  type ComposerSetting,
   SentAttachments,
   UploadList,
   useFileDrop,
@@ -59,6 +71,13 @@ import {
   type Upload,
 } from '@/components/attachments'
 import { EffortButton, type EffortPick } from '@/components/effort'
+import {
+  ModelButton,
+  noAccountLine,
+  type ModelPick,
+  pickedRun,
+  threadHarnesses,
+} from '@/components/thread-model'
 import { Composer } from '@/components/composer'
 import {
   DictationBar,
@@ -80,11 +99,18 @@ import {
 import { FileLinksProvider } from '@/components/file-links'
 import { FilePanel } from '@/components/file-panel'
 import {
+  deviceLive,
+  type ThreadDevice,
+  useThreadDevice,
+  useThreadDevices,
+} from '@/components/device-view'
+import {
   dropKeptDesign,
   dropKeptPreview,
   dropKeptTool,
   KeepDesign,
   KeepPreview,
+  KeepSide,
   KeepTool,
 } from '@/components/kept-previews'
 import {
@@ -96,6 +122,7 @@ import {
   useThreadRepositories,
 } from '@/components/preview-panel'
 import { PendingEdits, type PendingEditRow } from '@/components/pending-edits'
+import { Badge } from '@/components/ui/badge'
 import type { PickHandlers } from '@/components/preview-panel'
 import { usePreviewStart } from '@/components/preview-start'
 import { ThreadProjectMenu } from '@/components/projects'
@@ -135,6 +162,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { useStackedRow } from '@/hooks/use-stacked-row'
 import {
   designEditText,
   removeDesignEdit,
@@ -160,6 +188,7 @@ import {
   type ComputersResponse,
   type ProjectSummary,
   type Teammate,
+  type SideChatSummary,
   type Thread,
   type Ticket,
 } from '@/lib/api'
@@ -169,9 +198,64 @@ import { ThreadItemsCard } from '@/components/list-items'
 import { changeControl, inControlOrder, useControlled, useControlPending } from '@/lib/control'
 import { useChangesCount } from '@/lib/code-changes'
 import { openCodeTab, setCodePanel } from '@/lib/code-tabs'
-import { useReplyDraft } from '@/lib/reply-drafts'
-import { readThreadSide, rememberThreadSide } from '@/lib/thread-side'
+import { MessageSelection } from '@/components/message-selection'
+import {
+  useReplyDraft,
+  addExcerpt,
+  setExcerpts,
+  takeExcerpts,
+  useExcerpts,
+} from '@/lib/reply-drafts'
+import {
+  activeTab,
+  EMPTY_SIDE,
+  MAX_SHELLS,
+  newTerminal,
+  shellCount,
+  terminalClosePane,
+  terminalPanes,
+  terminalSplit,
+  readThreadSide,
+  rememberThreadSide,
+  sideChatsKept,
+  sideClose,
+  sideMove,
+  deviceCleared,
+  deviceShown,
+  sideOpen,
+  sideOpenDevice,
+  sideRetarget,
+  sideSelect,
+  sideUpdate,
+  tabKey,
+  type SideTab,
+  type ThreadSide,
+} from '@/lib/thread-side'
+import {
+  deviceAvd,
+  deviceLaunches,
+  deviceLaunchKey,
+  readSeenLaunches,
+  rememberSeenLaunches,
+} from '@/lib/thread-devices'
+import { BrowserPanel, browserAvailable, closeBrowserTab } from '@/components/browser-panel'
+import { SideAway, SidePanel, SideTabsSlot } from '@/components/side-panel'
+import { SideChatContext, SideChatSurface, sideChatMention } from '@/components/side-chat'
+import {
+  SURFACES,
+  SideTabsBar,
+  SurfacePicker,
+  surfaceTab,
+  type SideTabView,
+  type SurfaceKind,
+} from '@/components/side-tabs'
+import { ComputerSurface, FilesSurface, TerminalsSurface } from '@/components/thread-surfaces'
+import { AndroidLogo, AppleLogo } from '@/components/platform-logos'
+
+/** A new tab's own id: a browser page's or a terminal's. */
+const newTabId = () => crypto.randomUUID().slice(0, 8)
 import { MORE_MESSAGES, OPEN_MESSAGES, windowStart } from '@/lib/thread-window'
+import { desktopBridge } from '@/lib/desktop-bridge'
 import { useLive } from '@/lib/use-live'
 import {
   preloadThreadEvents,
@@ -264,10 +348,16 @@ export function ThreadConversation({
   onExpand,
   onHeading,
   top,
+  embedded,
 }: {
   id: string
   /** In the page's place, with room for panels beside it; else docked beside a page. */
   expanded: boolean
+  /**
+   * In a tab of another thread's panel (a side chat, docs/side-panel.md): no panel of its own,
+   * what it opens goes to that thread's tabs (`openTab`), and nothing of the page is its own.
+   */
+  embedded?: { openTab: (tab: SideTab) => void }
   onExpand: () => void
   /**
    * Its title and status, for the bar above: there they stay in sight while the
@@ -277,7 +367,7 @@ export function ThreadConversation({
   /** Floats over the top of the conversation, which scrolls under it. */
   top?: ReactNode
 }) {
-  const { me, projects } = useDashboard()
+  const { me, projects, reloadTeammates } = useDashboard()
   const fetched = useApi<Thread>(`/threads/${id}`)
   // Taking control or handing it back shows here at once, while the API takes it.
   const thread = { ...fetched, data: useControlled(fetched.data) }
@@ -294,7 +384,9 @@ export function ThreadConversation({
     // Its children's lines follow them; a child started or reported tells it too.
     if (
       message.type === 'thread.updated' &&
-      (message.sessionId === id || thread.data?.children.some((c) => c.id === message.sessionId))
+      (message.sessionId === id ||
+        thread.data?.children.some((c) => c.id === message.sessionId) ||
+        thread.data?.sideChats?.some((c) => c.id === message.sessionId))
     )
       void thread.reload()
     if (
@@ -331,6 +423,7 @@ export function ThreadConversation({
     jumpTo,
     fillGap,
     loaded: eventsLoaded,
+    fresh: eventsFresh,
     reconnect,
   } = useThreadEvents(id, (status, computer) => {
     setStatus(status)
@@ -355,9 +448,16 @@ export function ThreadConversation({
   }, [opened, delivered, id])
   const outputs = useThreadOutputs(events)
   const preview = useCheckedPreview(id, useThreadPreview(events))
-  // Preview is offered once there is something to preview: a preview it had, or code it checked out.
+  // Simulators only run on the member's own computer: on a cloud computer there is no Device tab.
+  const devicesEnabled =
+    (me.features?.includes('devices') ?? false) && thread.data?.computer.kind === 'member_machine'
+  // The latest one any device tab shows, and each by its id: one tab per device.
+  const device = useThreadDevice(events)
+  const devices = useThreadDevices(events)
+  const hasLiveDevice = devicesEnabled && deviceLive(device)
+  // Preview is offered once there is something to preview: a preview it had, or code it checked
+  // out; Device, while a simulator can run on the member's local computer.
   const repositories = useThreadRepositories(events)
-  const offersPreview = !!preview || repositories.length > 0
   // Whose code its Changes show: the teammate that last checked out code here.
   const codeTeammateId = useMemo(() => {
     const event = events.findLast(
@@ -369,7 +469,10 @@ export function ThreadConversation({
   // The turn asked to stop, until it ends: a tool can take a moment to give up.
   const [stopping, setStopping] = useState<string>()
   // Text added from elsewhere (a document's Ask) lands here with the cursor after it.
+  const excerpts = useExcerpts(id)
   const [text, setText] = useReplyDraft(id, () => focusComposer())
+  // Once the message wraps, it takes the box's whole width, its controls on a line below.
+  const row = useStackedRow(text)
   // Dictation: its words go in the box; with send pressed while recording, they go at once.
   const dictationStatus = useDictationStatus()
   const sendDictated = useRef(false)
@@ -410,9 +513,24 @@ export function ThreadConversation({
   const [effortPicked, setEffortPicked] = useState<{ value: Effort | null }>()
   // The turn running when it was picked: that turn keeps the effort it started with.
   const [effortTurn, setEffortTurn] = useState<string>()
+  // Shared browser profile just picked, until the thread reloads with it.
+  const [browserPicked, setBrowserPicked] = useState<{ value: string | null }>()
+  const sharedBrowsersOn = Boolean(me.features?.includes('shared_browsers'))
+  const browserProfiles = useApi<BrowserProfileSummary[]>(
+    sharedBrowsersOn ? '/browser-profiles' : null,
+  )
+  // The model just picked, until the thread comes back with it; a message sent meanwhile waits
+  // for it to be saved, so that it runs on it.
+  const [modelPicked, setModelPicked] = useState<{ value: HarnessRun | null }>()
+  // Resolves to whether it was saved.
+  const modelSaving = useRef<Promise<boolean>>(undefined)
+  // A message waits on it: another press of send doesn't send it twice.
+  const awaitingPick = useRef(false)
   useEffect(() => {
     setEffortPicked(undefined)
     setEffortTurn(undefined)
+    setModelPicked(undefined)
+    modelSaving.current = undefined
   }, [id])
   // Its machine went offline: Wait keeps the card offering the cloud computer away.
   const [waitForMachine, setWaitForMachine] = useState(false)
@@ -546,59 +664,104 @@ export function ThreadConversation({
     computerRequest,
     takeComputerRequest,
   } = useThreadPanel()
-  // Beside the thread as it was left in this tab: back from another thread, the same one shows.
-  const [side] = useState(() => readThreadSide(id))
-  // A file a message names, open beside the thread in the desktop's place.
-  const [file, setFile] = useState<{ path: string; teammateId?: string } | undefined>(() =>
-    side?.kind === 'file'
-      ? { path: side.path, ...(side.teammateId && { teammateId: side.teammateId }) }
-      : undefined,
+  // What shows beside the thread, as tabs (lib/thread-side.ts): as it was left in this browser,
+  // back from another thread, a reload or another day.
+  const [side, setSide] = useState<ThreadSide>(() => readThreadSide(id) ?? EMPTY_SIDE)
+  useEffect(() => rememberThreadSide(id, side), [id, side])
+  // A document opened anywhere shows in front of the tabs, which stay as they were.
+  const documents = useDocumentPanel()
+  const front = activeTab(side)
+  const frontKey = front && tabKey(front)
+  // The panel on screen: open, beside the thread, no document over it.
+  const sideShown = expanded && side.open && !documents.current
+  const openTab = useCallback(
+    (tab: SideTab) => {
+      if (embedded) return embedded.openTab(tab)
+      if (!expanded) onExpand()
+      documents.close()
+      setSide((s) => sideOpen(s, tab))
+    },
+    [expanded, onExpand, documents, embedded],
   )
-  // The app the teammate runs, beside the thread in the desktop's place.
-  const [previewing, setPreviewing] = useState(side?.kind === 'preview')
-  // The files it changed, beside the thread in the desktop's place, without a preview.
-  const [changesOpen, setChangesOpen] = useState(side?.kind === 'changes')
-  // Closed, or something else beside it: its kept frame goes too.
+  const hidePanel = useCallback(() => setSide((s) => ({ ...s, open: false })), [])
+  // Its panel is kept while another thread shows (KeepSide): a shell that ends meanwhile
+  // closes its tab in what is remembered, as this thread is gone.
+  const here = useRef(true)
   useEffect(() => {
-    if (!previewing) dropKeptPreview(id)
-  }, [id, previewing])
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+  // A change that may come while the thread is away (a shell ending): to what is remembered then.
+  const changeSide = useCallback(
+    (change: (side: ThreadSide) => ThreadSide) => {
+      if (here.current) setSide(change)
+      else rememberThreadSide(id, change(readThreadSide(id) ?? EMPTY_SIDE))
+    },
+    [id],
+  )
+  const closeTab = useCallback(
+    (key: string) => {
+      if (key.startsWith('browser:')) closeBrowserTab(key.slice('browser:'.length))
+      changeSide((s) => sideClose(s, key))
+    },
+    [changeSide],
+  )
+  // A file a message names, in front.
+  const file = front?.kind === 'file' ? front : undefined
+  const appsOn = me.features?.includes('apps') ?? false
   // A library tool beside it (its folder, as its mention names it, or its page): kept as the
-  // preview is, so back from another thread its page is as it was left, not loaded again.
-  const keptTool = useMemo(() => {
-    if (!file || !(me.features?.includes('tools') ?? false)) return undefined
-    const path = file.path.trim().replace(/\/+$/, '')
-    if (path.startsWith('/')) return undefined
-    const tool = toolFolderOf(path)
-    // Its folder is always the library's (components/file-panel.tsx); its page, unless a
-    // teammate's own copy is named.
-    if (!tool) return undefined
-    return path === tool || (path === `${tool}/index.html` && !file.teammateId) ? tool : undefined
-  }, [file, me.features])
+  // preview is, so back from another tab or thread its page is as it was left, not loaded again.
+  // The one in front, else the last one that was.
+  const toolOf = useCallback(
+    (tab: SideTab | undefined) => {
+      if (tab?.kind !== 'file' || !appsOn) return undefined
+      const path = tab.path.trim().replace(/\/+$/, '')
+      if (path.startsWith('/')) return undefined
+      const tool = toolFolderOf(path)
+      // Its folder is always the library's (components/file-panel.tsx); its page, unless a
+      // teammate's own copy is named.
+      if (!tool) return undefined
+      return path === tool || (path === `${tool}/index.html` && !tab.teammateId) ? tool : undefined
+    },
+    [appsOn],
+  )
+  // A design beside it (its folder, as its mention names it): kept the same way, its canvas as
+  // it was left (boards loaded, where it was zoomed, what was selected).
+  const designOf = (tab: SideTab | undefined) => {
+    if (tab?.kind !== 'file') return undefined
+    const path = tab.path.trim().replace(/\/+$/, '')
+    return !path.startsWith('/') && designFolderOf(path) === path ? path : undefined
+  }
+  const [lastTool, setLastTool] = useState<string>()
+  const [lastDesign, setLastDesign] = useState<string>()
+  if (frontKey && toolOf(front) && lastTool !== frontKey) setLastTool(frontKey)
+  if (frontKey && designOf(front) && lastDesign !== frontKey) setLastDesign(frontKey)
+  const toolTab = side.tabs.find((t) => tabKey(t) === lastTool)
+  const designTab = side.tabs.find((t) => tabKey(t) === lastDesign)
+  const keptTool = toolOf(toolTab)
+  const keptDesign = designOf(designTab)
   useEffect(() => {
     if (!keptTool) dropKeptTool(id)
   }, [id, keptTool])
-  // A design beside it (its folder, as its mention names it): kept the same way, its canvas as
-  // it was left (boards loaded, where it was zoomed, what was selected).
-  const keptDesign = useMemo(() => {
-    if (!file) return undefined
-    const path = file.path.trim().replace(/\/+$/, '')
-    return !path.startsWith('/') && designFolderOf(path) === path ? path : undefined
-  }, [file])
   useEffect(() => {
     if (!keptDesign) dropKeptDesign(id)
   }, [id, keptDesign])
+  // The app the teammate runs, and the device it runs on: one panel for both tabs, kept while
+  // either is open.
+  const previewing = side.tabs.some((t) => t.kind === 'preview' || t.kind === 'device')
   useEffect(() => {
-    rememberThreadSide(
-      id,
-      file
-        ? { kind: 'file', ...file }
-        : previewing
-          ? { kind: 'preview' }
-          : changesOpen
-            ? { kind: 'changes' }
-            : undefined,
-    )
-  }, [id, file, previewing, changesOpen])
+    if (!previewing) dropKeptPreview(id)
+  }, [id, previewing])
+  // Which of the two it shows: the one in front, else the last one that was.
+  const [previewSurface, setPreviewSurface] = useState<'web' | 'device'>('web')
+  const frontSurface =
+    front?.kind === 'device' ? 'device' : front?.kind === 'preview' ? 'web' : undefined
+  if (frontSurface && frontSurface !== previewSurface) setPreviewSurface(frontSurface)
+  // Which device tab: the one in front, else the last one that was.
+  const [lastDeviceTab, setLastDeviceTab] = useState<string>()
+  if (front?.kind === 'device' && frontKey !== lastDeviceTab) setLastDeviceTab(frontKey)
   // The computer expanded over the thread from its details, which it hides until it closes.
   const [computerOpen, setComputerOpen] = useState(false)
   // Teach a task: the computer over the window, recording the person doing it.
@@ -614,45 +777,84 @@ export function ThreadConversation({
   )
   // No Tab key to take a suggestion: a Use button beside the box instead.
   const touch = useTouchScreen()
-  // One panel beside the thread: a document opened anywhere replaces the file, preview or computer.
-  const documents = useDocumentPanel()
-  const openFile = (f: { path: string; teammateId?: string }) => {
-    if (!expanded) onExpand()
-    documents.close()
-    setPreviewing(false)
-    setChangesOpen(false)
-    setFile(f)
-  }
-  const openPreview = () => {
-    if (!expanded) onExpand()
-    documents.close()
-    setFile(undefined)
-    setChangesOpen(false)
-    setPreviewing(true)
-  }
+  const openFile = (f: { path: string; teammateId?: string }) =>
+    openTab({ kind: 'file', path: f.path, ...(f.teammateId && { teammateId: f.teammateId }) })
+  const openPreview = () => openTab({ kind: 'preview' })
+  /** A device the thread runs, in front in its tab (lib/thread-side.ts: sideOpenDevice). */
+  const openDevice = useCallback(
+    (deviceId: string) => {
+      if (!expanded) onExpand()
+      documents.close()
+      const avdOf = (id: string) => {
+        const known = devices.get(id)
+        return known && deviceAvd(known)
+      }
+      setSide((s) => sideOpenDevice(s, deviceId, newTabId(), avdOf(deviceId), avdOf))
+    },
+    [expanded, onExpand, documents, devices],
+  )
+  // A device that starts running in the thread (the teammate opened it, or the member in a tab)
+  // comes in front in its tab, once per launch: a tab or panel closed meanwhile stays closed, also
+  // after going to another thread and back (launches kept in this browser, lib/thread-devices.ts).
+  const liveDevices = devicesEnabled ? [...devices.values()].filter(deviceLive) : []
+  const liveLaunches = liveDevices.map(deviceLaunchKey)
+  const liveDevicesKey = liveLaunches.join(' ')
+  const wasLiveRef = useRef<string[]>([])
   useEffect(() => {
-    if (documents.current) {
-      setFile(undefined)
-      setPreviewing(false)
-      setChangesOpen(false)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the open document changes
-  }, [documents.current])
-  // The bar's computer button brings the teammate's panel back in front of a file or preview:
-  // a click since this thread opened, not one made on another thread.
+    const { show, seen } = deviceLaunches(readSeenLaunches(id), wasLiveRef.current, liveLaunches)
+    wasLiveRef.current = liveLaunches
+    rememberSeenLaunches(id, seen)
+    liveDevices.forEach((device, i) => {
+      if (show.includes(liveLaunches[i]!)) openDevice(device.deviceId)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per device launch
+  }, [liveDevicesKey])
+  // The thread's pill opens its details, as a tab: a click since this thread opened, not one
+  // made on another thread.
   const revealedAt = useRef(revealKey)
   useEffect(() => {
     if (revealKey === revealedAt.current) return
     revealedAt.current = revealKey
-    setFile(undefined)
-    setPreviewing(false)
-    setChangesOpen(false)
+    openTab({ kind: 'details' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a click only
   }, [revealKey])
-  // And it shows pressed only while the panel is the one in front.
+  // The pill shows pressed only while the details are the tab on screen.
+  const detailsShown = sideShown && front?.kind === 'details'
   useEffect(() => {
-    setCovered(!!file || previewing || changesOpen)
-    return () => setCovered(false)
-  }, [file, previewing, changesOpen, setCovered])
+    if (embedded) return
+    setCovered(!detailsShown)
+    // Shown from the + menu or a reload: the pill says so, and closes them.
+    if (detailsShown && !watching) setWatching(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when they show or go only
+  }, [detailsShown, setCovered])
+  useEffect(() => (embedded ? undefined : () => setCovered(false)), [setCovered, embedded])
+  // Pressed again: the panel goes.
+  const watchedRef = useRef(watching)
+  useEffect(() => {
+    const was = watchedRef.current
+    watchedRef.current = watching
+    if (was && !watching)
+      setSide((s) => (activeTab(s)?.kind === 'details' ? { ...s, open: false } : s))
+  }, [watching])
+  // ⌥⌘B (Ctrl+Alt+B elsewhere) shows or hides the panel, by the key's place: ⌥ changes the letter.
+  useEffect(() => {
+    if (!expanded) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyB') return
+      e.preventDefault()
+      if (!side.open || documents.current) {
+        documents.close()
+        setSide((s) => ({ ...s, open: true }))
+      } else hidePanel()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [expanded, side.open, documents, hidePanel])
+  // ⌘W in Brigade.app (its menu sends it, apps/desktop/src/menu.ts): the document in front
+  // closes, else the tab in front, else the empty panel. Nothing else: never the window.
+  // Set where the tab in front is known, below.
+  const closeFront = useRef<() => void>(() => {})
+  useEffect(() => desktopBridge()?.tabs?.onClose(() => closeFront.current()), [])
   // A preview a person started, or asked the teammate for: its panel opens once it starts.
   const [awaitingPreview, setAwaitingPreview] = useState(false)
   const live = previewLive(preview)
@@ -726,11 +928,9 @@ export function ThreadConversation({
         ),
     )
   }, [outgoing, seen, events])
-  // One marked not delivered while this thread was closed (its timer ran on, with no view to see
-  // the thread get it) shows only once the thread's latest events are in: it most often got
-  // there, and the loaded events then take it away, rather than it flashing red meanwhile.
-  const shownOut = eventsLoaded ? pendingOut : pendingOut.filter((o) => o.state !== 'failed')
-  const inThreadOut = shownOut.filter(inThread)
+  // Messages shown in the thread (not moving to another computer); any `failed` alert waits
+  // until fresh events are in so a cached snapshot or reconnecting socket never flashes red.
+  const inThreadOut = pendingOut.filter(inThread)
   const lastOut = inThreadOut.at(-1)
   // Once the thread has them, they go, and their files' previews with them.
   useEffect(() => {
@@ -946,6 +1146,18 @@ export function ThreadConversation({
   // Above the return while the thread loads: hooks after it would change their count.
   const sendRef = useRef<() => Promise<void>>(async () => {})
   const sendEdits = useCallback(() => void sendRef.current().catch(() => undefined), [])
+  // A side chat being opened from the + menu: one at a time.
+  const [openingSideChat, setOpeningSideChat] = useState(false)
+  // Side chats deleted elsewhere (another window, its parent's details) lose their tab here.
+  const sideChatIds = thread.data?.sideChats?.map((c) => c.id).join(' ')
+  useEffect(() => {
+    if (sideChatIds === undefined) return
+    setSide((s) => sideChatsKept(s, sideChatIds ? sideChatIds.split(' ') : []))
+  }, [sideChatIds])
+  const focusExcerpt = !!thread.data && !!embedded && excerpts.length > 0
+  useEffect(() => {
+    if (focusExcerpt) focusComposer()
+  }, [focusExcerpt])
   if (!thread.data)
     return thread.error ? (
       <p className={cn(column, 'pt-6 text-sm text-destructive-text')}>{thread.error.message}</p>
@@ -967,13 +1179,80 @@ export function ThreadConversation({
     !busy &&
     current !== 'waiting' &&
     !replyTo &&
+    excerpts.length === 0 &&
     files.uploads.length === 0
       ? guess.text
       : undefined
+  // The model the thread runs its starting teammate on, picked in the + menu.
+  // What its starting teammate runs on in this thread, picked in the + menu: its own by default.
+  const own: HarnessRun = {
+    harness: t.teammate.harness as TeammateHarness,
+    model: t.teammate.model,
+  }
+  const threadPick: HarnessRun | null =
+    t.harness && t.model ? { harness: t.harness as TeammateHarness, model: t.model } : null
+  const model: ModelPick = {
+    value: modelPicked ? modelPicked.value : threadPick,
+    name: t.teammate.name,
+    own,
+    accountModel: t.account?.defaultModel ?? null,
+    harnesses: threadHarnesses(me.features, own.harness, threadPick?.harness),
+    // Its starter's accounts run it: only they see which logins they have here.
+    ...(t.startedByMemberId === me.memberId && accounts.data
+      ? {
+          unusable: (run: HarnessRun) =>
+            accounts.data!.some(
+              (a) =>
+                a.computer.id === t.computer.id &&
+                accountRuns(a, run.harness, run.model) &&
+                (a.status === 'ready' || a.status === 'unverified'),
+            )
+              ? undefined
+              : noAccountLine(loginOf(run.harness, run.model)),
+        }
+      : {}),
+    // Owners and admins change a teammate: its model everywhere, and the thread back to Default.
+    ...(isAdmin(me)
+      ? {
+          onSave: (run: HarnessRun) => {
+            setError(undefined)
+            api(`/teammates/${t.teammate.id}`, { method: 'PATCH', body: run })
+              .then(() => api(`/threads/${id}`, { method: 'PATCH', body: { run: null } }))
+              .then(() => Promise.all([thread.reload(), reloadTeammates()]))
+              .catch((e: Error) => setError(e.message))
+          },
+        }
+      : {}),
+    // It changes between turns only (the API refuses it during one): a queued message or an
+    // answer to a waiting call keeps the model its turn started on.
+    ...(busy || current === 'waiting' || current === 'paused'
+      ? { locked: `${t.teammate.name}’s model changes once this turn ends` }
+      : // One pick saves at a time, so they're kept in the order they were made.
+        modelPicked
+        ? { locked: 'Saving the model…' }
+        : {}),
+    onPick: (run) => {
+      setModelPicked({ value: run })
+      setError(undefined)
+      const saving = api(`/threads/${id}`, { method: 'PATCH', body: { run } })
+        .then(() => {
+          void thread.reload()
+          return true
+        })
+        .catch((e: Error) => {
+          setError(e.message)
+          return false
+        })
+        .finally(() => setModelPicked(undefined))
+      modelSaving.current = saving
+    },
+  }
+  const running = pickedRun(model)
   const effort: EffortPick = {
     value: effortPicked ? effortPicked.value : t.effort,
-    // The starting teammate's model: where Default sits.
-    fallback: defaultEffort(t.teammate.harness as TeammateHarness, t.teammate.model),
+    // The starting teammate's model in this thread: where Default sits.
+    fallback: defaultEffort(running.harness, running.model),
+    levels: effortLevels(running.harness, running.model),
     onPick: (value) => {
       setEffortPicked({ value })
       setEffortTurn(busy ? turnId : undefined)
@@ -985,6 +1264,53 @@ export function ThreadConversation({
     },
   }
   const effortLater = busy && !!turnId && effortTurn === turnId
+  const grantedProfiles = (browserProfiles.data ?? []).filter(
+    (p) => p.access === 'all' || p.teammateIds.includes(t.teammate.id),
+  )
+  const resolvedBrowserProfileId = browserPicked
+    ? browserPicked.value
+    : t.browserPrivate
+      ? null
+      : (t.browserProfileId ?? t.teammate.defaultBrowserProfileId ?? null)
+  const activeBrowserProfile =
+    t.computer.kind === 'cloud'
+      ? (grantedProfiles.find((p) => p.id === resolvedBrowserProfileId) ??
+        (t.browserProfile?.id === resolvedBrowserProfileId ? t.browserProfile : null) ??
+        (t.teammate.defaultBrowserProfile?.id === resolvedBrowserProfileId
+          ? t.teammate.defaultBrowserProfile
+          : null))
+      : null
+  const browserSettings: ComposerSetting[] =
+    sharedBrowsersOn && t.computer.kind === 'cloud' && grantedProfiles.length > 0
+      ? [
+          {
+            id: 'browser',
+            label: 'Browser',
+            icon: <Globe aria-hidden />,
+            value: activeBrowserProfile?.id ?? 'private',
+            options: [
+              { id: 'private', label: 'Private browser' },
+              ...grantedProfiles.map((p) => ({
+                id: p.id,
+                label: p.name,
+                ...(p.oneThreadAtATime ? { detail: 'One thread at a time' } : {}),
+              })),
+            ],
+            onPick: (pickedId: string) => {
+              const next = pickedId === 'private' ? null : pickedId
+              setBrowserPicked({ value: next })
+              setError(undefined)
+              api(`/threads/${id}`, {
+                method: 'PATCH',
+                body: { browserProfileId: next ?? PRIVATE_BROWSER_PROFILE },
+              })
+                .then(() => thread.reload())
+                .catch((e: Error) => setError(e.message))
+                .finally(() => setBrowserPicked(undefined))
+            },
+          },
+        ]
+      : []
   const people = t.teammates.length ? t.teammates.map((p) => p.teammate) : [t.teammate]
   // Who is answering now: the last turn that started, else whoever was asked last.
   const lastTurn = events.findLast((e) => e.event.type === 'turn.started')?.event.teammateId
@@ -1059,13 +1385,17 @@ export function ThreadConversation({
   // Where the thread can continue: its starter moves it, it runs on their accounts. The cloud
   // computer or a machine of theirs, with an account for each of its teammates.
   // Each login its teammates run on (for Pi, its model's vendor's: loginOf).
-  const logins = new Set(people.map((p) => loginOf(p.harness as TeammateHarness, p.model)))
+  // The starting teammate's, on what the thread runs it on (threadRun).
+  // An endpoint's model runs on its own account only (accountRuns).
+  const runsOn = people.map((p) =>
+    p.id === t.teammate.id ? running : { harness: p.harness as TeammateHarness, model: p.model },
+  )
   const hasAccounts = (computerId: string) =>
-    [...logins].every((login) =>
+    runsOn.every((run) =>
       (accounts.data ?? []).some(
         (a) =>
           a.computer.id === computerId &&
-          a.provider === login &&
+          accountRuns(a, run.harness, run.model) &&
           (a.status === 'ready' || a.status === 'unverified'),
       ),
     )
@@ -1148,6 +1478,7 @@ export function ThreadConversation({
 
   const ready =
     (text.trim() ||
+      excerpts.length > 0 ||
       files.ids.length > 0 ||
       elements.length > 0 ||
       designEdits.length > 0 ||
@@ -1164,6 +1495,29 @@ export function ThreadConversation({
   async function send(e?: React.FormEvent) {
     e?.preventDefault()
     if (!ready || deciding) return
+    // A model just picked: the message goes once it is saved, to run on it, and stays in the box
+    // with why when it was refused.
+    // Another pick while it waits: the message waits for that one too, and goes on the last.
+    if (modelSaving.current) {
+      if (awaitingPick.current) return
+      awaitingPick.current = true
+      let saved = true
+      try {
+        for (let saving = modelSaving.current; saving;) {
+          saved = await saving
+          if (modelSaving.current === saving) break
+          saving = modelSaving.current
+        }
+      } finally {
+        awaitingPick.current = false
+      }
+      modelSaving.current = undefined
+      if (!saved) return
+    }
+    if (!takeExcerpts(id, excerpts)) {
+      setError('The selection changed. Review your message and send again.')
+      return
+    }
     const written = text.trim()
     const replying = replyTo
     const moving = moveTo
@@ -1172,6 +1526,7 @@ export function ThreadConversation({
     if (
       moving &&
       !written &&
+      excerpts.length === 0 &&
       files.ids.length === 0 &&
       picked.length === 0 &&
       commented.length === 0
@@ -1183,6 +1538,7 @@ export function ThreadConversation({
     // in the order they were made.
     const sending = [
       written,
+      ...excerpts.map((text) => text.replace(/^/gm, '> ')),
       ...pendingEdits.map(({ element: e, design: d }) =>
         e
           ? formatPreviewElement({ ...e.element, ...(e.note?.trim() && { note: e.note }) })
@@ -1204,6 +1560,7 @@ export function ThreadConversation({
       // Not through, and edited: back in the composer, as it was.
       draft: {
         text: written,
+        excerpts,
         ...(replying ? { replyTo: replying } : {}),
         ...(moving ? { moveTo: moving } : {}),
         elements: picked,
@@ -1312,6 +1669,7 @@ export function ThreadConversation({
     const draft = m.draft
     if (draft) {
       setText((current) => current || draft.text)
+      if (draft.excerpts?.length) setExcerpts(id, [...draft.excerpts, ...excerpts])
       files.put(m.uploads)
       setReplyTo((current) => current ?? draft.replyTo)
       setMoveTo((current) => current ?? draft.moveTo)
@@ -1432,10 +1790,6 @@ export function ThreadConversation({
       </div>
     </div>
   )
-  // Top right of the expanded thread, across from the sidebar's toggle and round like it: the
-  // app it builds is the thread's, not its computer's, and stays in reach with the details closed.
-  // What a click does, not only what it is about: its label, on hover and for screen readers.
-  // As far in as the toggle (left-2), so the pill bar's px-12 leaves the same gap on each side.
   const openChanges = () => {
     if (!changesTeammate) return
     // A preview running this copy: the code beside it, on Changes.
@@ -1443,65 +1797,253 @@ export function ThreadConversation({
       setCodePanel(t.id, { open: true, side: 'changes', tree: true })
       return openPreview()
     }
-    if (!expanded) onExpand()
-    documents.close()
-    setFile(undefined)
-    setPreviewing(false)
-    setChangesOpen(true)
+    openTab({ kind: 'changes' })
   }
-  const previewLabel = previewStart.busy
-    ? 'Starting the preview…'
-    : previewing
-      ? 'Hide preview'
-      : live
-        ? 'Open preview'
-        : 'Start preview'
-  const previewButton = (
+  const changes =
+    changesTeammate && !changedFiles.unsupported
+      ? { data: changedFiles.data, error: changedFiles.error, onOpen: openChanges }
+      : undefined
+  const browserOk = browserAvailable()
+  // What can open in the panel here; a surface that cannot work is never offered. Before its
+  // events are in, a tab left open stays, for what it shows is not known yet.
+  const offers = (kind: SideTab['kind']) => {
+    switch (kind) {
+      case 'preview':
+        return !eventsLoaded || !!preview || repositories.length > 0
+      case 'device':
+        return devicesEnabled
+      case 'browser':
+        return browserOk
+      case 'changes':
+        return !eventsLoaded || !!changesTeammate
+      case 'terminal':
+        return t.mayTerminal === true
+      case 'computer':
+        return t.computer.kind === 'cloud'
+      case 'side-chat':
+        // Where its teammate can take a message, beside a thread that is not one itself. A tab
+        // stays while its side chat is there: who may not write there still reads it.
+        return !t.side && !embedded && (t.mayPrompt || !!t.sideChats?.length)
+      default:
+        return true
+    }
+  }
+  // A new side chat is for who may write here; one there already keeps its tab.
+  const surfaces = SURFACES.map((s) => s.kind).filter(
+    (kind) => offers(kind) && (kind !== 'side-chat' || t.mayPrompt),
+  )
+  const tabs = side.tabs.filter((tab) => offers(tab.kind))
+  const shownTab = tabs.find((tab) => tabKey(tab) === frontKey)
+  const sideChat = (chatId: string) => t.sideChats?.find((c) => c.id === chatId)
+  /** A side chat, for good: its tab goes, here and wherever the thread shows. */
+  const deleteSideChat = async (chatId: string) => {
+    try {
+      await api(`/threads/${chatId}`, { method: 'DELETE' })
+      changeSide((s) => sideClose(s, `side-chat:${chatId}`))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    await thread.reload()
+  }
+  closeFront.current = () => {
+    if (!expanded) return
+    if (documents.current) return documents.close()
+    if (!sideShown) return
+    if (shownTab) closeTab(tabKey(shownTab))
+    else hidePanel()
+  }
+  const shownKind = sideShown ? (shownTab?.kind ?? 'none') : undefined
+  const has = (kind: SideTab['kind']) => tabs.some((tab) => tab.kind === kind)
+  const previewDot =
+    preview && live
+      ? PHASE[previewPhase(preview)].dot
+      : previewStart.busy
+        ? 'bg-warning animate-pulse'
+        : undefined
+  const dotOf = (d: ThreadDevice | undefined) =>
+    devicesEnabled && deviceLive(d)
+      ? d!.status === 'running'
+        ? 'bg-success'
+        : 'bg-warning animate-pulse'
+      : undefined
+  const deviceDot = dotOf(device)
+  const tabView = (tab: SideTab): SideTabView => {
+    const key = tabKey(tab)
+    switch (tab.kind) {
+      case 'preview':
+        return { key, ...surfaceTab('preview'), ...(previewDot && { dot: previewDot }) }
+      case 'device': {
+        const shows = tab.deviceId ? devices.get(tab.deviceId) : undefined
+        const dot = dotOf(shows)
+        return {
+          key,
+          ...surfaceTab('device'),
+          // While it runs, named after its device with its platform's mark, as in t3code.
+          ...(shows &&
+            deviceLive(shows) && {
+              label: shows.name,
+              icon: shows.platform === 'ios' ? AppleLogo : AndroidLogo,
+            }),
+          ...(dot && { dot }),
+        }
+      }
+      case 'terminal':
+        return {
+          key,
+          ...surfaceTab('terminal'),
+          label: tab.n > 1 ? `Terminal ${tab.n}` : 'Terminal',
+        }
+      case 'browser': {
+        let host: string | undefined
+        try {
+          host = tab.url ? new URL(tab.url).hostname.replace(/^www\./, '') : undefined
+        } catch {}
+        return {
+          key,
+          icon: Globe,
+          label: tab.title || host || 'New tab',
+          ...(tab.favicon && { favicon: tab.favicon }),
+        }
+      }
+      case 'side-chat': {
+        const chat = sideChat(tab.id)
+        const busy = chat && ['starting', 'running'].includes(chat.status)
+        return {
+          key,
+          icon: MessagesSquare,
+          label: chat?.title ?? 'Side chat',
+          ...(busy && { dot: 'bg-warning animate-pulse' }),
+        }
+      }
+      case 'file': {
+        const path = tab.path.replace(/\/+$/, '')
+        const name = path.slice(path.lastIndexOf('/') + 1)
+        const design = designOf(tab)
+        return {
+          key,
+          icon: design ? Palette : toolOf(tab) ? LayoutGrid : FileText,
+          label: design ? designName(design) : name,
+        }
+      }
+      default:
+        return { key, ...surfaceTab(tab.kind) }
+    }
+  }
+  /** A new side chat beside it (docs/side-panel.md), in front: a thread of its own, no message yet. */
+  const openSideChat = async (excerpt?: string) => {
+    if (openingSideChat) return false
+    setOpeningSideChat(true)
+    setError(undefined)
+    try {
+      // Never one already in a tab: "Side chat" beside an empty one opens another.
+      const open = side.tabs.flatMap((tab) => (tab.kind === 'side-chat' ? [tab.id] : []))
+      const chat = await api<SideChatSummary>(`/threads/${t.id}/side-chats`, {
+        method: 'POST',
+        body: { open },
+      })
+      await thread.reload()
+      if (excerpt) addExcerpt(chat.id, excerpt)
+      openTab({ kind: 'side-chat', id: chat.id })
+      return true
+    } catch (e) {
+      setError((e as Error).message)
+      return false
+    } finally {
+      setOpeningSideChat(false)
+    }
+  }
+  /** "Mention in thread": the side chat's mention in this thread's composer, for the next message. */
+  const addSideChat = (chat: SideChatSummary) => {
+    const mention = sideChatMention(chat)
+    setText((was) =>
+      was.includes(mention) ? was : was.trimEnd() ? `${was.trimEnd()} ${mention} ` : `${mention} `,
+    )
+    focusComposer()
+  }
+  const openSurface = (kind: SurfaceKind) => {
+    if (kind === 'side-chat') return void openSideChat()
+    if (kind === 'browser') return openTab({ kind, id: newTabId() })
+    // A tab per device: a new one, to pick its device in.
+    if (kind === 'device') return openTab({ kind, id: newTabId() })
+    if (kind === 'terminal') {
+      // As many shells as the computer takes: past that, the terminal there comes in front.
+      const open = side.tabs.find((tab) => tab.kind === 'terminal')
+      if (open && shellCount(side) >= MAX_SHELLS) return openTab(open)
+      return openTab(newTerminal(side, newTabId()))
+    }
+    if (kind === 'preview') {
+      openTab({ kind })
+      // Not running: started, the panel saying what happens meanwhile.
+      if (!live && !previewStart.busy && (preview || repositories.length > 0))
+        void previewStart.start()
+      return
+    }
+    openTab({ kind })
+  }
+  const bar = (
+    <SideTabsBar
+      tabs={tabs.map(tabView)}
+      {...(shownTab && { active: tabKey(shownTab) })}
+      onSelect={(key) => setSide((s) => sideSelect(s, key))}
+      onCloseTab={closeTab}
+      surfaces={surfaces}
+      onOpen={openSurface}
+      onClosePanel={hidePanel}
+      onMove={(key, before) => setSide((s) => sideMove(s, key, before))}
+    />
+  )
+  // A link in the conversation, in Brigade.app: a page in the panel's browser. ⌘-click, or
+  // outside the app, the computer's own browser as before.
+  const openLinkInTab = (e: React.MouseEvent) => {
+    if (!browserOk || e.defaultPrevented || e.button !== 0) return
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const link = (e.target as Element).closest<HTMLAnchorElement>('a[href]')
+    if (!link || link.hasAttribute('download')) return
+    let url: URL
+    try {
+      url = new URL(link.href, window.location.href)
+    } catch {
+      return
+    }
+    if (!/^https?:$/.test(url.protocol) || url.origin === window.location.origin) return
+    e.preventDefault()
+    openTab({ kind: 'browser', id: newTabId(), url: url.href })
+  }
+  // Top right of the expanded thread, across from the sidebar's toggle and round like it: the
+  // panel beside it, with a dot while its preview or device runs. Its bar hides it again.
+  const panelDot = previewDot ?? deviceDot
+  const panelButton = (
     <Button
       type="button"
       variant="outline"
       size="icon"
       className="pointer-events-auto relative rounded-full bg-card/90 shadow-sm backdrop-blur"
-      aria-pressed={previewing}
-      aria-label={previewLabel}
-      disabled={previewStart.busy}
+      aria-label="Show the panel"
+      tooltip="Show the panel (⌥⌘B)"
       onClick={() => {
-        if (previewing) return setPreviewing(false)
-        if (live) return openPreview()
-        // Stopped: the panel says what happens while it starts again.
-        if (preview) openPreview()
-        void previewStart.start()
+        documents.close()
+        setSide((s) => ({ ...s, open: true }))
       }}
-      tooltip={
-        previewStart.busy || previewing
-          ? previewLabel
-          : live
-            ? `${previewLabel}: the app ${previewTeammate?.name ?? answering.name} runs, to try it`
-            : `${previewLabel}: runs the app this thread builds, to try it`
-      }
     >
-      {previewStart.busy ? (
-        <LoaderCircle aria-hidden className="animate-spin" />
-      ) : (
-        <Globe aria-hidden />
-      )}
-      {preview && live && (
+      <PanelRight aria-hidden />
+      {panelDot && (
         <span
+          aria-hidden
           className={cn(
             'absolute top-0.5 right-0.5 size-2 rounded-full ring-2 ring-card',
-            PHASE[previewPhase(preview)].dot,
+            panelDot,
           )}
-          aria-label={PHASE[previewPhase(preview)].label}
-          role="img"
         />
       )}
     </Button>
   )
-  // Under it, a minimized document's button (DocumentsButton): in its place without a preview.
+  // Under it, a minimized document's button (DocumentsButton): in its place with the panel open.
   const corner = top && (
-    <div className="pointer-events-none absolute top-0 right-0 z-20 flex flex-col items-end gap-2 px-2 pt-2.5">
-      {offersPreview && previewButton}
+    <div className="pointer-events-none absolute top-0 right-0 z-20 flex flex-col items-end gap-2 px-2 pt-2.5 md:pt-3.5">
+      {!sideShown && panelButton}
       <DocumentsButton className="pointer-events-auto" />
+      {/* A design put away to its button (components/design-view.tsx) shows here. */}
+      <div data-design-corner className="pointer-events-auto empty:hidden" />
     </div>
   )
 
@@ -1521,63 +2063,244 @@ export function ThreadConversation({
             : undefined
         }
       />
-      {/* Beside the thread, so only expanded: docked, opening one expands it first. Outside
-          what scrolls: its fade would hide them. */}
+      {/* The panel beside the thread, so only expanded: docked, opening a tab expands it first.
+          Outside what scrolls: its fade would hide it. Each tab is its own panel, the bar of
+          tabs first in it (components/side-tabs.tsx). */}
       {/* Rendered by the dashboard, so its frame stays as it was while another thread shows. */}
-      {file && keptTool && (
+      {keptTool && toolTab && (
         <KeepTool
-          shown={expanded}
+          shown={shownKind === 'file' && frontKey === tabKey(toolTab)}
+          tabs={bar}
           threadId={t.id}
           folder={keptTool}
-          onClose={() => setFile(undefined)}
+          onClose={() => closeTab(tabKey(toolTab))}
         />
       )}
-      {file && keptDesign && (
+      {keptDesign && designTab && (
         <KeepDesign
-          shown={expanded}
+          shown={shownKind === 'file' && frontKey === tabKey(designTab)}
+          tabs={bar}
           threadId={t.id}
           folder={keptDesign}
-          onClose={() => setFile(undefined)}
+          onClose={() => closeTab(tabKey(designTab))}
         />
       )}
-      {expanded && file && !keptTool && !keptDesign && (
-        <FilePanel
-          key={`${file.teammateId ?? ''}:${file.path}`}
+      {/* Handed to the dashboard, which keeps it while another thread shows: its shells go on,
+          and coming back shows it at once, as it was left. Each tab open stays in the page,
+          hidden unless in front, but the computer's screen, which streams. */}
+      {/* In another thread's tab (a side chat): no panel of its own. */}
+      {!embedded && (
+        <KeepSide
+          shown
+          settled={eventsLoaded}
           threadId={t.id}
-          path={file.path}
-          teammateId={file.teammateId}
-          teammateName={(teammateId) =>
-            people.find((p) => p.id === teammateId)?.name ?? t.teammate.name
+          content={
+            <SideTabsSlot bar={bar}>
+              {shownKind === 'file' && file && !toolOf(file) && !designOf(file) && (
+                <FilePanel
+                  key={`${file.teammateId ?? ''}:${file.path}`}
+                  threadId={t.id}
+                  path={file.path}
+                  teammateId={file.teammateId}
+                  teammateName={(teammateId) =>
+                    people.find((p) => p.id === teammateId)?.name ?? t.teammate.name
+                  }
+                  mayEdit={t.mayPrompt}
+                  previewCopy={
+                    live && preview?.teammateId
+                      ? {
+                          teammateId: preview.teammateId,
+                          name:
+                            people.find((p) => p.id === preview.teammateId)?.name ?? answering.name,
+                          // In the code beside the preview, the file of the copy it runs.
+                          open: (path) => {
+                            openCodeTab(t.id, { teammateId: preview.teammateId!, path })
+                            openPreview()
+                          },
+                        }
+                      : undefined
+                  }
+                  onOpen={openFile}
+                  onMoved={(path) =>
+                    changeSide((s) => sideRetarget(s, tabKey(file), { ...file, path }))
+                  }
+                  onClose={() => closeTab(tabKey(file))}
+                />
+              )}
+              {has('changes') && changesTeammate && (
+                <SideAway away={shownKind !== 'changes'}>
+                  <ChangesPanel
+                    threadId={t.id}
+                    teammateId={changesTeammate}
+                    teammateName={(teammateId) =>
+                      people.find((p) => p.id === teammateId)?.name ?? t.teammate.name
+                    }
+                    mayEdit={t.mayPrompt}
+                    onClose={hidePanel}
+                  />
+                </SideAway>
+              )}
+              {has('files') && (
+                <SideAway away={shownKind !== 'files'}>
+                  <FilesSurface
+                    threadId={t.id}
+                    teammateId={t.teammate.id}
+                    {...(front?.kind === 'file' &&
+                      (front.teammateId ?? t.teammate.id) === t.teammate.id && {
+                        active: front.path,
+                      })}
+                    onOpen={openFile}
+                    onClose={hidePanel}
+                  />
+                </SideAway>
+              )}
+              {shownKind === 'computer' && t.computer.kind === 'cloud' && (
+                <ComputerSurface
+                  thread={t}
+                  memberId={me.memberId ?? ''}
+                  onChange={() => void thread.reload()}
+                  {...(t.mayTerminal && { onTerminal: () => openSurface('terminal') })}
+                  onClose={hidePanel}
+                />
+              )}
+              {/* Every page stays in the page, each its own app view, shown when in front. */}
+              {tabs.map(
+                (tab) =>
+                  tab.kind === 'browser' && (
+                    <BrowserPanel
+                      key={tab.id}
+                      threadId={t.id}
+                      id={tab.id}
+                      {...(tab.url && { url: tab.url })}
+                      shown={shownKind === 'browser' && frontKey === tabKey(tab)}
+                      onChange={(change) => setSide((s) => sideUpdate(s, tabKey(tab), change))}
+                      onOpenTab={(url) => openTab({ kind: 'browser', id: newTabId(), url })}
+                      onClose={hidePanel}
+                      {...(t.mayPrompt && {
+                        onPick: pickElement,
+                        onAttach: (picture: File) => void files.add([picture]),
+                      })}
+                    />
+                  ),
+              )}
+              {t.mayTerminal && (
+                // Kept in the page while the thread shows, so each shell goes on behind other tabs.
+                <TerminalsSurface
+                  thread={t}
+                  terminals={side.tabs.flatMap((tab) =>
+                    tab.kind === 'terminal'
+                      ? [
+                          {
+                            id: tab.id,
+                            n: tab.n,
+                            panes: terminalPanes(tab),
+                            ...(tab.split && { split: tab.split }),
+                          },
+                        ]
+                      : [],
+                  )}
+                  {...(front?.kind === 'terminal' && { active: front.id })}
+                  shown={shownKind === 'terminal'}
+                  room={shellCount(side) < MAX_SHELLS}
+                  onNew={() => openSurface('terminal')}
+                  onSplit={(tab, from, pane, how) =>
+                    setSide((s) => terminalSplit(s, `terminal:${tab}`, from, pane, how))
+                  }
+                  onClosePane={(tab, pane) =>
+                    changeSide((s) => terminalClosePane(s, `terminal:${tab}`, pane))
+                  }
+                  onClose={hidePanel}
+                />
+              )}
+              {shownKind === 'none' && (
+                <SidePanel aria-label="Panel" onClose={hidePanel}>
+                  <SurfacePicker surfaces={surfaces} onOpen={openSurface} />
+                </SidePanel>
+              )}
+              {/* Each side chat stays in the page, its conversation live, shown when in front. */}
+              {tabs.map((tab) => {
+                if (tab.kind !== 'side-chat') return null
+                const chat = sideChat(tab.id)
+                if (!chat) return null
+                return (
+                  <SideAway
+                    key={tab.id}
+                    away={shownKind !== 'side-chat' || frontKey !== tabKey(tab)}
+                  >
+                    <SideChatSurface
+                      chat={chat}
+                      {...(t.mayPrompt && { onAddToChat: () => addSideChat(chat) })}
+                      {...(t.mayPrompt && {
+                        onDelete: () => deleteSideChat(chat.id),
+                      })}
+                      onOpenTab={openTab}
+                      onClose={hidePanel}
+                    />
+                  </SideAway>
+                )
+              })}
+              {has('details') && !computerOpen && (
+                <SideAway away={shownKind !== 'details'}>
+                  <ComputerPanel
+                    thread={t}
+                    memberId={me.memberId ?? ''}
+                    // Expanded where it is: the thread stays the page.
+                    onOpenComputer={() => setComputerOpen(true)}
+                    onClose={hidePanel}
+                    outputs={outputs}
+                    onOpenFile={openFile}
+                    changes={changes}
+                    details={details}
+                    onOpenSideChat={(chatId) => openTab({ kind: 'side-chat', id: chatId })}
+                    onChange={() => void thread.reload()}
+                  />
+                </SideAway>
+              )}
+            </SideTabsSlot>
           }
-          mayEdit={t.mayPrompt}
-          previewCopy={
-            live && preview?.teammateId
-              ? {
-                  teammateId: preview.teammateId,
-                  name: people.find((p) => p.id === preview.teammateId)?.name ?? answering.name,
-                  // In the code beside the preview, the file of the copy it runs.
-                  open: (path) => {
-                    openCodeTab(t.id, { teammateId: preview.teammateId!, path })
-                    openPreview()
-                  },
-                }
-              : undefined
-          }
-          onOpen={openFile}
-          onClose={() => setFile(undefined)}
         />
       )}
 
       {/* Rendered by the dashboard, so its frame stays as it was while another thread shows. */}
-      {previewing && preview && (
+      {!embedded && previewing && (preview || devicesEnabled || offers('preview')) && (
         <KeepPreview
-          shown={expanded && !file && !documents.current}
+          shown={shownKind === 'preview' || shownKind === 'device'}
+          settled={eventsLoaded}
+          tabs={bar}
+          surface={previewSurface}
           threadId={t.id}
-          preview={preview}
-          teammateName={people.find((p) => p.id === preview.teammateId)?.name ?? answering.name}
+          {...(preview ? { preview } : {})}
+          {...(devicesEnabled
+            ? {
+                devices: {
+                  enabled: true,
+                  online: !!machineOnline,
+                  tabs: side.tabs.flatMap((tab) => {
+                    if (tab.kind !== 'device') return []
+                    const key = tabKey(tab)
+                    const shows = tab.deviceId ? devices.get(tab.deviceId) : undefined
+                    return [
+                      {
+                        key,
+                        ...(tab.deviceId && { deviceId: tab.deviceId }),
+                        ...(shows && { device: shows }),
+                        // Kept for its emulator: it takes up no other device by itself.
+                        ...(!tab.deviceId && tab.avd && { reserved: true }),
+                        onShown: (deviceId: string | undefined) =>
+                          changeSide((s) =>
+                            deviceId ? deviceShown(s, key, deviceId) : deviceCleared(s, key),
+                          ),
+                      },
+                    ]
+                  }),
+                  ...(lastDeviceTab && { active: lastDeviceTab }),
+                },
+              }
+            : {})}
+          teammateName={people.find((p) => p.id === preview?.teammateId)?.name ?? answering.name}
           computerName={t.computer.name}
           mayControl={t.mayPrompt}
-          onClose={() => setPreviewing(false)}
+          onClose={hidePanel}
           onStart={() => void previewStart.start()}
           starting={previewStart.busy}
           waking={previewStart.waking}
@@ -1588,17 +2311,6 @@ export function ThreadConversation({
               people.find((p) => p.id === teammateId)?.name ?? t.teammate.name,
           }}
           {...(t.mayPrompt ? { onPick: pickElement, picked: elements.length } : {})}
-        />
-      )}
-      {expanded && !file && !documents.current && !previewing && changesOpen && changesTeammate && (
-        <ChangesPanel
-          threadId={t.id}
-          teammateId={changesTeammate}
-          teammateName={(teammateId) =>
-            people.find((p) => p.id === teammateId)?.name ?? t.teammate.name
-          }
-          mayEdit={t.mayPrompt}
-          onClose={() => setChangesOpen(false)}
         />
       )}
       {expanded && computerOpen && t.computer.kind === 'cloud' && (
@@ -1620,30 +2332,6 @@ export function ThreadConversation({
           onClose={() => setTeaching(false)}
         />
       )}
-      {expanded &&
-        !computerOpen &&
-        !file &&
-        !documents.current &&
-        !previewing &&
-        !changesOpen &&
-        watching && (
-          <ComputerPanel
-            thread={t}
-            memberId={me.memberId ?? ''}
-            // Expanded where it is: the thread stays the page.
-            onOpenComputer={() => setComputerOpen(true)}
-            onClose={() => setWatching(false)}
-            outputs={outputs}
-            onOpenFile={openFile}
-            changes={
-              changesTeammate && !changedFiles.unsupported
-                ? { data: changedFiles.data, error: changedFiles.error, onOpen: openChanges }
-                : undefined
-            }
-            details={details}
-            onChange={() => void thread.reload()}
-          />
-        )}
 
       <div
         className="relative flex min-h-0 flex-1 flex-col"
@@ -1651,6 +2339,16 @@ export function ThreadConversation({
         {...(t.mayPrompt && !t.controlledByMemberId ? drop.props : {})}
       >
         {drop.dragging && <DropOverlay />}
+        {t.mayPrompt && !t.controlledByMemberId && (
+          <MessageSelection
+            view={scroller}
+            add={(text) => {
+              addExcerpt(id, text)
+              focusComposer()
+            }}
+            {...(!embedded && !t.side && { ask: openSideChat })}
+          />
+        )}
         {top}
         {corner}
         {expanded && eventsLoaded && (
@@ -1661,15 +2359,23 @@ export function ThreadConversation({
             onJump={jump}
           />
         )}
-        <div ref={scroller} className="scroll-fade scroll-fade-y min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={scroller}
+          className="scroll-fade scroll-fade-y min-h-0 flex-1 overflow-y-auto"
+          onClick={openLinkInTab}
+        >
           <div className={cn(column, top ? 'pt-16' : expanded ? 'pt-6 md:pt-8' : 'pt-4', 'pb-12')}>
-            {t.parent && (
-              <ParentLink
-                threadId={t.id}
-                parent={t.parent}
-                followers={t.followers}
-                reportDueAt={t.mayPrompt ? t.reportDueAt : null}
-              />
+            {t.side && t.parent ? (
+              <SideChatContext parent={t.parent} />
+            ) : (
+              t.parent && (
+                <ParentLink
+                  threadId={t.id}
+                  parent={t.parent}
+                  followers={t.followers}
+                  reportDueAt={t.mayPrompt ? t.reportDueAt : null}
+                />
+              )
             )}
             <GoalBanner threadId={t.id} goal={t.goal} onChange={reload} />
             <ExternalBanner external={t.external} />
@@ -1739,6 +2445,7 @@ export function ThreadConversation({
                           <OutgoingMessage
                             key={m.messageId}
                             message={m}
+                            fresh={eventsFresh}
                             teammates={people}
                             onRetry={() => retryOutgoing(m)}
                             onEdit={() => editOutgoing(m)}
@@ -1786,6 +2493,9 @@ export function ThreadConversation({
                         }
                       : {})}
                     onOpenPreview={previewLive(preview) ? openPreview : undefined}
+                    onOpenDevice={
+                      hasLiveDevice && device ? () => openDevice(device.deviceId) : undefined
+                    }
                     previewStart={{
                       live,
                       busy: previewStart.busy,
@@ -1899,7 +2609,8 @@ export function ThreadConversation({
             <>
               {!atEnd && <JumpToEnd onClick={() => follower.toEnd(true)} />}
               <MessagesOnTheirWay
-                outgoing={shownOut}
+                outgoing={pendingOut}
+                fresh={eventsFresh}
                 onRetry={retryOutgoing}
                 onEdit={editOutgoing}
                 onDiscard={(messageId) => {
@@ -1957,6 +2668,32 @@ export function ThreadConversation({
                     drop.dragging && 'border-primary',
                   )}
                 >
+                  {excerpts.map((excerpt, index) => (
+                    <div
+                      key={index}
+                      className="flex items-center gap-2 pl-2 text-sm text-muted-foreground"
+                    >
+                      <Reply className="size-4 shrink-0" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate" title={excerpt}>
+                        “{excerpt}”
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className="shrink-0 rounded-full"
+                        aria-label="Remove selection"
+                        onClick={() =>
+                          setExcerpts(
+                            id,
+                            excerpts.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        <X aria-hidden />
+                      </Button>
+                    </div>
+                  ))}
                   {replyTo && (
                     <div className="flex items-center gap-2 pl-2 text-sm text-muted-foreground">
                       <Reply className="size-4 shrink-0" aria-hidden />
@@ -2014,13 +2751,21 @@ export function ThreadConversation({
                     onRemove={files.remove}
                   />
                   {dictation.active && <DictationBar dictation={dictation} />}
-                  <div className={cn('flex items-end gap-1', dictation.active && 'hidden')}>
-                    <div className="mb-1">
+                  <div
+                    className={cn(
+                      'flex items-end gap-1',
+                      row.stacked && 'flex-wrap',
+                      dictation.active && 'hidden',
+                    )}
+                  >
+                    <div className={cn('mb-1', row.stacked && 'mr-auto')}>
                       {/* The + on phones too: teaching needs a desktop, so not there. */}
                       <ComposerMenu
                         onFiles={files.add}
+                        settings={browserSettings}
                         effort={effort}
                         effortLater={effortLater}
+                        model={model}
                         {...(phone
                           ? {}
                           : {
@@ -2042,7 +2787,10 @@ export function ThreadConversation({
                           : {})}
                       />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div
+                      ref={row.ref}
+                      className={cn('min-w-0 flex-1', row.stacked && 'order-first basis-full')}
+                    >
                       <Composer
                         bare
                         threadId={id}
@@ -2059,6 +2807,17 @@ export function ThreadConversation({
                         suggestion={suggestion}
                       />
                     </div>
+                    {activeBrowserProfile && (
+                      <Badge
+                        variant="secondary"
+                        className="mb-1 max-w-36 shrink-0 gap-1 whitespace-nowrap"
+                        title={`Shared browser profile: ${activeBrowserProfile.name}${busy ? ' (changes apply on the next turn)' : ''}`}
+                      >
+                        <Globe className="size-3 shrink-0" aria-hidden />
+                        <span className="truncate">{activeBrowserProfile.name}</span>
+                      </Badge>
+                    )}
+                    <ModelButton model={model} className="mb-1" />
                     <EffortButton effort={effort} later={effortLater} className="mb-1" />
                     <DictationButton
                       status={dictationStatus}
@@ -2107,7 +2866,11 @@ export function ThreadConversation({
                         Use
                       </Button>
                     )}
-                    {(text.trim() || files.uploads.length > 0 || editRows.length > 0 || moveTo) && (
+                    {(text.trim() ||
+                      excerpts.length > 0 ||
+                      files.uploads.length > 0 ||
+                      editRows.length > 0 ||
+                      moveTo) && (
                       <Button
                         size="icon-sm"
                         className="mb-1 rounded-full [&_svg:not([class*='size-'])]:size-5"

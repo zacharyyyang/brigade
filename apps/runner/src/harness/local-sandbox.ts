@@ -33,6 +33,12 @@ type SandboxProcess = {
   kill: () => Promise<void>
 }
 
+/** How a sandbox's setup starts a process of its own, its input written by the caller. */
+export type SetupSpawn = (options: {
+  command: string
+  env: Record<string, string>
+}) => Promise<SandboxProcess & { stdin: WritableStream<Uint8Array> }>
+
 /** Node's error code, such as ENOENT. */
 const code = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code
 
@@ -87,6 +93,14 @@ export function createLocalSandboxSession(options: {
    * path").
    */
   shell?: 'sh' | 'bash'
+  /**
+   * Run once, before the first process starts, with this sandbox's own way to start one (as the
+   * teammate, in the thread's network): the environment it gives goes to every process after it,
+   * and its `close` runs as the sandbox is destroyed. AI included's relay (harness/included.ts).
+   */
+  setup?: (
+    spawn: SetupSpawn,
+  ) => Promise<{ env: Record<string, string>; close: () => Promise<void> }>
 }): HarnessV1NetworkSandboxSession & {
   groups: () => number[]
   dropAdopted: () => boolean
@@ -161,24 +175,46 @@ export function createLocalSandboxSession(options: {
       : spawnChild(file, argv, { cwd: '/', env, stdio: [input, 'pipe', 'pipe'], detached: true })
   }
 
+  // The setup's environment, once it ran (options.setup).
+  let setUp: Promise<{ env: Record<string, string>; close: () => Promise<void> }> | undefined
+  const setupEnv = async () => {
+    if (!options.setup) return {}
+    setUp ??= options.setup(
+      (setup) =>
+        spawnProcess({ command: setup.command, env: setup.env, stdin: true }, true) as never,
+    )
+    // A setup that failed is tried again by the next process.
+    const done = setUp
+    return (
+      await done.catch((error: unknown) => {
+        if (setUp === done) setUp = undefined
+        throw error
+      })
+    ).env
+  }
+
   // With stdin, the process reads what is written to its stdin stream; without, it reads nothing.
   function spawn(
     options: ProcessOptions & { stdin: true },
   ): Promise<SandboxProcess & { stdin: WritableStream<Uint8Array> }>
   function spawn(options: ProcessOptions & { stdin?: false }): Promise<SandboxProcess>
   function spawn(options: ProcessOptions): Promise<SandboxProcess>
-  async function spawn({
-    command,
-    workingDirectory,
-    env,
-    abortSignal,
-    stdin,
-  }: ProcessOptions): Promise<SandboxProcess & { stdin?: WritableStream<Uint8Array> }> {
+  async function spawn(
+    processOptions: ProcessOptions,
+  ): Promise<SandboxProcess & { stdin?: WritableStream<Uint8Array> }> {
+    return spawnProcess(processOptions, false)
+  }
+
+  async function spawnProcess(
+    { command, workingDirectory, env, abortSignal, stdin }: ProcessOptions,
+    forSetup: boolean,
+  ): Promise<SandboxProcess & { stdin?: WritableStream<Uint8Array> }> {
+    const added = forSetup ? {} : await setupEnv()
     const cgroup = (await turnCgroup())?.cgroup
     const child = spawnAs(
       env?.BRIDGE_WS_PORT ? outliving(command) : command,
       workingDirectory ? at(workingDirectory) : options.workingDirectory,
-      { ...options.env, ...env },
+      { ...options.env, ...env, ...added },
       await net,
       Boolean(cgroup && runAs),
       stdin === true,
@@ -402,6 +438,13 @@ export function createLocalSandboxSession(options: {
       ...[...children].flatMap((child) => (child.pid ? [killGroup(child.pid)] : [])),
       ...adopted.map(killGroup),
     ])
+    // What the setup started went with them: the next process sets up again.
+    const setup = setUp
+    setUp = undefined
+    await setup?.then(
+      (s) => s.close(),
+      () => undefined,
+    )
   }
 
   // Its cgroup goes with it: what is left a few seconds after the stop is killed.
@@ -421,7 +464,6 @@ export function createLocalSandboxSession(options: {
     defaultWorkingDirectory: shown,
     ports: [options.port],
     getPortEndpoint: async ({ port, protocol }) => ({ url: await endpoint(port, protocol) }),
-    getPortUrl: async ({ port, protocol }) => endpoint(port, protocol),
     stop,
     destroy,
     restricted: () => restricted,

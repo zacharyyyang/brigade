@@ -38,6 +38,27 @@ export function HarnessLogo({
         <path d="M12 2c.6 4.9 4.1 9.4 10 10-5.9.6-9.4 5.1-10 10-.6-4.9-4.1-9.4-10-10 5.9-.6 9.4-5.1 10-10Z" />
       </svg>
     )
+  // An OpenRouter account: OpenRouter's arrows, in the text color.
+  if (harness === 'openrouter')
+    return (
+      <svg fill="currentColor" {...common}>
+        <path d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z" />
+      </svg>
+    )
+  // An OpenAI-compatible endpoint: no vendor of its own, a plug in the text color.
+  if (harness === 'endpoint')
+    return (
+      <svg
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        {...common}
+      >
+        <path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+      </svg>
+    )
   // Pi has no mark of its own Brigade may use: its letter, in the text color.
   if (harness === 'pi')
     return (

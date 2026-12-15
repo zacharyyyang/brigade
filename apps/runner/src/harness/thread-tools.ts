@@ -52,9 +52,10 @@ export const THREAD_TOOLS = [
   'cancel_wakeup',
   'request_review',
   'start_dry_run',
-  // What it says to people and other threads: a ticket stops for a person, a message speaks as
-  // the thread.
+  // What it says to people and other threads: a ticket or question stops for a person, a
+  // message speaks as the thread.
   'open_ticket',
+  'ask_user',
   'message_thread',
   // Work the thread then owns and answers for: threads it starts, ideas a playbook keeps,
   // routines, playbooks and pull requests (opening, readying, reviewing and merging one are its

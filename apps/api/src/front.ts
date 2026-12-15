@@ -62,6 +62,9 @@ const preflights = new Hono<{ Bindings: Env }>().options('/api/*', (c, next) =>
  */
 const ALWAYS_STATELESS = '/runner/catalogs,/runner/bundle.tgz'
 
+/** AI included's proxy, whose calls run in brigade-api's own isolates (writes, but streamed). */
+const INCLUDED_AI_PREFIX = '/runner/included-ai/'
+
 /** Where each workspace's sockets went lately, in this isolate: so most go there at once. */
 const ROUTE_MS = 30_000
 const routes = new Map<string, { to: 'api' | 'object'; at: number }>()
@@ -70,6 +73,100 @@ const remember = (workspaceId: string, to: 'api' | 'object') => {
   if (routes.size > 10_000) routes.clear()
   routes.set(workspaceId, { to, at: Date.now() })
 }
+
+/**
+ * GETs that do something once: sign-ins' and OAuth's callbacks (better-auth's under /api/auth, the
+ * Apps' under /api/connections/oauth, GitHub's setup redirect there too), which consume a state or
+ * a code. Sent twice, the second finds it consumed and shows the browser an error, though the
+ * first one connected the account. Any path with a `callback` segment counts, for those to come.
+ */
+const ONE_SHOT = ['/api/auth/', '/api/connections/oauth/']
+
+/**
+ * Whether a request can go again after its forward threw: a read with no body (a socket's upgrade
+ * is one) that is not one of ONE_SHOT's, whatever its headers say. A write may have run before
+ * the object failed to answer, so it is never sent twice.
+ */
+const resendable = (request: Request) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false
+  if (request.body !== null) return false
+  const { pathname } = new URL(request.url)
+  return (
+    !ONE_SHOT.some((prefix) => pathname.startsWith(prefix)) &&
+    !pathname.split('/').includes('callback')
+  )
+}
+
+/** An object that says it is overloaded is not asked again at once: that would add to its load. */
+const overloaded = (error: unknown) =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { overloaded?: unknown }).overloaded === true
+
+/**
+ * The answer when the object could not answer: 503, which runners and the dashboard retry, rather
+ * than the Worker throwing (a bare 500, with nothing in its logs). The dashboard's own origins get
+ * CORS's headers, so the page reads the 503 rather than a network error.
+ */
+function unavailable(request: Request, env: Env) {
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Retry-After': '1' })
+  const origin = request.headers.get('origin')
+  if (origin && origins(env.WEB_URL).includes(origin)) {
+    headers.set('Access-Control-Allow-Origin', origin)
+    headers.set('Access-Control-Allow-Credentials', 'true')
+    headers.set('Vary', 'Origin')
+  }
+  return new Response(JSON.stringify({ error: 'Brigade is busy for a moment: try again' }), {
+    status: 503,
+    headers,
+  })
+}
+
+/**
+ * A request forwarded to a Durable Object (the Api object or a hub object): `send` gets a new
+ * stub each time, since one whose call threw may stay broken. When the object resets or is
+ * overloaded the call throws; this logs which object and why, sends a read or a socket's upgrade
+ * once more, and otherwise answers 503.
+ */
+async function forward(
+  object: string,
+  request: Request,
+  env: Env,
+  send: () => Promise<Response>,
+): Promise<Response> {
+  try {
+    return await send()
+  } catch (error) {
+    const again = resendable(request) && !overloaded(error)
+    log(object, request, error, again)
+    if (!again) return unavailable(request, env)
+  }
+  try {
+    return await send()
+  } catch (error) {
+    log(object, request, error, false)
+    return unavailable(request, env)
+  }
+}
+
+function log(object: string, request: Request, error: unknown, retrying: boolean) {
+  const { pathname } = new URL(request.url)
+  const e = error as { message?: unknown; retryable?: unknown; overloaded?: unknown } | undefined
+  console.error('front: forward failed', {
+    object,
+    method: request.method,
+    path: pathname,
+    socket: request.headers.get('upgrade') === 'websocket',
+    error: error instanceof Error ? error.message : String(error),
+    retryable: e?.retryable === true,
+    overloaded: e?.overloaded === true,
+    retrying,
+  })
+}
+
+/** The Api object's answer to a request, through forward(). */
+const toApi = (request: Request, env: Env) =>
+  forward('Api', request, env, () => apiObject(env.API).fetch(request))
 
 /** The request again, as the given workspace's: a body-less upgrade can be sent more than once. */
 function named(request: Request, workspaceId?: string) {
@@ -93,10 +190,12 @@ async function socket(
   // Made as its workspace was, or when its hub moved (POST /ops/hubs), next to the database: the
   // hint only places one a socket asks for first.
   const hub = (workspaceId: string) =>
-    env.HUBS.get(env.HUBS.idFromName(workspaceId), { locationHint: 'weur' }).fetch(
-      named(request, workspaceId),
+    forward(`WorkspaceHubObject ${workspaceId}`, request, env, () =>
+      env.HUBS.get(env.HUBS.idFromName(workspaceId), { locationHint: 'weur' }).fetch(
+        named(request, workspaceId),
+      ),
     )
-  const api = () => apiObject(env.API).fetch(named(request))
+  const api = () => forward('Api', request, env, () => apiObject(env.API).fetch(named(request)))
   const workspaceId = workspaceOfSocket(request)
   const known = workspaceId ? routes.get(workspaceId) : undefined
   const fresh = known && Date.now() - known.at < ROUTE_MS
@@ -133,6 +232,19 @@ export default {
       (pathname === '/runner/ws' || pathname === '/api/ws')
     )
       return socket(request, { ...env, HUBS: env.HUBS })
+    // AI included's calls (src/routes/runner-included-ai.ts) stream for minutes, each with a request
+    // of megabytes: never through the one Api object, which runs the whole API. Not sent twice.
+    if (env.API_WORKER && request.method === 'POST' && pathname.startsWith(INCLUDED_AI_PREFIX)) {
+      const forwarded = new Request(request)
+      forwarded.headers.set(STATELESS_HEADER, '1')
+      return env.API_WORKER.fetch(forwarded).catch(
+        () =>
+          new Response(
+            JSON.stringify({ error: { message: 'Brigade could not take this call. Try again.' } }),
+            { status: 503, headers: { 'content-type': 'application/json' } },
+          ),
+      )
+    }
     // Reads that need no socket run in brigade-api's own isolates, next to the database: not
     // through the one Api object (docs/workspace-hubs-plan.md, Phase 4).
     if (
@@ -147,14 +259,14 @@ export default {
       const answer = await env.API_WORKER.fetch(forwarded).catch(() => null)
       if (answer && answer.status < 500) return answer
       await answer?.body?.cancel().catch(() => undefined)
-      return apiObject(env.API).fetch(request)
+      return toApi(request, env)
     }
     // Only the front says so.
     if (request.headers.has(STATELESS_HEADER)) {
       const plain = new Request(request)
       plain.headers.delete(STATELESS_HEADER)
-      return apiObject(env.API).fetch(plain)
+      return toApi(plain, env)
     }
-    return apiObject(env.API).fetch(request)
+    return toApi(request, env)
   },
 } satisfies ExportedHandler<Env>

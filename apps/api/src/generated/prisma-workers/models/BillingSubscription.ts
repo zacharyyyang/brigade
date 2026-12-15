@@ -40,6 +40,7 @@ export type BillingSubscriptionMinAggregateOutputType = {
   cancelAt: Date | null
   canceledAt: Date | null
   endedAt: Date | null
+  includedAiPeriodStart: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -58,6 +59,7 @@ export type BillingSubscriptionMaxAggregateOutputType = {
   cancelAt: Date | null
   canceledAt: Date | null
   endedAt: Date | null
+  includedAiPeriodStart: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -76,6 +78,7 @@ export type BillingSubscriptionCountAggregateOutputType = {
   cancelAt: number
   canceledAt: number
   endedAt: number
+  includedAiPeriodStart: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -96,6 +99,7 @@ export type BillingSubscriptionMinAggregateInputType = {
   cancelAt?: true
   canceledAt?: true
   endedAt?: true
+  includedAiPeriodStart?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -114,6 +118,7 @@ export type BillingSubscriptionMaxAggregateInputType = {
   cancelAt?: true
   canceledAt?: true
   endedAt?: true
+  includedAiPeriodStart?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -132,6 +137,7 @@ export type BillingSubscriptionCountAggregateInputType = {
   cancelAt?: true
   canceledAt?: true
   endedAt?: true
+  includedAiPeriodStart?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -223,6 +229,7 @@ export type BillingSubscriptionGroupByOutputType = {
   cancelAt: Date | null
   canceledAt: Date | null
   endedAt: Date | null
+  includedAiPeriodStart: Date | null
   createdAt: Date
   updatedAt: Date
   _count: BillingSubscriptionCountAggregateOutputType | null
@@ -262,6 +269,7 @@ export type BillingSubscriptionWhereInput = {
   cancelAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   canceledAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   endedAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
+  includedAiPeriodStart?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"BillingSubscription"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"BillingSubscription"> | Date | string
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
@@ -281,6 +289,7 @@ export type BillingSubscriptionOrderByWithRelationInput = {
   cancelAt?: Prisma.SortOrderInput | Prisma.SortOrder
   canceledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  includedAiPeriodStart?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
@@ -303,6 +312,7 @@ export type BillingSubscriptionWhereUniqueInput = Prisma.AtLeast<{
   cancelAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   canceledAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   endedAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
+  includedAiPeriodStart?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"BillingSubscription"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"BillingSubscription"> | Date | string
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
@@ -322,6 +332,7 @@ export type BillingSubscriptionOrderByWithAggregationInput = {
   cancelAt?: Prisma.SortOrderInput | Prisma.SortOrder
   canceledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  includedAiPeriodStart?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.BillingSubscriptionCountOrderByAggregateInput
@@ -346,6 +357,7 @@ export type BillingSubscriptionScalarWhereWithAggregatesInput = {
   cancelAt?: Prisma.DateTimeNullableWithAggregatesFilter<"BillingSubscription"> | Date | string | null
   canceledAt?: Prisma.DateTimeNullableWithAggregatesFilter<"BillingSubscription"> | Date | string | null
   endedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"BillingSubscription"> | Date | string | null
+  includedAiPeriodStart?: Prisma.DateTimeNullableWithAggregatesFilter<"BillingSubscription"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"BillingSubscription"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"BillingSubscription"> | Date | string
 }
@@ -363,6 +375,7 @@ export type BillingSubscriptionCreateInput = {
   cancelAt?: Date | string | null
   canceledAt?: Date | string | null
   endedAt?: Date | string | null
+  includedAiPeriodStart?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutBillingSubscriptionsInput
@@ -382,6 +395,7 @@ export type BillingSubscriptionUncheckedCreateInput = {
   cancelAt?: Date | string | null
   canceledAt?: Date | string | null
   endedAt?: Date | string | null
+  includedAiPeriodStart?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -399,6 +413,7 @@ export type BillingSubscriptionUpdateInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutBillingSubscriptionsNestedInput
@@ -418,6 +433,7 @@ export type BillingSubscriptionUncheckedUpdateInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -436,6 +452,7 @@ export type BillingSubscriptionCreateManyInput = {
   cancelAt?: Date | string | null
   canceledAt?: Date | string | null
   endedAt?: Date | string | null
+  includedAiPeriodStart?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -453,6 +470,7 @@ export type BillingSubscriptionUpdateManyMutationInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -471,6 +489,7 @@ export type BillingSubscriptionUncheckedUpdateManyInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -489,6 +508,7 @@ export type BillingSubscriptionCountOrderByAggregateInput = {
   cancelAt?: Prisma.SortOrder
   canceledAt?: Prisma.SortOrder
   endedAt?: Prisma.SortOrder
+  includedAiPeriodStart?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -507,6 +527,7 @@ export type BillingSubscriptionMaxOrderByAggregateInput = {
   cancelAt?: Prisma.SortOrder
   canceledAt?: Prisma.SortOrder
   endedAt?: Prisma.SortOrder
+  includedAiPeriodStart?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -525,6 +546,7 @@ export type BillingSubscriptionMinOrderByAggregateInput = {
   cancelAt?: Prisma.SortOrder
   canceledAt?: Prisma.SortOrder
   endedAt?: Prisma.SortOrder
+  includedAiPeriodStart?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -594,6 +616,7 @@ export type BillingSubscriptionCreateWithoutWorkspaceInput = {
   cancelAt?: Date | string | null
   canceledAt?: Date | string | null
   endedAt?: Date | string | null
+  includedAiPeriodStart?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -611,6 +634,7 @@ export type BillingSubscriptionUncheckedCreateWithoutWorkspaceInput = {
   cancelAt?: Date | string | null
   canceledAt?: Date | string | null
   endedAt?: Date | string | null
+  includedAiPeriodStart?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -658,6 +682,7 @@ export type BillingSubscriptionScalarWhereInput = {
   cancelAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   canceledAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   endedAt?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
+  includedAiPeriodStart?: Prisma.DateTimeNullableFilter<"BillingSubscription"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"BillingSubscription"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"BillingSubscription"> | Date | string
 }
@@ -675,6 +700,7 @@ export type BillingSubscriptionCreateManyWorkspaceInput = {
   cancelAt?: Date | string | null
   canceledAt?: Date | string | null
   endedAt?: Date | string | null
+  includedAiPeriodStart?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -692,6 +718,7 @@ export type BillingSubscriptionUpdateWithoutWorkspaceInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -709,6 +736,7 @@ export type BillingSubscriptionUncheckedUpdateWithoutWorkspaceInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -726,6 +754,7 @@ export type BillingSubscriptionUncheckedUpdateManyWithoutWorkspaceInput = {
   cancelAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   canceledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includedAiPeriodStart?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -746,6 +775,7 @@ export type BillingSubscriptionSelect<ExtArgs extends runtime.Types.Extensions.I
   cancelAt?: boolean
   canceledAt?: boolean
   endedAt?: boolean
+  includedAiPeriodStart?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -765,6 +795,7 @@ export type BillingSubscriptionSelectCreateManyAndReturn<ExtArgs extends runtime
   cancelAt?: boolean
   canceledAt?: boolean
   endedAt?: boolean
+  includedAiPeriodStart?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -784,6 +815,7 @@ export type BillingSubscriptionSelectUpdateManyAndReturn<ExtArgs extends runtime
   cancelAt?: boolean
   canceledAt?: boolean
   endedAt?: boolean
+  includedAiPeriodStart?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -803,11 +835,12 @@ export type BillingSubscriptionSelectScalar = {
   cancelAt?: boolean
   canceledAt?: boolean
   endedAt?: boolean
+  includedAiPeriodStart?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type BillingSubscriptionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "workspaceId" | "plan" | "tier" | "stripeCustomerId" | "stripeSubscriptionId" | "status" | "periodStart" | "periodEnd" | "cancelAtPeriodEnd" | "cancelAt" | "canceledAt" | "endedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["billingSubscription"]>
+export type BillingSubscriptionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "workspaceId" | "plan" | "tier" | "stripeCustomerId" | "stripeSubscriptionId" | "status" | "periodStart" | "periodEnd" | "cancelAtPeriodEnd" | "cancelAt" | "canceledAt" | "endedAt" | "includedAiPeriodStart" | "createdAt" | "updatedAt", ExtArgs["result"]["billingSubscription"]>
 export type BillingSubscriptionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
 }
@@ -847,6 +880,11 @@ export type $BillingSubscriptionPayload<ExtArgs extends runtime.Types.Extensions
     cancelAt: Date | null
     canceledAt: Date | null
     endedAt: Date | null
+    /**
+     * On AI included: the period whose AI was given (src/included-ai.ts ensureIncludedAI), so a
+     * renewal gives it once, and again if that failed (src/billing.ts grantIncludedAI).
+     */
+    includedAiPeriodStart: Date | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["billingSubscription"]>
@@ -1286,6 +1324,7 @@ export interface BillingSubscriptionFieldRefs {
   readonly cancelAt: Prisma.FieldRef<"BillingSubscription", 'DateTime'>
   readonly canceledAt: Prisma.FieldRef<"BillingSubscription", 'DateTime'>
   readonly endedAt: Prisma.FieldRef<"BillingSubscription", 'DateTime'>
+  readonly includedAiPeriodStart: Prisma.FieldRef<"BillingSubscription", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"BillingSubscription", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"BillingSubscription", 'DateTime'>
 }

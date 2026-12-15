@@ -211,6 +211,149 @@ describe("a teammate's schedules", { skip: !database && 'no database answers' },
     assert.ok(!hers.includes(bobs))
   })
 
+  test('its own model and effort: named by id when asked, put back with "default", runs start on them', async () => {
+    const sessionId = await thread(ids.bob, ids.bob)
+    const made = await call(sessionId, {
+      ...digest,
+      model: 'gpt-6.2-sol',
+      effort: 'high',
+    })
+    assert.equal(made.ok, true, made.error)
+    const id = (made.output as { scheduleId: string }).scheduleId
+    assert.equal((made.output as { modelName?: string }).modelName, 'GPT-6.2 Sol')
+    let row = await db.schedule.findFirstOrThrow({ where: { id } })
+    assert.deepEqual([row.harness, row.model, row.effort], ['codex', 'gpt-6.2-sol', 'high'])
+
+    // A model Riley's own harness lists runs there; another, on its vendor's.
+    const sonnet = await call(sessionId, {
+      name: 'update',
+      scheduleId: id,
+      model: 'claude-sonnet-5-5',
+    })
+    assert.equal(sonnet.ok, true, sonnet.error)
+    row = await db.schedule.findFirstOrThrow({ where: { id } })
+    assert.deepEqual(
+      [row.harness, row.model, row.effort],
+      ['claude_code', 'claude-sonnet-5-5', 'high'],
+    )
+
+    const unknown = await call(sessionId, { name: 'update', scheduleId: id, model: 'gpt-2' })
+    assert.equal(unknown.ok, false)
+    assert.match(unknown.error!, /^No harness runs a model called "gpt-2"/)
+
+    // Left out, they stay; null puts back the teammate's own model and the default effort.
+    await call(sessionId, { name: 'update', scheduleId: id, title: 'Digest' })
+    row = await db.schedule.findFirstOrThrow({ where: { id } })
+    assert.equal(row.model, 'claude-sonnet-5-5')
+    const reset = await call(sessionId, {
+      name: 'update',
+      scheduleId: id,
+      model: null,
+      effort: null,
+    })
+    assert.equal(reset.ok, true, reset.error)
+    row = await db.schedule.findFirstOrThrow({ where: { id } })
+    assert.deepEqual([row.harness, row.model, row.effort], [null, null, null])
+
+    // A run starts on the schedule's model and effort, on its owner's account of that login.
+    await db.schedule.updateMany({
+      where: { id },
+      data: { harness: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh', parentSessionId: null },
+    })
+    const { fire } = await import('../src/schedules.js')
+    const schedule = await db.schedule.findFirstOrThrow({
+      where: { id },
+      include: { teammate: true },
+    })
+    const noAccount = await fire(schedule, new Date())
+    assert.ok(
+      'error' in noAccount && /No Codex account/.test(noAccount.error),
+      JSON.stringify(noAccount),
+    )
+    await db.account.create({
+      data: {
+        memberId: ids.bob,
+        computerId: ids.computer,
+        provider: 'codex',
+        label: 'Codex',
+        status: 'ready',
+      } as never,
+    })
+    await fire(schedule, new Date())
+    const run = await db.session.findFirstOrThrow({
+      where: { scheduleId: id },
+      orderBy: { createdAt: 'desc' },
+    })
+    assert.deepEqual([run.harness, run.model, run.effort], ['codex', 'gpt-6.2-sol', 'xhigh'])
+
+    // Its first prompt keeps them, though a runner too old for a thread's own model connected
+    // since the start's check: the hub holds such a prompt for an updated one, rather than run
+    // Riley's own model on Claude.
+    const { THREAD_RUN_PROTOCOL } = await import('@brigade/contracts')
+    const { localHub } = await import('../src/hub/memory-host.js')
+    const { fakeRunner } = await import('./in-hub.js')
+    const { specFor, loadThread } = await import('../src/thread-spec.js')
+    await db.account.create({
+      data: {
+        memberId: ids.bob,
+        computerId: ids.computer,
+        provider: 'claude_code',
+        label: 'Claude',
+        status: 'ready',
+      } as never,
+    })
+    const old = await fakeRunner(scope, ids.computer)
+    try {
+      localHub(scope.workspaceId).runners.get(ids.computer)!.protocolVersion =
+        THREAD_RUN_PROTOCOL - 1
+      const spec = await old.run(async () => specFor(db, await loadThread(db, run.id)))
+      assert.equal(spec.teammate.harness, 'codex')
+      assert.equal(spec.model, 'gpt-6.2-sol')
+      assert.equal(spec.effort, 'xhigh')
+      assert.equal(spec.account.provider, 'codex')
+      // Once a turn has started, an old runner runs the teammate's own, as before.
+      await db.sessionEvent.create({
+        data: {
+          sessionId: run.id,
+          seq: 1000,
+          type: 'turn.started',
+          data: {},
+          at: new Date(),
+        } as never,
+      })
+      const later = await old.run(async () => specFor(db, await loadThread(db, run.id)))
+      assert.equal(later.teammate.harness, 'claude_code')
+      assert.equal(later.model, null)
+    } finally {
+      old.close()
+    }
+    await db.account.deleteMany({ where: { memberId: ids.bob } })
+  })
+
+  test('silent: made and changed with quiet, said in its brief', async () => {
+    const sessionId = await thread(ids.bob, ids.bob)
+    const made = await call(sessionId, { ...digest, attachToThread: false, quiet: true })
+    assert.equal(made.ok, true, made.error)
+    const id = (made.output as { scheduleId: string; quiet: boolean }).scheduleId
+    assert.equal((made.output as { quiet: boolean }).quiet, true)
+    let row = await db.schedule.findFirstOrThrow({ where: { id } })
+    assert.deepEqual([row.quiet, row.parentSessionId], [true, null])
+
+    // Left out, it stays; false and true turn it off and on.
+    await call(sessionId, { name: 'update', scheduleId: id, title: 'Inbox' })
+    assert.equal((await db.schedule.findFirstOrThrow({ where: { id } })).quiet, true)
+    const off = await call(sessionId, { name: 'update', scheduleId: id, quiet: false })
+    assert.equal(off.ok, true, off.error)
+    assert.equal((off.output as { quiet: boolean }).quiet, false)
+    row = await db.schedule.findFirstOrThrow({ where: { id } })
+    assert.equal(row.quiet, false)
+
+    // Not asked for, a routine is not silent.
+    const loud = await call(sessionId, { ...digest, title: 'Loud' })
+    const loudId = (loud.output as { scheduleId: string }).scheduleId
+    assert.equal((await db.schedule.findFirstOrThrow({ where: { id: loudId } })).quiet, false)
+  })
+
   test('a thread several people ask in: makes none, lists none, changes none', async () => {
     const bobs = await scheduleOf(ids.bob, 'Bob standup')
     const { noteAsker } = await import('../src/thread-spec.js')
@@ -245,5 +388,127 @@ describe("a teammate's schedules", { skip: !database && 'no database answers' },
     const bob = await db.schedule.findFirstOrThrow({ where: { id: bobs } })
     assert.equal(bob.instructions, 'Bob standup: read my inbox and email me a digest.')
     assert.equal(bob.pausedAt, null)
+  })
+
+  test('a run waiting on a person holds the next firings back, for less than a day', async () => {
+    const { fire, WAITING_HOLDS_MS } = await import('../src/schedules.js')
+    const id = await scheduleOf(ids.bob, 'Hand-off monitor')
+    await db.schedule.updateMany({ where: { id }, data: { cron: '*/30 * * * *' } })
+    const schedule = await db.schedule.findFirstOrThrow({
+      where: { id },
+      include: { teammate: true },
+    })
+    await db.account.create({
+      data: {
+        memberId: ids.bob,
+        computerId: ids.computer,
+        provider: 'claude_code',
+        label: 'Claude',
+        status: 'ready',
+      } as never,
+    })
+    const runs = () => db.session.count({ where: { scheduleId: id } })
+    try {
+      // Its run asked a person for something only they can give, half an hour ago.
+      const asking = await db.session.create({
+        data: {
+          teammateId: ids.riley,
+          startedByMemberId: ids.bob,
+          computerId: ids.computer,
+          title: 'Hand-off monitor · 09:00',
+          origin: 'schedule',
+          scheduleId: id,
+          status: 'waiting',
+        } as never,
+      })
+      const ago = (ms: number) =>
+        prisma.$executeRaw`update "Session" set "createdAt" = ${new Date(Date.now() - ms)} where id = ${asking.id}`
+      await ago(30 * 60_000)
+      assert.deepEqual(await fire(schedule, new Date()), {
+        skipped: 'The previous run is waiting on a person',
+      })
+      assert.equal(await runs(), 1, 'no second run, and no second ticket from it')
+
+      // A person asks for one (Run now): it runs.
+      const asked = await fire(schedule, new Date(), { byPerson: true })
+      assert.ok('threadId' in asked, JSON.stringify(asked))
+      assert.equal(await runs(), 2)
+      await db.session.deleteMany({ where: { id: asked.threadId } })
+
+      // Answered, the next one runs.
+      await db.session.updateMany({ where: { id: asking.id }, data: { status: 'idle' } })
+      const next = await fire(schedule, new Date())
+      assert.ok('threadId' in next, JSON.stringify(next))
+      await db.session.deleteMany({ where: { id: next.threadId } })
+
+      // Its turn over, it waits for a sub-thread that waits on a person: held as well.
+      const child = await db.session.create({
+        data: {
+          teammateId: ids.riley,
+          startedByMemberId: ids.bob,
+          computerId: ids.computer,
+          title: 'Ask for the access',
+          origin: 'child',
+          status: 'waiting',
+          parentId: asking.id,
+          rootId: asking.id,
+          awaited: true,
+        } as never,
+      })
+      assert.deepEqual(await fire(schedule, new Date()), {
+        skipped: 'The previous run is waiting on a person',
+      })
+      // Or one level further down: its sub-thread waits for its own, which asks a person.
+      await db.session.updateMany({ where: { id: child.id }, data: { status: 'idle' } })
+      const grandchild = await db.session.create({
+        data: {
+          teammateId: ids.riley,
+          startedByMemberId: ids.bob,
+          computerId: ids.computer,
+          title: 'Ask the admin',
+          origin: 'child',
+          status: 'waiting',
+          parentId: child.id,
+          rootId: asking.id,
+          awaited: true,
+        } as never,
+      })
+      assert.deepEqual(await fire(schedule, new Date()), {
+        skipped: 'The previous run is waiting on a person',
+      })
+      await db.session.delete({ where: { id: grandchild.id } })
+      // A sub-thread it started without waiting for it leaves the routine free.
+      await db.session.updateMany({
+        where: { id: child.id },
+        data: { status: 'waiting', awaited: false },
+      })
+      const detached = await fire(schedule, new Date())
+      assert.ok('threadId' in detached, JSON.stringify(detached))
+      await db.session.deleteMany({ where: { id: { in: [detached.threadId, child.id] } } })
+
+      // Still waiting 20 hours later: the routine runs again.
+      await db.session.updateMany({ where: { id: asking.id }, data: { status: 'waiting' } })
+      await ago(WAITING_HOLDS_MS + 60_000)
+      const later = await fire(schedule, new Date())
+      assert.ok('threadId' in later, JSON.stringify(later))
+      await db.session.deleteMany({ where: { id: later.threadId } })
+
+      // A routine that runs daily always starts its run, even 5 minutes after a Run now that
+      // still waits on a person.
+      assert.ok(WAITING_HOLDS_MS < 24 * 60 * 60_000)
+      await ago(5 * 60_000)
+      const daily = { ...schedule, cron: '0 9 * * *', timezone: 'Europe/Paris' }
+      const nine = new Date('2026-12-04T08:00:00Z')
+      const dailyRun = await fire(daily, nine)
+      assert.ok('threadId' in dailyRun, JSON.stringify(dailyRun))
+      await db.session.deleteMany({ where: { id: dailyRun.threadId } })
+      // The half-hourly one, at the same moment, is held.
+      assert.deepEqual(await fire(schedule, nine), {
+        skipped: 'The previous run is waiting on a person',
+      })
+    } finally {
+      await db.session.deleteMany({ where: { scheduleId: id } })
+      await db.account.deleteMany({ where: { memberId: ids.bob } })
+    }
   })
 })

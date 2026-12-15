@@ -41,7 +41,7 @@ export const operations = {
     hub: WorkspaceHub,
     computerId: string,
     message: ApiToRunner,
-    options?: { touch?: boolean },
+    options?: { touch?: boolean; minProtocol?: number },
   ) => hub.sendToRunner(computerId, message, options),
   dispatch: (
     hub: WorkspaceHub,

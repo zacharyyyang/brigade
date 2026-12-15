@@ -29,9 +29,10 @@ function fakeHub() {
       await new Promise((resolve) => setTimeout(resolve, 10))
       return 'sent'
     },
-    sendToMember: () => undefined,
+    sendToMember: (_memberId: string, message: unknown) => sent.push(message),
   }
-  return { hub: hub as never, dispatched }
+  const sent: unknown[] = []
+  return { hub: hub as never, dispatched, sent }
 }
 
 const input = {
@@ -90,5 +91,41 @@ test('a retry as an attempt succeeds starts no other: finishing, then ready', as
     assert.equal(await startLogin(input, computer, { keepLive: true }), 'ready')
     assert.equal(dispatched.length, 1)
     assert.equal(loginForAccount('acct-1'), undefined)
+  })
+})
+
+test("the computer installing a sign-in's CLI is shown until its link, never after", async () => {
+  ready = false
+  const { noteLogin } = await import('../src/hub/runner-messages.js')
+  const { hub, sent } = fakeHub()
+  await inHub(hub, async () => {
+    await startLogin(input, computer)
+    const login = loginForAccount('acct-1')!
+    const conn = { computerId: 'c-1' } as never
+    const installing = {
+      type: 'account.login.progress',
+      loginId: login.loginId,
+      step: 'installing',
+    }
+    // From another computer: ignored.
+    await noteLogin(hub, { computerId: 'c-2' } as never, installing as never)
+    assert.equal(loginForAccount('acct-1')!.last.state, 'starting')
+    sent.length = 0
+    await noteLogin(hub, conn, installing as never)
+    const shown = { type: 'account.login', accountId: 'acct-1', state: 'installing' }
+    assert.deepEqual(loginForAccount('acct-1')!.last, shown, 'a dashboard opened later sees it too')
+    assert.deepEqual(sent, [shown])
+    // Its link: shown. A late word of the install never hides it.
+    await noteLogin(hub, conn, {
+      type: 'account.login.prompt',
+      loginId: login.loginId,
+      url: 'https://auth.openai.com/codex/device',
+      userCode: 'ABCD-12345',
+      flow: 'device',
+    } as never)
+    sent.length = 0
+    await noteLogin(hub, conn, installing as never)
+    assert.equal(loginForAccount('acct-1')!.last.state, 'open_url')
+    assert.deepEqual(sent, [])
   })
 })

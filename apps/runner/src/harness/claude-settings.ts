@@ -29,6 +29,10 @@ const DENIED_TOOLS = [
   'DesignSync',
   // Its status line agent, for a terminal Brigade has none of.
   'Agent(statusline-setup)',
+  // Its question tool: Claude Code gives up on an answer after 10 minutes, while Brigade still
+  // waits on the person, and the turn went on unseen until it hung. Brigade's ask_user asks
+  // instead, and returns at once (asksOpenAtOnce in codex-asks.ts).
+  'AskUserQuestion',
 ]
 
 // Its bundled skills stay: Claude Code turns a skill off by its name, whatever it comes from,

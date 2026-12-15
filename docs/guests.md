@@ -46,7 +46,7 @@ Linux, where its runner runs teammates. The website's sign-up is unchanged.
   (`signed_up`, docs/analytics.md).
 - **Their workspace** is made by the page as onboarding makes one, named `My Workspace`, then
   onboarding goes on from its computer step. There, in Brigade.app, the computer is this one:
-  **Link this Mac** asks for a link code and opens its `brigade://link`, which the app takes
+  **Connect this Mac** asks for a link code and opens its `brigade://link`, which the app takes
   itself after asking (apps/desktop/src/links.ts). A guest's link starts on its own, once,
   unless this computer runs or is linking another workspace already (`computerTaken()`); the app
   takes one link at a time, refusing a second while the first is asked about or installs; and its

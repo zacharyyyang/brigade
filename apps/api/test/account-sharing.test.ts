@@ -132,7 +132,7 @@ const usable = (p: Person, computerId: string) =>
   usableAccounts(scoped({ organizationId: org, workspaceId }), {
     memberId: member(p),
     computerId,
-    provider: 'claude_code',
+    harness: 'claude_code',
   }).then((rows) => rows.map((r) => r.label))
 
 test(
@@ -261,6 +261,164 @@ test(
       await prisma.account.deleteMany({
         where: { workspaceId, provider: 'codex' },
       })
+    }
+  },
+)
+
+test('Change address removes only an endpoint that never worked', { skip }, async () => {
+  const db = scoped({ organizationId: org, workspaceId })
+  const make = async (status: string, models: string[]) =>
+    (
+      await db.account.create({
+        data: {
+          memberId: member('ada'),
+          computerId: adaMac,
+          provider: 'endpoint',
+          source: 'machine',
+          label: 'api.openuncensored.com',
+          status,
+          isDefault: false,
+          endpoint: { baseUrl: 'https://api.openuncensored.com', models },
+        },
+      } as never)
+    ).id
+  // Signed in meanwhile (another tab): kept, whatever the form still showed.
+  const live = await make('ready', ['m'])
+  assert.equal(
+    (await call('ada', `/api/accounts/${live}?unused=1`, { method: 'DELETE' })).status,
+    409,
+  )
+  assert.equal(await prisma.account.count({ where: { id: live } }), 1)
+  // Never worked: removed.
+  const fresh = await make('needs_sign_in', [])
+  assert.equal(
+    (await call('ada', `/api/accounts/${fresh}?unused=1`, { method: 'DELETE' })).status,
+    204,
+  )
+  assert.equal(await prisma.account.count({ where: { id: fresh } }), 0)
+})
+
+test(
+  'a sign-in that ends while Change address removes its endpoint lands nothing, however slow the removal',
+  { skip },
+  async () => {
+    const { hubs } = await import('../src/hub.js')
+    const { finishLogin } = await import('../src/hub/runner-messages.js')
+    const db = scoped({ organizationId: org, workspaceId })
+    const make = async () =>
+      (
+        await db.account.create({
+          data: {
+            memberId: member('ada'),
+            computerId: cloud,
+            provider: 'endpoint',
+            source: 'brigade',
+            label: 'api.example.com',
+            status: 'needs_sign_in',
+            isDefault: false,
+            endpoint: { baseUrl: 'https://api.example.com/v1', models: [] },
+          },
+        } as never)
+      ).id
+    // Its runner's word that the key was kept, as it reaches the hub.
+    const signedIn = (accountId: string) =>
+      finishLogin(
+        { workspaceId, notifyList: () => undefined } as never,
+        { organizationId: org, workspaceId },
+        {
+          loginId: `l-${accountId}`,
+          accountId,
+          memberId: member('ada'),
+          computerId: cloud,
+          account: { id: accountId, provider: 'endpoint', source: 'brigade' },
+          baseUrl: 'https://api.example.com/v1',
+          last: { type: 'account.login', accountId, state: 'verifying' },
+        },
+        { type: 'account.login.done', loginId: `l-${accountId}`, ok: true, models: ['m'] },
+      )
+    const removals: string[] = []
+    let onRemove: (accountId: string) => Promise<boolean> = async () => true
+    const get = hubs.get
+    hubs.get = (id: string) =>
+      new Proxy(get(id), {
+        get: (target, name) =>
+          name === 'runnerProtocol'
+            ? async () => 99
+            : name === 'cancelLogin'
+              ? async () => undefined
+              : name === 'sendToRunner'
+                ? async (_: string, message: { type: string; account?: { id: string } }) => {
+                    if (message.type !== 'account.remove') return true
+                    removals.push(message.account!.id)
+                    return onRemove(message.account!.id)
+                  }
+                : Reflect.get(target, name),
+      })
+    try {
+      // The removal first, its computer slow to be told (longer than any transaction would
+      // last): a sign-in ending meanwhile lands nothing, nor may another start, and the removal
+      // ends with the account gone.
+      const first = await make()
+      let completion: boolean | undefined
+      let signInAgain: number | undefined
+      onRemove = async (accountId) => {
+        completion = await signedIn(accountId)
+        signInAgain = (await call('ada', `/api/accounts/${accountId}/sign-in`, { method: 'POST' }))
+          .status
+        await new Promise((r) => setTimeout(r, 300))
+        assert.equal(
+          (await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).status,
+          'needs_sign_in',
+        )
+        return true
+      }
+      assert.equal(
+        (await call('ada', `/api/accounts/${first}?unused=1`, { method: 'DELETE' })).status,
+        204,
+      )
+      assert.equal(completion, false)
+      assert.equal(signInAgain, 409)
+      assert.equal(await prisma.account.count({ where: { id: first } }), 0)
+      assert.deepEqual(removals, [first])
+
+      // The sign-in first: the account is kept, and its computer is never told to remove its key.
+      const second = await make()
+      onRemove = async () => true
+      assert.equal(await signedIn(second), true)
+      assert.equal(
+        (await call('ada', `/api/accounts/${second}?unused=1`, { method: 'DELETE' })).status,
+        409,
+      )
+      assert.deepEqual(removals, [first])
+      assert.equal(
+        (await prisma.account.findUniqueOrThrow({ where: { id: second } })).status,
+        'ready',
+      )
+
+      // A removal its computer could not take, after an earlier one that may have reached it (and
+      // erased the key) but never finished: the claim stays, so a sign-in ending late lands
+      // nothing and none starts, until a removal goes through.
+      const third = await make()
+      await prisma.account.update({ where: { id: third }, data: { removingAt: new Date() } })
+      onRemove = async () => false
+      assert.equal(
+        (await call('ada', `/api/accounts/${third}?unused=1`, { method: 'DELETE' })).status,
+        409,
+      )
+      assert.equal(await signedIn(third), false)
+      assert.equal(
+        (await call('ada', `/api/accounts/${third}/sign-in`, { method: 'POST' })).status,
+        409,
+      )
+      const kept = await prisma.account.findUniqueOrThrow({ where: { id: third } })
+      assert.equal(kept.status, 'needs_sign_in')
+      assert.ok(kept.removingAt)
+      // Its computer back: the removal finishes.
+      onRemove = async () => true
+      assert.equal((await call('ada', `/api/accounts/${third}`, { method: 'DELETE' })).status, 204)
+      assert.equal(await prisma.account.count({ where: { id: third } }), 0)
+    } finally {
+      hubs.get = get
     }
   },
 )

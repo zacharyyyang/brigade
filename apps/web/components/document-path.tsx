@@ -1,158 +1,27 @@
 'use client'
-// Where the library file in front of the document panel is: its name, and below it one button
-// per folder. Each opens a menu of what that folder holds (the name, its own folder's), to go to
-// a file beside this one without leaving the page, or up to the top of the library. A file opens
-// in place of this one (in a tab of its own with ⌘ or Ctrl), a design in the library, as there.
-// The menu also copies the file's path.
+// "Files beside it", in the menu of the library file in front of the document panel: what its
+// folder holds, to go to a file beside this one without leaving the page, or up to the top of the
+// library. A file opens in place of this one (in a tab of its own with ⌘ or Ctrl), a design in the
+// library, as there. The menu also copies the file's path.
 import type { LibraryFile } from '@brigade/contracts'
 import { ArrowUpRight, Check, ChevronLeft, Copy, Folder, Palette, Search } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { libraryDocument, useDocumentPanel } from '@/components/document-panel'
 import { fileIcon } from '@/components/file-icon'
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useLeaveFull, usePanelFull } from '@/components/side-panel'
 import { api } from '@/lib/api'
-import { folderMatches, makeRoom, pathFolders, type FolderMenuEntry } from '@/lib/folder-menu'
+import { folderMatches, makeRoom, type FolderMenuEntry } from '@/lib/folder-menu'
 import { isMac } from '@/lib/platform'
 import { cn } from '@/lib/utils'
-
-/**
- * The file's name, as the button that opens its folder's menu: the files beside it, and up from
- * there to the top of the library.
- */
-export function FileNameMenu({
-  name,
-  fileId,
-  path,
-  className,
-}: {
-  name: string
-  fileId: string
-  path: string
-  className?: string
-}) {
-  return (
-    <FolderMenu
-      folder={parentOf(path)}
-      fileId={fileId}
-      path={path}
-      label={`Files beside ${name}`}
-      className={cn('-ml-1 min-w-0 justify-start', className)}
-    >
-      <span className="truncate">{name}</span>
-    </FolderMenu>
-  )
-}
-
-/**
- * `folder`: where the file is, e.g. "Projects/Brigade/decisions", '' at the top of the library;
- * `fileId` and `path`: the file. One button per folder; nothing at the top of the library, unless
- * `top` (the name is not shown, a tab names the file): then "Library", so its menu is there.
- */
-export function DocumentPath({
-  folder,
-  fileId,
-  path,
-  top = false,
-}: {
-  folder: string
-  fileId: string
-  path: string
-  top?: boolean
-}) {
-  const row = useRef<HTMLElement>(null)
-  // A long path keeps its end in view: the folder the file is in. Measured once laid out (a
-  // ResizeObserver reports after layout): measured here, on mount, it made the browser restyle
-  // and lay out the whole page once more each time a document opened.
-  useEffect(() => {
-    const nav = row.current
-    if (!nav) return
-    const observer = new ResizeObserver(() => {
-      nav.scrollLeft = nav.scrollWidth
-      observer.disconnect()
-    })
-    observer.observe(nav)
-    return () => observer.disconnect()
-  }, [folder])
-  const folders = pathFolders(folder)
-  if (!folders.length && !top) return null
-  return (
-    <nav
-      ref={row}
-      aria-label="File location"
-      className="-ml-1 flex min-w-0 items-center overflow-x-auto font-mono text-xs text-muted-foreground [scrollbar-width:none]"
-    >
-      {folders.length ? (
-        folders.map((f, i) => (
-          <span key={f.path} className="flex shrink-0 items-center">
-            {i > 0 && <span aria-hidden>/</span>}
-            <FolderMenu folder={f.path} fileId={fileId} path={path} label={`Files in ${f.name}`}>
-              {f.name}
-            </FolderMenu>
-          </span>
-        ))
-      ) : (
-        <FolderMenu folder="" fileId={fileId} path={path} label="Files in Library">
-          Library
-        </FolderMenu>
-      )}
-    </nav>
-  )
-}
-
-function FolderMenu({
-  folder,
-  fileId,
-  path,
-  label,
-  className,
-  children,
-}: {
-  folder: string
-  fileId: string
-  path: string
-  label: string
-  className?: string
-  children: ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        className={cn(
-          'flex shrink-0 items-center rounded px-1 py-px outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground',
-          className,
-        )}
-        aria-label={label}
-      >
-        {children}
-      </DropdownMenuTrigger>
-      {open && (
-        <FolderMenuContent
-          folder={folder}
-          fileId={fileId}
-          path={path}
-          onDone={() => setOpen(false)}
-        />
-      )}
-    </DropdownMenu>
-  )
-}
 
 const ICON = { folder: Folder, design: Palette }
 
@@ -161,11 +30,14 @@ function FolderMenuContent({
   fileId,
   path,
   onDone,
+  sub = false,
 }: {
   folder: string
   fileId: string
   path: string
   onDone: () => void
+  /** In a submenu of another menu (FilesBesideMenu), not a menu of its own. */
+  sub?: boolean
 }) {
   const router = useRouter()
   const documents = useDocumentPanel()
@@ -247,9 +119,10 @@ function FolderMenuContent({
 
   // Up one folder, from wherever it is, to the top of the library.
   const upTo = parentOf(at)
+  const Content = sub ? DropdownMenuSubContent : DropdownMenuContent
   return (
-    <DropdownMenuContent
-      align="start"
+    <Content
+      {...(sub ? {} : { align: 'start' as const })}
       className="w-72 max-w-[calc(100vw-2rem)] p-1"
       onKeyDown={onMenuKey}
     >
@@ -315,7 +188,32 @@ function FolderMenuContent({
         <Copy aria-hidden />
         Copy path
       </DropdownMenuItem>
-    </DropdownMenuContent>
+    </Content>
+  )
+}
+
+/**
+ * "Files beside it", in a file's own menu (components/file-frame.tsx): the folder's menu above as
+ * a submenu, to go to a file beside this one, or up to the top of the library.
+ */
+export function FilesBesideMenu({ fileId, path }: { fileId: string; path: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <DropdownMenuSub open={open} onOpenChange={setOpen}>
+      <DropdownMenuSubTrigger>
+        <Folder aria-hidden />
+        Files beside it
+      </DropdownMenuSubTrigger>
+      {open && (
+        <FolderMenuContent
+          folder={parentOf(path)}
+          fileId={fileId}
+          path={path}
+          onDone={() => setOpen(false)}
+          sub
+        />
+      )}
+    </DropdownMenuSub>
   )
 }
 

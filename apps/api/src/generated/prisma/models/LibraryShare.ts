@@ -35,6 +35,7 @@ export type LibraryShareMinAggregateOutputType = {
   token: string | null
   createdByMemberId: string | null
   createdAt: Date | null
+  appRevision: string | null
 }
 
 export type LibraryShareMaxAggregateOutputType = {
@@ -45,6 +46,7 @@ export type LibraryShareMaxAggregateOutputType = {
   token: string | null
   createdByMemberId: string | null
   createdAt: Date | null
+  appRevision: string | null
 }
 
 export type LibraryShareCountAggregateOutputType = {
@@ -55,6 +57,8 @@ export type LibraryShareCountAggregateOutputType = {
   token: number
   createdByMemberId: number
   createdAt: number
+  appOperations: number
+  appRevision: number
   _all: number
 }
 
@@ -67,6 +71,7 @@ export type LibraryShareMinAggregateInputType = {
   token?: true
   createdByMemberId?: true
   createdAt?: true
+  appRevision?: true
 }
 
 export type LibraryShareMaxAggregateInputType = {
@@ -77,6 +82,7 @@ export type LibraryShareMaxAggregateInputType = {
   token?: true
   createdByMemberId?: true
   createdAt?: true
+  appRevision?: true
 }
 
 export type LibraryShareCountAggregateInputType = {
@@ -87,6 +93,8 @@ export type LibraryShareCountAggregateInputType = {
   token?: true
   createdByMemberId?: true
   createdAt?: true
+  appOperations?: true
+  appRevision?: true
   _all?: true
 }
 
@@ -170,6 +178,8 @@ export type LibraryShareGroupByOutputType = {
   token: string
   createdByMemberId: string | null
   createdAt: Date
+  appOperations: runtime.JsonValue | null
+  appRevision: string | null
   _count: LibraryShareCountAggregateOutputType | null
   _min: LibraryShareMinAggregateOutputType | null
   _max: LibraryShareMaxAggregateOutputType | null
@@ -201,6 +211,8 @@ export type LibraryShareWhereInput = {
   token?: Prisma.StringFilter<"LibraryShare"> | string
   createdByMemberId?: Prisma.StringNullableFilter<"LibraryShare"> | string | null
   createdAt?: Prisma.DateTimeFilter<"LibraryShare"> | Date | string
+  appOperations?: Prisma.JsonNullableFilter<"LibraryShare">
+  appRevision?: Prisma.StringNullableFilter<"LibraryShare"> | string | null
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   document?: Prisma.XOR<Prisma.DocumentScalarRelationFilter, Prisma.DocumentWhereInput>
 }
@@ -213,6 +225,8 @@ export type LibraryShareOrderByWithRelationInput = {
   token?: Prisma.SortOrder
   createdByMemberId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  appOperations?: Prisma.SortOrderInput | Prisma.SortOrder
+  appRevision?: Prisma.SortOrderInput | Prisma.SortOrder
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
   document?: Prisma.DocumentOrderByWithRelationInput
 }
@@ -228,6 +242,8 @@ export type LibraryShareWhereUniqueInput = Prisma.AtLeast<{
   workspaceId?: Prisma.StringFilter<"LibraryShare"> | string
   createdByMemberId?: Prisma.StringNullableFilter<"LibraryShare"> | string | null
   createdAt?: Prisma.DateTimeFilter<"LibraryShare"> | Date | string
+  appOperations?: Prisma.JsonNullableFilter<"LibraryShare">
+  appRevision?: Prisma.StringNullableFilter<"LibraryShare"> | string | null
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   document?: Prisma.XOR<Prisma.DocumentScalarRelationFilter, Prisma.DocumentWhereInput>
 }, "id" | "documentId" | "token">
@@ -240,6 +256,8 @@ export type LibraryShareOrderByWithAggregationInput = {
   token?: Prisma.SortOrder
   createdByMemberId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  appOperations?: Prisma.SortOrderInput | Prisma.SortOrder
+  appRevision?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.LibraryShareCountOrderByAggregateInput
   _max?: Prisma.LibraryShareMaxOrderByAggregateInput
   _min?: Prisma.LibraryShareMinOrderByAggregateInput
@@ -256,6 +274,8 @@ export type LibraryShareScalarWhereWithAggregatesInput = {
   token?: Prisma.StringWithAggregatesFilter<"LibraryShare"> | string
   createdByMemberId?: Prisma.StringNullableWithAggregatesFilter<"LibraryShare"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"LibraryShare"> | Date | string
+  appOperations?: Prisma.JsonNullableWithAggregatesFilter<"LibraryShare">
+  appRevision?: Prisma.StringNullableWithAggregatesFilter<"LibraryShare"> | string | null
 }
 
 export type LibraryShareCreateInput = {
@@ -264,6 +284,8 @@ export type LibraryShareCreateInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
   workspace: Prisma.WorkspaceCreateNestedOneWithoutLibrarySharesInput
   document: Prisma.DocumentCreateNestedOneWithoutShareInput
 }
@@ -276,6 +298,8 @@ export type LibraryShareUncheckedCreateInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
 }
 
 export type LibraryShareUpdateInput = {
@@ -284,6 +308,8 @@ export type LibraryShareUpdateInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutLibrarySharesNestedInput
   document?: Prisma.DocumentUpdateOneRequiredWithoutShareNestedInput
 }
@@ -296,6 +322,8 @@ export type LibraryShareUncheckedUpdateInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type LibraryShareCreateManyInput = {
@@ -306,6 +334,8 @@ export type LibraryShareCreateManyInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
 }
 
 export type LibraryShareUpdateManyMutationInput = {
@@ -314,6 +344,8 @@ export type LibraryShareUpdateManyMutationInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type LibraryShareUncheckedUpdateManyInput = {
@@ -324,6 +356,8 @@ export type LibraryShareUncheckedUpdateManyInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type LibraryShareListRelationFilter = {
@@ -349,6 +383,8 @@ export type LibraryShareCountOrderByAggregateInput = {
   token?: Prisma.SortOrder
   createdByMemberId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  appOperations?: Prisma.SortOrder
+  appRevision?: Prisma.SortOrder
 }
 
 export type LibraryShareMaxOrderByAggregateInput = {
@@ -359,6 +395,7 @@ export type LibraryShareMaxOrderByAggregateInput = {
   token?: Prisma.SortOrder
   createdByMemberId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  appRevision?: Prisma.SortOrder
 }
 
 export type LibraryShareMinOrderByAggregateInput = {
@@ -369,6 +406,7 @@ export type LibraryShareMinOrderByAggregateInput = {
   token?: Prisma.SortOrder
   createdByMemberId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  appRevision?: Prisma.SortOrder
 }
 
 export type LibraryShareCreateNestedManyWithoutWorkspaceInput = {
@@ -451,6 +489,8 @@ export type LibraryShareCreateWithoutWorkspaceInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
   document: Prisma.DocumentCreateNestedOneWithoutShareInput
 }
 
@@ -461,6 +501,8 @@ export type LibraryShareUncheckedCreateWithoutWorkspaceInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
 }
 
 export type LibraryShareCreateOrConnectWithoutWorkspaceInput = {
@@ -500,6 +542,8 @@ export type LibraryShareScalarWhereInput = {
   token?: Prisma.StringFilter<"LibraryShare"> | string
   createdByMemberId?: Prisma.StringNullableFilter<"LibraryShare"> | string | null
   createdAt?: Prisma.DateTimeFilter<"LibraryShare"> | Date | string
+  appOperations?: Prisma.JsonNullableFilter<"LibraryShare">
+  appRevision?: Prisma.StringNullableFilter<"LibraryShare"> | string | null
 }
 
 export type LibraryShareCreateWithoutDocumentInput = {
@@ -508,6 +552,8 @@ export type LibraryShareCreateWithoutDocumentInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
   workspace: Prisma.WorkspaceCreateNestedOneWithoutLibrarySharesInput
 }
 
@@ -518,6 +564,8 @@ export type LibraryShareUncheckedCreateWithoutDocumentInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
 }
 
 export type LibraryShareCreateOrConnectWithoutDocumentInput = {
@@ -542,6 +590,8 @@ export type LibraryShareUpdateWithoutDocumentInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutLibrarySharesNestedInput
 }
 
@@ -552,6 +602,8 @@ export type LibraryShareUncheckedUpdateWithoutDocumentInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type LibraryShareCreateManyWorkspaceInput = {
@@ -561,6 +613,8 @@ export type LibraryShareCreateManyWorkspaceInput = {
   token: string
   createdByMemberId?: string | null
   createdAt?: Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: string | null
 }
 
 export type LibraryShareUpdateWithoutWorkspaceInput = {
@@ -569,6 +623,8 @@ export type LibraryShareUpdateWithoutWorkspaceInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   document?: Prisma.DocumentUpdateOneRequiredWithoutShareNestedInput
 }
 
@@ -579,6 +635,8 @@ export type LibraryShareUncheckedUpdateWithoutWorkspaceInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type LibraryShareUncheckedUpdateManyWithoutWorkspaceInput = {
@@ -588,6 +646,8 @@ export type LibraryShareUncheckedUpdateManyWithoutWorkspaceInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   createdByMemberId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  appOperations?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  appRevision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 
@@ -600,6 +660,8 @@ export type LibraryShareSelect<ExtArgs extends runtime.Types.Extensions.Internal
   token?: boolean
   createdByMemberId?: boolean
   createdAt?: boolean
+  appOperations?: boolean
+  appRevision?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["libraryShare"]>
@@ -612,6 +674,8 @@ export type LibraryShareSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   token?: boolean
   createdByMemberId?: boolean
   createdAt?: boolean
+  appOperations?: boolean
+  appRevision?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["libraryShare"]>
@@ -624,6 +688,8 @@ export type LibraryShareSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   token?: boolean
   createdByMemberId?: boolean
   createdAt?: boolean
+  appOperations?: boolean
+  appRevision?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["libraryShare"]>
@@ -636,9 +702,11 @@ export type LibraryShareSelectScalar = {
   token?: boolean
   createdByMemberId?: boolean
   createdAt?: boolean
+  appOperations?: boolean
+  appRevision?: boolean
 }
 
-export type LibraryShareOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "documentId" | "token" | "createdByMemberId" | "createdAt", ExtArgs["result"]["libraryShare"]>
+export type LibraryShareOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "documentId" | "token" | "createdByMemberId" | "createdAt" | "appOperations" | "appRevision", ExtArgs["result"]["libraryShare"]>
 export type LibraryShareInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   document?: boolean | Prisma.DocumentDefaultArgs<ExtArgs>
@@ -668,10 +736,21 @@ export type $LibrarySharePayload<ExtArgs extends runtime.Types.Extensions.Intern
      */
     token: string
     /**
-     * The member who turned it on. No relation: kept once they leave.
+     * The member who turned it on, or last chose what an app's link may call: an app's link acts
+     * as them. No relation: kept once they leave.
      */
     createdByMemberId: string | null
     createdAt: Date
+    /**
+     * An app's link (docs/apps.md, Public links): the read operations its page may call for anyone
+     * with the link, as the sharer picked them, `[{ connectionId, operation }]`. Null: none.
+     */
+    appOperations: runtime.JsonValue | null
+    /**
+     * The app's files (codeHashOf) when they were picked: once the app changes, its public calls
+     * are refused until a member picks them again.
+     */
+    appRevision: string | null
   }, ExtArgs["result"]["libraryShare"]>
   composites: {}
 }
@@ -1104,6 +1183,8 @@ export interface LibraryShareFieldRefs {
   readonly token: Prisma.FieldRef<"LibraryShare", 'String'>
   readonly createdByMemberId: Prisma.FieldRef<"LibraryShare", 'String'>
   readonly createdAt: Prisma.FieldRef<"LibraryShare", 'DateTime'>
+  readonly appOperations: Prisma.FieldRef<"LibraryShare", 'Json'>
+  readonly appRevision: Prisma.FieldRef<"LibraryShare", 'String'>
 }
     
 

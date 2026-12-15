@@ -38,6 +38,12 @@ same question is `Projects/Brigade/investigations/agent-work-tracking-competitor
   days closes with its thread, as Stopped does. Reply buttons ("Build it", "Not yet") do not
   wait: they offer a next step a person may leave, and almost every reply ends on some; Today
   lists those it left as loose ends.
+- **The card a thread ends on is noted as its events are stored** (`Session.choicesSeq`, true
+  up to `choicesThrough`): Home, the Board, lists and pushes read that card by its key rather
+  than searching every idle thread's events for one, which was a seventh of the database's
+  time. A thread whose note is not true up to its last event (one from before it, or one an
+  older API wrote to during a rollout) is looked up in its events as before, and noted then,
+  without counting as activity.
 - **A choice can be dismissed** without picking: Dismiss on the card, in the thread or on
   Today (`POST /api/threads/:id/choices/dismiss` with the card's event `seq`, who may change
   the thread). The card shows Dismissed, it waits on nobody, and the thread stops, with no turn
@@ -108,6 +114,41 @@ same question is `Projects/Brigade/investigations/agent-work-tracking-competitor
   schedules), not on each one.
 - **On a phone**, one column at a time, chosen like a list's tabs; this browser remembers the last
   one chosen, per workspace.
+
+## Read by teammates
+
+A teammate reads the Board with `read_board` (`apps/api/src/board-calls.ts`, 2026-12-04), from any
+thread but a playbook's run, which reads its own threads alone (`list_children`).
+
+- **The Board people see, never one of its own.** It is `board()` for the member the thread works
+  for (its starter, whom a routine's run and a sub-thread work for too), so what a teammate says of
+  the workspace never disagrees with the Board page. Every member reads the whole Board, and the
+  Tree of any thread; so does a teammate, for its member. Before it, teammates knew other threads
+  only through `search_workspace`'s summaries, written once a thread is idle: a routine set up to
+  watch a workspace's hand-offs found nothing to read, and asked its person for that access on
+  each of its runs (its routine now holds back while one waits: docs/automations.md, No pile of
+  asks).
+- **Short.** Needs you and In progress whole, each card with its title, why (`reason`), note, list,
+  project, threads (id, title, teammate, status, routine), pull requests and since when; Done this
+  week the latest 20 and a count; each routine with its health, its week, its last run and what it
+  found; the latest 20 stopped threads and a count. Not Closed. `project` (an id or a name) gives
+  that project's part alone.
+- **A routine's last run that waits on a person says so** (`waiting_on_person`), itself or through
+  a sub-thread it waits for: the Board counts it ended, and no card shows a run.
+- **Within its library access.** Nothing of a list in a folder the teammate may not read reaches
+  it: such a line reads `A line of a list you may not read`, with no list and no note, and a thread
+  on it (a hand-off titles it with the line's words) `A thread on a list you may not read`, on the
+  Board, in a routine's last run and in a Tree, with no report. So do the sub-threads below such a
+  thread, which are on no line of their own, even asked for by their own id.
+- **Nothing another member's private thread wrote.** Its title stays, as in the sidebar, but not
+  its note (its error, the choice it asks, what it delivered), nor a routine run's summary, the
+  error of a routine's failed run on its card, or a sub-thread's report (sub-threads are private
+  with their parent). The member's own teammate reads them, as the member does, but not in a thread
+  another member asks in too (`shownAccounts`: it works for several members, as with their own App
+  accounts). As `search_workspace` keeps them.
+- **With a thread's id, its sub-threads** (`threadTree`, the Tree section): who works in each, where,
+  what it is at, its report's start, its pull requests, when it started and last moved.
+- **Read only.** It writes nowhere: `message_thread` writes in a thread, and checks it may.
 
 ## Done
 

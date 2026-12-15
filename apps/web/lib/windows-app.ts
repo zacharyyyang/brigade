@@ -6,13 +6,6 @@ import { useEffect, useState } from 'react'
 export const WINDOWS_APP_URL =
   'https://github.com/gmpetrov/brigade/releases/latest/download/Brigade-Setup.exe'
 
-/**
- * What to do when the browser or SmartScreen warns about the installer, which is not code-signed
- * yet (.github/workflows/desktop-release.yml): without it, a person can stop at that warning.
- */
-export const WINDOWS_UNSIGNED_HINT =
-  "Your browser or Windows may warn about the installer, as it isn't signed yet: keep the file, then choose More info and Run anyway."
-
 /** The first Brigade.app that runs teammates on Windows: those before only show the dashboard. */
 export const WINDOWS_RUNNER_SINCE = '0.4.6'
 
@@ -32,10 +25,16 @@ export function versionAtLeast(version: string, min: string) {
   return true
 }
 
+/** A release's tag says whether it runs teammates on Windows; none known: it does (see below). */
+export const windowsReadyFrom = (tag: string | undefined) =>
+  !tag || !tag.startsWith('desktop-v') || versionAtLeast(tag, WINDOWS_RUNNER_SINCE)
+
 /**
  * Whether the Brigade.app a Windows download gets now runs teammates there: the latest release,
- * from GitHub's API (which the browser may call). Undefined until known; false when GitHub does
- * not say, so a page never offers an app that would not run them.
+ * from GitHub's API (which the browser may call). Undefined until known. When GitHub does not say
+ * (its API allows 60 calls an hour per address, which an office or a VPN shares), it is ready:
+ * every release since WINDOWS_RUNNER_SINCE runs them, and a Windows person once met "Teammates
+ * don't run on Windows yet" only because the call was refused.
  */
 export function useWindowsAppReady() {
   const [ready, setReady] = useState<boolean>()
@@ -46,10 +45,9 @@ export function useWindowsAppReady() {
     })
       .then((r) => (r.ok ? (r.json() as Promise<{ tag_name?: string }>) : {}))
       .then((release: { tag_name?: string }) => {
-        if (live)
-          setReady(!!release.tag_name && versionAtLeast(release.tag_name, WINDOWS_RUNNER_SINCE))
+        if (live) setReady(windowsReadyFrom(release.tag_name))
       })
-      .catch(() => live && setReady(false))
+      .catch(() => live && setReady(true))
     return () => {
       live = false
     }

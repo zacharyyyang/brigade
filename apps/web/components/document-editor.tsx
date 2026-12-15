@@ -1,12 +1,12 @@
 'use client'
-import type { EditTarget } from '@brigade/contracts'
 import { useEffect, useState, type ComponentType } from 'react'
 import type { PickedLines } from '@/components/list-items'
 import { DocumentLoading, DocumentOpening } from '@/components/document-loading'
+import type { DocumentTarget } from '@/lib/thread-files'
 
 export type DocumentEditorProps = {
-  /** The document: a Markdown library file, or a memory file. */
-  target: EditTarget
+  /** The document: a Markdown library file, a memory file, or a thread's Markdown file. */
+  target: DocumentTarget
   /** What it is, for screen readers: "refunds.md", "Workspace memory". */
   label: string
   className?: string
@@ -14,6 +14,22 @@ export type DocumentEditorProps = {
   onSaved?: () => void
   /** Ask, first in the toolbar over selected text: talk about it with this teammate. */
   ask?: DocumentAsk
+  /**
+   * What the panel around it acts on (its floating bar and header): undo, redo, how far a
+   * checklist is, and a saved document's state. Null once it goes. Given, the editor shows no
+   * Save row of its own: the panel's header has it.
+   */
+  onHandle?: (handle: DocumentHandle | null) => void
+}
+
+export type DocumentHandle = {
+  /** Unset while it is read only. */
+  undo?: () => void
+  redo?: () => void
+  /** Its checklist's ticked lines and all of them, when it has any. */
+  progress: { done: number; total: number } | null
+  /** A document saved with Save (no collab server): whether it has changes, and Save. */
+  saving?: { dirty: boolean; busy: boolean; save: () => void }
 }
 
 export type DocumentAsk = {

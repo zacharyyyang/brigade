@@ -3,19 +3,24 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { audit } from '../audit.js'
 import {
+  TRIAL_PAYMENT_DUE,
   billingEnabled,
   entitles,
+  hoursOfTier,
+  includedOfferAvailable,
   portalConfiguration,
   refreshPlan,
   startCheckout,
   startUpgrade,
   starterUsage,
   stripeClient,
+  tierOf,
   workspaceCustomerId,
 } from '../billing.js'
 import { env } from '../config.js'
 import { prisma } from '../db.js'
-import { requireSavedAccount } from '../guests.js'
+import { isGuest, requireSavedAccount } from '../guests.js'
+import { trialAvailable, trialOf } from '../trial.js'
 import { parseBody, requireRole, requireUser, requireWorkspace, type AppEnv } from '../scope.js'
 
 const billingPage = () => `${env.WEB_URL[0]}/app/billing`
@@ -27,15 +32,32 @@ export const billing = new Hono<AppEnv>()
 
   .get('/', async (c) => {
     if (!billingEnabled()) return c.json<BillingResponse>({ enabled: false, plan: null })
-    const plan = await refreshPlan(c.var.scope.workspaceId)
+    const { workspaceId, role } = c.var.scope
+    const plan = await refreshPlan(workspaceId)
     const active = !!plan && entitles(plan.status)
-    const tier = plan?.tier === 'starter' ? 'starter' : 'cloud'
+    const tier = tierOf(plan?.tier)
     const usage =
-      plan && active && tier === 'starter'
-        ? await starterUsage(c.var.scope.workspaceId, plan)
-        : null
+      plan && active && hoursOfTier(tier) !== null ? await starterUsage(workspaceId, plan) : null
+    const trial = await trialOf(workspaceId)
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: c.var.userId } })
+    // Only an owner or admin starts it, and not as a guest.
+    const trialOpen =
+      !active &&
+      !trial &&
+      (role === 'owner' || role === 'admin') &&
+      !(await isGuest(user.id)) &&
+      (await trialAvailable(workspaceId, user))
     return c.json<BillingResponse>({
       enabled: true,
+      trialAvailable: trialOpen,
+      aiIncludedAvailable: !active && (await includedOfferAvailable()),
+      ...(trial && {
+        trial: {
+          status: trial.status,
+          endsAt: trial.endsAt?.toISOString() ?? null,
+          usedMinutes: trial.usedMinutes,
+        },
+      }),
       plan: plan && {
         tier,
         hours: usage && {
@@ -43,7 +65,7 @@ export const billing = new Hono<AppEnv>()
           included: usage.includedHours,
           resetsAt: usage.resetsAt.toISOString(),
         },
-        status: plan.status,
+        status: plan.status === TRIAL_PAYMENT_DUE ? 'past_due' : plan.status,
         active,
         // Given by hand, with no Stripe subscription behind it: nothing to manage.
         complimentary: !plan.stripeSubscriptionId,
@@ -80,8 +102,27 @@ export const billing = new Hono<AppEnv>()
     return c.json({ url })
   })
 
+  /** A trial is a Starter Checkout. Only Stripe's confirmed subscription grants Cloud. */
+  .post('/trial', async (c) => {
+    requireRole(c.var.scope, 'owner', 'admin')
+    await requireSavedAccount(c.var.userId, 'The free trial')
+    if (!billingEnabled())
+      throw new HTTPException(409, { message: 'Billing is off on this server' })
+    const from = c.req.query('from') === 'billing' ? 'billing' : 'onboarding'
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: c.var.userId } })
+    const url = await startCheckout({
+      workspaceId: c.var.scope.workspaceId,
+      user,
+      from,
+      cancelUrl: pageOf[from](),
+      tier: 'starter',
+      trial: true,
+    })
+    return c.json({ url })
+  })
+
   /**
-   * From Starter to Max: Stripe's portal at the confirmation of the new
+   * From Starter or AI included to Max: Stripe's portal at the confirmation of the new
    * price, for the workspace's own subscription. Its address, to open.
    */
   .post('/upgrade', async (c) => {

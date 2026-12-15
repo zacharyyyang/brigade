@@ -26,7 +26,7 @@ import {
   type DesignViewport,
 } from '@brigade/contracts'
 import { chromium } from 'playwright-core'
-import { WINDOWS_CHROMES } from './windows.js'
+import { CHROMES } from './chromes.js'
 
 type Input = {
   folder: string
@@ -42,16 +42,6 @@ const SIZES = VIEWPORT_SIZES
 /** Longest full-page screenshot; a page taller than this is cut. */
 const MAX_HEIGHT = BOARD_HEIGHT_MAX
 const MAX_SLIDES = 40
-
-const CHROMES = [
-  process.env.BRIGADE_CHROME,
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  '/usr/bin/chromium',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  ...WINDOWS_CHROMES,
-]
 
 async function json<T>(file: string, schema: { safeParse: (v: unknown) => { data?: T } }) {
   try {

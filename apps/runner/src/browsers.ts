@@ -10,7 +10,8 @@
 // person used it for a while. Its sign-ins stay in its profile meanwhile. It
 // runs in a cgroup of its own (preview-cgroup.ts), where the memory guard sees
 // what it holds and stops it before a turn.
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, extname, join } from 'node:path'
@@ -19,7 +20,15 @@ import { promisify } from 'node:util'
 import { chromeLog, chromeLogErrors } from './chrome-log.js'
 import type { Candidate } from './memory-guard.js'
 import { runnerCgroups } from './preview-cgroup.js'
-import { teammateHome, teammateUser } from './teammates.js'
+import {
+  dropBrowserSocketDir,
+  ensureBrowserSocketDir,
+  ensureProfileUser,
+  profileUser,
+  removeProfileUser,
+  teammateHome,
+  teammateUser,
+} from './teammates.js'
 
 const run = promisify(execFile)
 const HELPER = '/usr/local/sbin/brigade-teammate'
@@ -41,15 +50,29 @@ async function portOf(user: string) {
   return PORT_BASE + uid
 }
 
-/** The debugging port a teammate's browser has, running or not. */
-export const browserPort = (teammateId: string) => portOf(teammateUser(teammateId))
+/** Owner of a Chrome browser on a cloud computer: a teammate's private browser or a shared profile. */
+export type BrowserOwner = { id: string; name: string; owner?: 'teammate' | 'profile' }
 
-/** When each teammate's browser was last used, by Linux user. */
+const ownerUser = (id: string, owner: 'teammate' | 'profile' = 'teammate') =>
+  owner === 'profile' ? profileUser(id) : teammateUser(id)
+
+/** The debugging port a teammate's or shared profile's browser has, running or not. */
+export async function browserPort(id: string, kind: 'teammate' | 'profile' = 'teammate') {
+  const user = ownerUser(id, kind)
+  if (kind === 'profile') await ensureProfileUser(user)
+  return portOf(user)
+}
+
+/** When each browser was last used, by Linux user (`bt-*` or `bp-*`). */
 const lastUsed = new Map<string, number>()
 
-/** The teammate's browser is in use now: it is not stopped for a while. */
-export function touchBrowser(teammateId: string, now = Date.now()) {
-  lastUsed.set(teammateUser(teammateId), now)
+/** The browser is in use now: it is not stopped for a while. */
+export function touchBrowser(
+  id: string,
+  now = Date.now(),
+  kind: 'teammate' | 'profile' = 'teammate',
+) {
+  lastUsed.set(ownerUser(id, kind), now)
 }
 
 /** A tool that drives the browser (Playwright MCP's), whatever the harness prefixes it with. */
@@ -78,15 +101,18 @@ export const startBrowsersAfter = (wait: () => Promise<void>) => {
   beforeStart = wait
 }
 
-export async function ensureBrowser(teammate: { id: string; name: string }, url?: string) {
+export async function ensureBrowser(target: BrowserOwner, url?: string) {
   await beforeStart()
-  const user = teammateUser(teammate.id)
+  const owner = target.owner ?? 'teammate'
+  const user = ownerUser(target.id, owner)
+  if (owner === 'profile') await ensureProfileUser(user)
   const port = await portOf(user)
-  touchBrowser(teammate.id)
+  touchBrowser(target.id, Date.now(), owner)
   // Being stopped: started again once it is gone, not killed with what is left of it.
   await stopping.get(user)
   // The window title tells people on the desktop whose browser this is.
-  const title = `${teammate.name.replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 40) || 'Teammate'} browser`
+  const fallback = owner === 'profile' ? 'Shared' : 'Teammate'
+  const title = `${target.name.replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 40) || fallback} browser`
   if (url) await helperBrowser(user, [user, String(port), title, url])
   else if (!(await listening(port))) {
     // Several threads may ask at once: one start, or the others would each open a window.
@@ -214,7 +240,7 @@ async function runningBrowsers() {
   ])
   return passwd.split('\n').flatMap((line) => {
     const [user, , uid] = line.split(':')
-    if (!user?.startsWith('bt-') || !uid) return []
+    if ((!user?.startsWith('bt-') && !user?.startsWith('bp-')) || !uid) return []
     uids.set(user, Number(uid))
     return listeningIn(tcp, PORT_BASE + Number(uid)) ? [user] : []
   })
@@ -332,29 +358,240 @@ export const threadTabsFile = (user: string, sessionId: string) =>
  * Code's process (about 60 MB in a turn that never browses). Codex's config takes no such key.
  */
 export const browserMcpServer = (
-  port: number,
+  target: number | { socket: string },
   tabsFile: string,
   options: { lazy?: boolean } = {},
-) => ({
-  command: process.execPath,
-  args: [RELAY, String(port), tabsFile, PLAYWRIGHT_MCP],
-  // The relay and Playwright's server, as installed: another version may list other tools.
-  ...(options.lazy ? { lazy: `browser\0${process.execPath}\0${RELAY}\0${PLAYWRIGHT_MCP}` } : {}),
-})
+) => {
+  const args =
+    typeof target === 'number'
+      ? [RELAY, String(target), tabsFile, PLAYWRIGHT_MCP]
+      : [RELAY, '--socket', target.socket, tabsFile, PLAYWRIGHT_MCP]
+  return {
+    command: process.execPath,
+    args,
+    // The relay and Playwright's server, as installed: another version may list other tools.
+    ...(options.lazy
+      ? {
+          lazy: `browser\0${process.execPath}\0${RELAY}\0${PLAYWRIGHT_MCP}\0${typeof target === 'number' ? 'direct' : 'socket'}`,
+        }
+      : {}),
+  }
+}
 
 /**
- * Bring the thread's own tab to the front of the teammate's browser, if the
+ * Bring the thread's own tab to the front of its browser (private or shared profile), if the
  * browser runs and the thread has a tab open in it.
  */
-export async function focusThreadTab(teammateId: string, sessionId: string) {
-  const user = teammateUser(teammateId)
+export async function focusThreadTab(
+  ownerId: string,
+  sessionId: string,
+  kind: 'teammate' | 'profile' = 'teammate',
+) {
+  const user = ownerUser(ownerId, kind)
   const port = await portOf(user)
   if (!(await listening(port))) return
   // People watch it on the desktop.
-  touchBrowser(teammateId)
+  touchBrowser(ownerId, Date.now(), kind)
   await run(
     'sudo',
     ['-n', '-u', user, process.execPath, FOCUS, String(port), threadTabsFile(user, sessionId)],
     { cwd: '/', timeout: 15_000 },
   )
+}
+
+/** Stop and remove a deleted shared browser profile from disk. */
+export async function deleteProfileBrowser(profileId: string) {
+  const user = profileUser(profileId)
+  await stopBrowser(user).catch(() => undefined)
+  await removeProfileUser(user).catch(() => undefined)
+}
+
+/**
+ * Exclusive lock for shared browser profiles configured with `oneThreadAtATime` (e.g. anti-bot
+ * sensitive accounts like Reddit): ensures only one thread drives the profile at a time, and
+ * mirrors the active session id to a lock file readable by the host-side CDP relay.
+ */
+export class BrowserExclusiveLock {
+  private readonly holders = new Map<string, string>()
+  private readonly waiters = new Map<string, Array<{ sessionId: string; wake: () => void }>>()
+  private readonly writes = new Map<string, Promise<void>>()
+
+  constructor(
+    private readonly writeLock?: (profileId: string, sessionId: string | null) => Promise<void>,
+  ) {}
+
+  holder(profileId: string) {
+    return this.holders.get(profileId)
+  }
+
+  private persist(profileId: string, sessionId: string | null): Promise<void> {
+    if (!this.writeLock) return Promise.resolve()
+    const prev = this.writes.get(profileId) ?? Promise.resolve()
+    const next = prev
+      .catch(() => undefined)
+      .then(() => this.writeLock!(profileId, sessionId))
+      .catch(() => undefined)
+    this.writes.set(profileId, next)
+    return next
+  }
+
+  async acquire(profileId: string, sessionId: string, timeoutMs = 60_000) {
+    const current = this.holders.get(profileId)
+    if (!current || current === sessionId) {
+      this.holders.set(profileId, sessionId)
+      await this.persist(profileId, sessionId)
+      return
+    }
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const entry = {
+        sessionId,
+        wake: () => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          resolve()
+        },
+      }
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        const q = this.waiters.get(profileId)
+        if (q) {
+          const i = q.indexOf(entry)
+          if (i >= 0) q.splice(i, 1)
+        }
+        reject(
+          new Error(
+            'This shared browser profile allows one thread at a time and is currently in use by another thread. Try again shortly.',
+          ),
+        )
+      }, timeoutMs)
+      const q = this.waiters.get(profileId) ?? []
+      q.push(entry)
+      this.waiters.set(profileId, q)
+    })
+    // Holder was already transferred directly in release(); wait for the lock file write to settle.
+    await (this.writes.get(profileId) ?? Promise.resolve())
+  }
+
+  release(profileId: string, sessionId: string): Promise<void> {
+    if (this.holders.get(profileId) !== sessionId) return Promise.resolve()
+    const next = this.waiters.get(profileId)?.shift()
+    if (next) {
+      // Transfer ownership directly to the woken waiter before waking so no intervening acquire()
+      // can steal the lock between release() and the waiter resuming.
+      this.holders.set(profileId, next.sessionId)
+      const persisted = this.persist(profileId, next.sessionId)
+      next.wake()
+      return persisted
+    }
+    this.holders.delete(profileId)
+    return this.persist(profileId, null)
+  }
+}
+
+export const exclusiveLockFile = (pUser: string) => `${teammateHome(pUser)}/.browser-exclusive`
+
+export const exclusiveBrowsers = new BrowserExclusiveLock(async (profileId, sessionId) => {
+  const user = profileUser(profileId)
+  await ensureProfileUser(user)
+  const file = exclusiveLockFile(user)
+  if (sessionId)
+    await run(
+      'sudo',
+      ['-n', '-u', user, 'sh', '-c', 'printf %s "$1" > "$2"', 'sh', sessionId, file],
+      {
+        cwd: '/',
+      },
+    )
+  else await run('sudo', ['-n', '-u', user, 'rm', '-f', file], { cwd: '/' })
+})
+
+/** Active host-side filtered CDP relays for shared browser profiles, keyed by `${sessionId}:${teammateUser}`. */
+const profileRelays = new Map<string, ChildProcess>()
+
+/**
+ * Prepare the socket directory and paths for a thread's shared browser profile without starting
+ * the host-bridge relay process yet. `startProfileRelay` starts the process on first browser use.
+ */
+export async function prepareProfileRelay(input: {
+  profileId: string
+  sessionId: string
+  teammateUser: string
+}) {
+  const pUser = profileUser(input.profileId)
+  await ensureProfileUser(pUser)
+  const socketPath = await ensureBrowserSocketDir(input.sessionId, input.teammateUser, pUser)
+  const tabsFile = threadTabsFile(pUser, input.sessionId)
+  return { socketPath, tabsFile, profileUser: pUser }
+}
+
+/**
+ * Start the host-side filtered CDP relay for a shared browser profile under `bp-<profileId>`,
+ * exposing a per-thread Unix socket accessible only to `teammateUser`.
+ */
+export async function startProfileRelay(input: {
+  profileId: string
+  sessionId: string
+  teammateUser: string
+  chromePort: number
+  oneThreadAtATime: boolean
+}) {
+  const key = `${input.sessionId}:${input.teammateUser}`
+  const existing = profileRelays.get(key)
+  if (existing && existing.exitCode === null) {
+    const pUser = profileUser(input.profileId)
+    const socketPath = await ensureBrowserSocketDir(input.sessionId, input.teammateUser, pUser)
+    if (existsSync(socketPath))
+      return { socketPath, tabsFile: threadTabsFile(pUser, input.sessionId), profileUser: pUser }
+  }
+  const pUser = profileUser(input.profileId)
+  await ensureProfileUser(pUser)
+  await stopProfileRelay(input.sessionId, input.teammateUser)
+  const socketPath = await ensureBrowserSocketDir(input.sessionId, input.teammateUser, pUser)
+  const tabsFile = threadTabsFile(pUser, input.sessionId)
+  const bridgeArgs = [
+    '-n',
+    '-u',
+    pUser,
+    process.execPath,
+    RELAY,
+    '--host-bridge',
+    String(input.chromePort),
+    tabsFile,
+    socketPath,
+    ...(input.oneThreadAtATime ? [exclusiveLockFile(pUser), input.sessionId] : []),
+  ]
+  const child = spawn('sudo', bridgeArgs, { cwd: '/', stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  child.stderr?.on('data', (chunk) => {
+    if (stderr.length < 2000) stderr += String(chunk)
+  })
+  profileRelays.set(key, child)
+  child.once('exit', () => {
+    if (profileRelays.get(key) === child) profileRelays.delete(key)
+  })
+  const deadline = Date.now() + 5_000
+  while (!existsSync(socketPath)) {
+    if (child.exitCode !== null)
+      throw new Error(
+        `Shared browser relay did not start${stderr.trim() ? `: ${stderr.trim()}` : ''}`,
+      )
+    if (Date.now() > deadline)
+      throw new Error('Shared browser relay did not open its socket in time')
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return { socketPath, tabsFile, profileUser: pUser }
+}
+
+/** Stop the host-side filtered CDP relay for a thread and remove its socket directory. */
+export async function stopProfileRelay(sessionId: string, teammate: string) {
+  const key = `${sessionId}:${teammate}`
+  const child = profileRelays.get(key)
+  if (child) {
+    profileRelays.delete(key)
+    child.kill('SIGTERM')
+  }
+  await dropBrowserSocketDir(sessionId, teammate).catch(() => undefined)
 }

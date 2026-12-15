@@ -28,6 +28,7 @@ import {
   SquareKanban,
   Target,
 } from 'lucide-react'
+import type { BillingResponse } from '@brigade/contracts'
 import Link from 'next/link'
 import { useTheme } from 'next-themes'
 import { usePathname, useRouter } from 'next/navigation'
@@ -42,7 +43,9 @@ import {
 } from 'react'
 import { AppLoader } from '@/components/app-loader'
 import { ConnectAppsDialog, openConnectApps } from '@/components/connect-apps'
+import { DesktopUpdateCard } from '@/components/desktop-update-card'
 import { FeedbackDialog, openFeedback } from '@/components/feedback'
+import { FeedbackHintCard, FeedbackPointer, useFeedbackHint } from '@/components/feedback-hint'
 import { DocumentPanel, DocumentPanelProvider, DocumentsCorner } from '@/components/document-panel'
 import { KeptPreviews } from '@/components/kept-previews'
 import { openShortcuts, ShortcutsDialog } from '@/components/help-menu'
@@ -50,6 +53,7 @@ import { useSidebarKeys } from '@/components/sidebar-keys'
 import { PebbleAvatar } from '@/components/pebble-avatar'
 import { ProviderLogo, type ProviderKind } from '@/components/provider-logo'
 import { useAppNotifications } from '@/components/notifications'
+import { preloadProjectRoute } from '@/components/project-shell'
 import { NewProjectDialog, ProjectIcon } from '@/components/projects'
 import { SearchDialog } from '@/components/search'
 import { SettingsDialog } from '@/components/settings-dialog'
@@ -68,6 +72,7 @@ import { TopBar } from '@/components/top-bar'
 import { UpdatePill } from '@/components/update-pill'
 import { UsageMenu } from '@/components/usage-menu'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import { CloudHoursBanner } from '@/components/cloud-hours-banner'
 import { DemoBanner } from '@/components/demo-banner'
@@ -117,14 +122,16 @@ import {
   type Ticket,
 } from '@/lib/api'
 import { setLiveWorkspace } from '@/lib/live-socket'
+import { includedActive } from '@/lib/plans'
 import { setThreadsShownScope } from '@/lib/use-thread-events'
-import { DESKTOP_SIGN_IN, inCaptureWindow } from '@/lib/brigade-app'
+import { APP_WINDOW, DESKTOP_SIGN_IN, inCaptureWindow } from '@/lib/brigade-app'
+import { appWindowBridge } from '@/lib/desktop-bridge'
 import { useDesktopFrame } from '@/lib/desktop-frame'
 import { WorkspaceMark, WorkspaceMenuContent } from '@/components/workspace-switcher'
-import { authClient } from '@/lib/auth-client'
 import { DEMO, signUp } from '@/lib/demo/flag'
 import { setDocumentScope } from '@/lib/prepare-document'
-import { markSignedIn, clearBrowserData, markSignedOut } from '@/lib/signed-in'
+import { endSession } from '@/lib/sign-out'
+import { markSignedIn, markSignedOut } from '@/lib/signed-in'
 import { isMac, useIsMac } from '@/lib/platform'
 import { openSettings, SETTINGS_SECTIONS, settingsHref } from '@/lib/settings-dialog'
 import { cn } from '@/lib/utils'
@@ -273,7 +280,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     },
     [],
   )
-  useEffect(() => preloadThreadPanel(pathname), []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    preloadThreadPanel(pathname)
+    preloadProjectRoute(pathname)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const teammates = useApi<Teammate[]>('/teammates', ['teammates.updated'])
   const projects = useApi<ProjectSummary[]>('/projects', ['projects.updated'])
   const reloadProjects = projects.reload
@@ -328,6 +338,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const [searching, setSearching] = useState(false)
   // A guest (docs/guests.md) saves their account; asked to sign out, they are offered it first.
   const [saving, setSaving] = useState<'save' | 'leave'>()
+  // The member's menu (the photo's), opened by its trigger or by the feedback card, whose
+  // pointer then shows its Give feedback line (components/feedback-hint.tsx).
+  const [menuOpen, setMenuOpen] = useState(false)
+  const feedbackItem = useRef<HTMLDivElement>(null)
+  // Not for a guest, nor a viewer, who has no Give feedback (requireWorkspace answers 403).
+  const feedbackHint = useFeedbackHint(!!me.data && !me.data.guest && !isViewer(me.data))
   // Expanded or folded to icons, as the member left it: the sidebar keeps it in a cookie.
   // Read once, before the sidebar first shows (it waits for the member to load).
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -362,51 +378,92 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   // signs Brigade.app in from the browser: someone new is sent back to the app, where onboarding
   // links that computer, rather than through it here (it offers to download the app they come
   // from). Again on each route: leaving that page (⌘, to Settings) goes to onboarding.
+  // A workspace on AI included needs no AI account of the member's (lib/plans.ts): with none, its
+  // plan is read once per workspace, and only a workspace without it goes to onboarding.
+  const [aiIncluded, setAiIncluded] = useState<{ workspaceId: string; active: boolean }>()
+  const workspaceId = me.data?.activeWorkspaceId
+  const needsPlanCheck = !!me.data && !!workspaceId && !me.data.aiReady
   useEffect(() => {
-    if (me.data && (!me.data.activeWorkspaceId || !me.data.aiReady) && pathname !== DESKTOP_SIGN_IN)
-      router.replace('/onboarding')
-  }, [me.data, pathname, router])
+    if (!needsPlanCheck || !workspaceId) return
+    let current = true
+    api<BillingResponse>('/billing')
+      .then((billing) => includedActive(billing))
+      // Unread (an older API, the network): onboarding, as before.
+      .catch(() => false)
+      .then((active) => {
+        if (current) setAiIncluded({ workspaceId, active })
+      })
+    return () => {
+      current = false
+    }
+  }, [needsPlanCheck, workspaceId])
+  const included = !!workspaceId && aiIncluded?.workspaceId === workspaceId && aiIncluded.active
+  const planChecked = !needsPlanCheck || aiIncluded?.workspaceId === workspaceId
+  const aiReady = !!me.data?.aiReady || included
+
+  useEffect(() => {
+    // Nor in an installed app's window: an app needs no AI account of the person's to open.
+    if (pathname === APP_WINDOW) return
+    if (!me.data || pathname === DESKTOP_SIGN_IN) return
+    if (!me.data.activeWorkspaceId || (planChecked && !aiReady)) router.replace('/onboarding')
+  }, [me.data, pathname, router, planChecked, aiReady])
 
   // Opened from a notification about another of the member's workspaces: switch to it.
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get('workspace')
+    // An installed app's window never switches the session: its calls name its workspace.
+    if (window.location.pathname === APP_WINDOW) return
     if (!wanted || !me.data || wanted === me.data.activeWorkspaceId) return
-    if (!me.data.workspaces.some((w) => w.id === wanted)) return
-    void api('/workspaces/switch', { body: { workspaceId: wanted } }).then(() =>
-      window.location.reload(),
+    // A workspace of another of their organizations too: the API checks they are a member.
+    // Refused (gone, or no longer theirs): the page carries on without it, and says what it can.
+    void api('/workspaces/switch', { body: { workspaceId: wanted } }).then(
+      () => window.location.reload(),
+      () => {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('workspace')
+        router.replace(`${url.pathname}${url.search}`)
+      },
     )
-  }, [me.data])
+  }, [me.data, router])
 
   // The member could not be read (the API restarting, a deploy, the network): asked again,
   // sooner then less often, rather than the loader staying for good. 401 signs out above.
   const failures = useRef(0)
-  const unreachable = !me.data && !!me.error && me.error.status !== 401
+  // An installed app's window whose workspace the person may no longer open (removed, or left
+  // its organization): the API refuses its pinned calls (403), and asking again changes nothing.
+  const revoked = !me.data && me.error?.status === 403 && pathname === APP_WINDOW
+  const unreachable = !me.data && !!me.error && me.error.status !== 401 && !revoked
   const reloadMe = me.reload
   useEffect(() => {
-    if (!me.error || me.error.status === 401) {
+    if (!me.error || me.error.status === 401 || revoked) {
       failures.current = 0
       return
     }
     const wait = Math.min(1000 * 2 ** failures.current++, 15000)
     const timer = setTimeout(() => void reloadMe(), wait)
     return () => clearTimeout(timer)
-  }, [me.error, reloadMe])
+  }, [me.error, reloadMe, revoked])
 
   useSettingsShortcut()
   // ⌥↑ / ⌥↓ through the sidebar, Enter unfolds a folded row.
   useSidebarKeys()
 
   // Brigade.app's screenshot window shows its page alone; signing in there lands it back on it.
-  // So does the page that signs that window in, in the browser.
-  const alone = pathname === '/app/capture' || pathname === DESKTOP_SIGN_IN
+  // So does the page that signs that window in, in the browser, and an installed app's window.
+  const alone =
+    pathname === '/app/capture' || pathname === DESKTOP_SIGN_IN || pathname === APP_WINDOW
+
   useEffect(() => {
     if (pathname === '/app' && inCaptureWindow()) router.replace('/app/capture')
   }, [pathname, router])
 
-  // The page that signs Brigade.app in needs only who is signed in, onboarded or not.
+  if (revoked) return <RevokedAppWindow />
+  // The page that signs Brigade.app in needs only who is signed in, onboarded or not; an
+  // installed app's window, its workspace.
   if (
     !me.data ||
-    (pathname !== DESKTOP_SIGN_IN && (!me.data.activeWorkspaceId || !me.data.aiReady))
+    (pathname !== DESKTOP_SIGN_IN && !me.data.activeWorkspaceId) ||
+    (pathname !== DESKTOP_SIGN_IN && pathname !== APP_WINDOW && !aiReady)
   )
     return <AppLoader note={unreachable ? 'Cannot reach Brigade. Trying again…' : undefined} />
   const data = me.data
@@ -461,9 +518,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     // The demo has no account to leave: the way out is signing up for real.
     if (DEMO) return signUp()
     if (data?.guest && !confirmed) return setSaving('leave')
-    await authClient.signOut()
-    markSignedOut()
-    await clearBrowserData()
+    try {
+      await endSession()
+    } catch {
+      // Still signed in: nothing was cleared, so the member stays where they were.
+      window.alert('Could not sign out. Check your connection and try again.')
+      return
+    }
     setDocumentScope(undefined)
     keepShownFor(undefined)
     // A full load, not the router: drafts and other state kept in memory (reply and code drafts,
@@ -512,7 +573,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                     Folded to the rail, the row keeps the lights' room above the icons. Narrower,
                     the app keeps a band above the page instead. */}
                 {frame === 'mac' && (
-                  <div className="flex h-[3.25rem] items-center justify-end gap-2 pl-[4.75rem] group-data-[collapsible=icon]:h-9 group-data-[collapsible=icon]:pl-0">
+                  <div className="flex h-16 items-center justify-end gap-2 pl-[4.75rem] group-data-[collapsible=icon]:h-9 group-data-[collapsible=icon]:pl-0">
                     <RoundButton
                       label={`Search (${mac ? '⌘K' : 'Ctrl+K'})`}
                       onClick={() => setSearching(true)}
@@ -647,18 +708,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     )}
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        tooltip="Lists"
-                        isActive={pathname.startsWith('/app/lists')}
-                      >
-                        <Link href="/app/lists">
-                          <ListChecks />
-                          <span>Lists</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
+                    {/* Lists are library files: they open from the Library (and search), not from here. */}
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         asChild
@@ -707,6 +757,17 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 <DemoBanner place="sidebar" />
                 {data?.guest && <GuestBanner onSave={() => setSaving('save')} />}
                 <CloudHoursBanner admin={isAdmin(data)} />
+                <DesktopUpdateCard />
+                {feedbackHint.visible && (
+                  <FeedbackHintCard
+                    onShow={(from) => {
+                      feedbackHint.start(from)
+                      setMenuOpen(true)
+                      void reloadAccounts()
+                    }}
+                    onDismiss={feedbackHint.dismiss}
+                  />
+                )}
                 <SaveAccountDialog
                   open={!!saving}
                   onOpenChange={(open) => !open && setSaving(undefined)}
@@ -716,7 +777,14 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 />
                 {/* The member and their menu, and the way to connect apps; folded, a column. */}
                 <div className="flex items-center gap-2 px-2 pb-2 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:p-0">
-                  <DropdownMenu onOpenChange={(open) => open && void reloadAccounts()}>
+                  <DropdownMenu
+                    open={menuOpen}
+                    onOpenChange={(open) => {
+                      setMenuOpen(open)
+                      if (open) void reloadAccounts()
+                      else feedbackHint.end()
+                    }}
+                  >
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
@@ -776,7 +844,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                         </span>
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      <UsageMenu accounts={accounts.data} />
+                      <UsageMenu
+                        accounts={accounts.data}
+                        onReload={() => {
+                          void accounts.reload()
+                          void tickets.reload()
+                        }}
+                      />
                       <DropdownMenuSeparator />
                       {/* Theme on one row: three icon segments, kept open on pick so the change shows. */}
                       <div
@@ -833,7 +907,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                       </DropdownMenuItem>
                       {/* A viewer can't upload or send (requireWorkspace answers 403). */}
                       {!isViewer(data) && (
-                        <DropdownMenuItem onSelect={openFeedback}>
+                        <DropdownMenuItem
+                          ref={feedbackItem}
+                          onSelect={openFeedback}
+                          className="data-[pointed]:bg-accent data-[pointed]:text-accent-foreground"
+                        >
                           <MessageCircle /> Give feedback
                         </DropdownMenuItem>
                       )}
@@ -844,6 +922,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
+                  {menuOpen && feedbackHint.from && (
+                    <FeedbackPointer from={feedbackHint.from} target={feedbackItem} />
+                  )}
                   <ConnectAppsButton />
                 </div>
               </SidebarFooter>
@@ -1135,4 +1216,21 @@ export function timeAgo(iso: string) {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
   return new Date(iso).toLocaleDateString()
+}
+
+/** An installed app's window whose workspace the person may no longer open: its app goes too. */
+function RevokedAppWindow() {
+  const bridge = appWindowBridge()
+  return (
+    <main className="flex h-dvh flex-col items-center justify-center gap-4 bg-background p-6">
+      <p className="max-w-sm text-center text-sm text-muted-foreground">
+        You no longer have access to the workspace this app is in.
+      </p>
+      {bridge?.apps.uninstall && (
+        <Button type="button" variant="outline" onClick={() => void bridge.apps.uninstall?.()}>
+          Uninstall
+        </Button>
+      )}
+    </main>
+  )
 }

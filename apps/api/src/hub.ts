@@ -148,7 +148,7 @@ export const scheduleUpdated = (scheduleId: string): ApiToBrowser => ({
 export const projectsUpdated: ApiToBrowser = { type: 'projects.updated' }
 
 // Writes through a scoped client tell the lists that show them.
-onScopedWrite((model, scope) => {
+onScopedWrite((model, scope, operation) => {
   const notify = (type: Parameters<Hub['notifyList']>[0]) =>
     void hubs.get(scope.workspaceId).notifyList(type)
   if (model === 'Ticket') notify('tickets.updated')
@@ -160,4 +160,8 @@ onScopedWrite((model, scope) => {
   else if (model === 'ListItem' || model === 'ListItemThread' || model === 'ListItemPull')
     notify('lists.updated')
   else if (model === 'LibraryShare') notify('library.updated')
+  // A pin is one member's own, but the sidebar and Library that show it refetch on this. Not a
+  // drag in Pinned (PUT /threads/pins/order, updateMany): the member's other tabs would then move
+  // its files and not its threads and lists, which they learn nothing of either.
+  else if (model === 'DocumentPin' && operation !== 'updateMany') notify('library.updated')
 })

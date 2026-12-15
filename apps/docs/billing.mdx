@@ -1,27 +1,33 @@
 ---
 title: 'Billing'
-description: 'What Brigade costs, what Brigade Cloud Starter and Max add, and how to subscribe, upgrade, manage or cancel.'
+description: 'Compare Cloud plans, try Brigade with your own AI, and manage your subscription.'
 ---
 
-Brigade is free on your own computers. **Brigade Cloud** adds a cloud computer for your workspace, in two plans:
-**Starter**, $15 a month per workspace (€15 in the euro zone) for 100 hours of cloud computer a month, and **Max**,
-$99 a month per workspace (€99) with no hour limit. There is one subscription per workspace, paid through Stripe.
+Brigade is free on your own computer while it’s awake. Bring your own AI account. For work that keeps
+running when your computer is off, choose a cloud computer. Each workspace has one monthly subscription.
 
-## Free, Starter or Max
+| Cloud plan | Monthly price | Computer hours | AI |
+| --- | --- | --- | --- |
+| Your own AI (Starter) | $15 (€15) | 100 | Your own account |
+| AI included | $29 (€29) | 100 | $10 in shared monthly AI credits |
+| Max | $99 (€99) | Unlimited | Your own account |
 
-|                         | Free                                | Starter                                         | Max                                             |
-| ----------------------- | ----------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
-| **Price**               | Free                                | $15 a month per workspace (€15)                 | $99 a month per workspace (€99)                 |
-| **Where teammates run** | Your own computers                  | Brigade's cloud computer, and your own machines | Brigade's cloud computer, and your own machines |
-| **Cloud computer**      | None                                | 100 hours a month                               | No hour limit                                   |
-| **When teammates work** | While your computer is on and awake | Even when your laptop is closed                 | All the time                                    |
-| **Email addresses**     | No                                  | One for each teammate                           | One for each teammate                           |
-| **AI usage**            | Your Claude or ChatGPT plan         | Your Claude or ChatGPT plan                     | Your Claude or ChatGPT plan                     |
+## Try Your own AI
 
-Max also comes with priority support. Brigade never bills you for AI usage, on any plan. See
-[Your computer or Brigade Cloud](/computers) for what each computer can do.
+If you see **Start 7-day free trial**, you can try Cloud without a card. Connect Claude or ChatGPT
+within 48 hours and before the computer has run for two hours. The seven days start when you connect.
+The trial ends after seven days or ten hours of computer time, including setup, whichever comes first.
+Cloud work pauses until you subscribe. You won’t be charged automatically.
 
-## Starter's hours
+## AI included
+
+Choose **Subscribe** to go straight to Stripe. After payment, you can start from the dashboard without
+connecting an AI account. The credits are shared across your workspace and renew each billing period.
+Check your balance in **Settings → Billing**. Each request reserves credits while it runs, so a small
+balance may be insufficient to start another request. Work that requires more credits waits for renewal.
+There are no automatic overage charges.
+
+## Cloud computer hours
 
 An hour counts while the cloud computer is on. It goes to sleep 30 minutes after teammates finish, and wakes when
 they have work. **Settings → Billing** shows the hours used this billing period and when they start over; from 80
@@ -35,15 +41,15 @@ Only owners and admins can subscribe or change the plan. Other members see the p
 
 <Steps>
   <Step title="Open Billing">
-    Go to **Settings → Billing** and choose **Get Starter** or **Get Max**. In onboarding, **Start
-    with Cloud** subscribes to Starter; you can move to Max later from **Settings → Billing**.
+    Choose your plan in **Settings → Billing**. During signup you can choose **Your own AI** or
+    **AI included** where available. Max is available in settings.
   </Step>
   <Step title="Pay in Stripe Checkout">
     Checkout shows the price in your currency and accepts promotion codes and a tax ID.
   </Step>
   <Step title="Sign in the cloud computer">
     Back in Brigade, the cloud computer appears in **Settings → Computers** within a few minutes.
-    Sign it in to your Claude or ChatGPT account there.
+    For Your own AI or Max, connect your Claude or ChatGPT account there.
   </Step>
 </Steps>
 
@@ -59,13 +65,12 @@ workspace.
 - read and download invoices
 - cancel the plan
 
-After the plan has ended, **Invoices** still opens the portal, and **Get Starter** or **Get Max** starts a new
-plan.
+After the plan has ended, **Invoices** still opens the portal, and you can choose a new plan.
 
 ## When a payment fails
 
 The plan shows **Payment failed: update your card to keep it**. While Stripe retries the payment, your workspace
-keeps the cloud computer. Update your card in **Manage billing**. If the payment still
+keeps the cloud computer. Included AI credits require an active paid period. Update your card in **Manage billing**. If the payment still
 fails and the plan ends, the cloud computer stops, as after a cancellation.
 
 ## Cancel

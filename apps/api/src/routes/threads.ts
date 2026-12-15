@@ -1,4 +1,5 @@
 import { addressOf } from '../mail/names.js'
+import { closeSideChat, openSideChat, sideChatsOf } from '../side-chats.js'
 import { mayWrite, openToOthers } from '../account-sharing.js'
 import {
   approveGoal,
@@ -35,8 +36,15 @@ import {
   AnswerQuestion,
   AnswerTicket,
   DesktopClipboard,
+  DEVICE_PROTOCOL,
+  DeviceCloseRequest,
+  DeviceOpenRequest,
+  DeviceScreenshotRequest,
+  DeviceWebRtcCloseRequest,
+  DeviceWebRtcOfferRequest,
   HandBack,
   InterruptThread,
+  OpenSideChat,
   inParallel,
   MarkThreadDone,
   DismissChoices,
@@ -47,6 +55,7 @@ import {
   MoveThread,
   skillCommand,
   PreviewAction,
+  PRIVATE_BROWSER_PROFILE,
   StartPreview,
   QueuedMessageAction,
   TakeOver,
@@ -65,13 +74,22 @@ import {
   type ApiToRunner,
   type PreviewView,
   type ThreadPreviewState,
+  harnessClosed,
+  harnessOpen,
 } from '@brigade/contracts'
 import { Hono, type Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { toInfo } from '../attachments.js'
-import { isKept } from '../runner-commands.js'
+import { openWidget } from '../widgets.js'
+import { commandExpired, isKept } from '../runner-commands.js'
 import { audit } from '../audit.js'
+import {
+  requireProfileForTeammate,
+  resolveThreadBrowserProfile,
+  takesBrowserProfiles,
+  tooOldForBrowserProfiles,
+} from '../browser-profiles.js'
 import { openChoices } from '../choices-waiting.js'
 import { attachmentKey, presignGet, streamObject, threadFileKey } from '../bucket.js'
 import {
@@ -86,9 +104,11 @@ import {
 } from '../app-previews.js'
 import { computerStarting, desktopClipboard, hostedPort } from '../cloud.js'
 import { applyPick, checkPick } from '../designs.js'
+import { generateDeviceTurnCredentials } from '../devices-turn.js'
 import { COMPUTER_ASLEEP, watchDesktop } from '../desktop-proxy.js'
 import { answerQuestion, answerTicket, mayAnswer, resolveTicket } from '../decide.js'
 import { Prisma, prisma, type ScopedDb } from '../db.js'
+import { featuresOfMember, requireFeature } from '../features.js'
 import { requireGuestRoom } from '../guests.js'
 import { hubs, scheduleUpdated, threadUpdated } from '../hub.js'
 import { codeFiles, findSource, readThreadFile, writeThreadFile } from '../runner-requests.js'
@@ -102,7 +122,11 @@ import {
   noteAsker,
   requireMayPrompt,
   specFor,
+  saveThreadRun,
+  takesThreadRun,
   teammateIn,
+  threadRunAllowed,
+  tooOldForThreadRun,
   type LoadedThread,
 } from '../thread-spec.js'
 import { movePublic, requestMove } from '../move.js'
@@ -146,6 +170,8 @@ import {
   type WorkspaceScope,
 } from '../scope.js'
 import { headOf } from '../serve-object.js'
+import { threadTree } from '../thread-tree.js'
+import { controlRefusal, mayOpenTerminal } from '../terminal-access.js'
 
 /** The ids of a thread's teammates, the one asked for first (whose folder is tried first). */
 function teammatesFirst(
@@ -223,6 +249,22 @@ function mayPrompt(
     throw new HTTPException(403, { message: 'Only who may write in this thread can do that' })
 }
 
+/**
+ * Whether a preview this person starts may open a mobile app on the thread's computer's
+ * simulators (docs/devices.md): they have the devices feature, and the computer is their own, as
+ * for `/device/open`. Someone else who may write in a shared thread runs only its server.
+ */
+async function mayDriveDevices(
+  thread: { computer: { kind: string; memberId: string | null } },
+  scope: WorkspaceScope,
+) {
+  return (
+    thread.computer.kind === 'member_machine' &&
+    thread.computer.memberId === scope.memberId &&
+    (await featuresOfMember(scope.memberId, scope.workspaceId)).has('devices')
+  )
+}
+
 const isAdmin = (scope: WorkspaceScope) => scope.role === 'owner' || scope.role === 'admin'
 
 /** Editing code needs the computer on, with a runner that writes files (CODE_EDIT_PROTOCOL). */
@@ -277,7 +319,7 @@ async function noteEdit(db: ScopedDb, scope: WorkspaceScope, threadId: string, p
   await noteInThread(
     db,
     threadId,
-    `${user?.name || 'A member'} edited \`${path}\` in the code editor. The change is saved in the working folder, not committed.`,
+    `${user?.name || 'A member'} edited \`${path}\` from the dashboard. The change is saved in the working folder, not committed.`,
   )
 }
 
@@ -626,6 +668,8 @@ export const threads = new Hono<AppEnv>()
       ...child
     }: (typeof children)[number]) => ({
       ...child,
+      // Where it runs: the sidebar marks one on a member's own machine, as a thread's own row.
+      computer,
       // A pull request's review: out of the sidebar unless it needs the person.
       review: reviewIds.has(child.id),
       // What its menu needs (thread-menu.tsx): who started it, who else may change it,
@@ -688,11 +732,50 @@ export const threads = new Hono<AppEnv>()
     )
   })
 
+  /**
+   * Its tree, for its details' Tree section (docs/sub-threads.md): each sub-thread below it with
+   * its level, teammate, computer, state, output and tokens, and the whole tree's tokens.
+   */
+  .get('/:id/tree', async (c) => {
+    const thread = await c.var.db.session.findFirst({
+      where: { id: c.req.param('id') },
+      select: { id: true, parentId: true, rootId: true },
+    })
+    if (!thread) throw new HTTPException(404, { message: 'Thread not found' })
+    return c.json(await threadTree(c.var.db, c.var.scope.workspaceId, thread))
+  })
+
+  /**
+   * A side chat beside it (docs/side-panel.md): a new tab of its panel, with no message yet. `open`:
+   * the side chats in a tab already, never taken up (dashboards before it send no body).
+   */
+  .post('/:id/side-chats', async (c) => {
+    const body = OpenSideChat.safeParse(await c.req.json().catch(() => ({})))
+    const open = body.success ? (body.data.open ?? []) : []
+    return c.json(await openSideChat(c.var.db, c.var.scope, c.req.param('id'), open), 201)
+  })
+
+  /** Its tab closed (×), from dashboards before 38beb41: nothing goes (src/side-chats.ts). */
+  .post('/:id/side-chats/:chatId/close', async (c) => c.json(await closeSideChat()))
+
   .get('/:id', async (c) => {
     const thread = await c.var.db.session.findFirst({
       where: { id: c.req.param('id') },
       include: {
-        teammate: { select: { id: true, name: true, title: true, harness: true, model: true } },
+        teammate: {
+          select: {
+            id: true,
+            name: true,
+            title: true,
+            harness: true,
+            model: true,
+            defaultBrowserProfileId: true,
+            defaultBrowserProfile: { select: { id: true, name: true, oneThreadAtATime: true } },
+          },
+        },
+        browserProfile: {
+          select: { id: true, name: true, oneThreadAtATime: true },
+        },
         teammates: {
           select: {
             joinedAt: true,
@@ -701,8 +784,18 @@ export const threads = new Hono<AppEnv>()
           },
           orderBy: { joinedAt: 'asc' },
         },
-        computer: { select: { id: true, name: true, kind: true, status: true } },
-        account: { select: { id: true, label: true, status: true } },
+        computer: {
+          select: {
+            id: true,
+            name: true,
+            kind: true,
+            status: true,
+            // For mayTerminal only: not sent.
+            memberId: true,
+            runner: { select: { platform: true, protocolVersion: true } },
+          },
+        },
+        account: { select: { id: true, label: true, status: true, defaultModel: true } },
         startedBy: { select: { id: true, user: { select: { name: true } } } },
         trigger: { select: { id: true, label: true, event: true } },
         schedule: { select: { id: true, title: true } },
@@ -710,7 +803,8 @@ export const threads = new Hono<AppEnv>()
         // Shown in it, newest first: each a line that opens it. Not Chief's decision threads of
         // #724, which were never meant to show.
         children: {
-          where: { chiefDecisionId: null },
+          // Its side chats are its panel's tabs, listed apart (sideChats).
+          where: { chiefDecisionId: null, side: false },
           select: {
             id: true,
             title: true,
@@ -797,7 +891,7 @@ export const threads = new Hono<AppEnv>()
     // This member's pin and later, for the thread's menu in its details.
     const mine = { memberId_sessionId: { memberId: c.var.scope.memberId, sessionId: thread.id } }
     const hub = hubs.get(c.var.scope.workspaceId)
-    const [pin, later, presence, waitingSince, names, chiefDecisions, ticketsBelow, goal] =
+    const [pin, later, presence, waitingSince, names, chiefDecisions, ticketsBelow, goal, sides] =
       await Promise.all([
         c.var.db.threadPin.findUnique({ where: mine, select: { pinnedAt: true } }),
         c.var.db.threadLater.findFirst({
@@ -834,16 +928,24 @@ export const threads = new Hono<AppEnv>()
           act: mayWrite(thread, c.var.scope) || isAdmin(c.var.scope),
           approve: mayWrite(thread, c.var.scope),
         }),
+        // Its side chats, for its panel's tabs and its details.
+        sideChatsOf(c.var.db, thread.id),
       ])
+    const { memberId: _owner, runner, ...computer } = thread.computer
     return c.json({
       ...thread,
       goal,
       // Whether it is there, for everyone in the thread: /computers lists only the member's own.
       computer: {
-        ...thread.computer,
+        ...computer,
         online: presence[thread.computer.id]?.online ?? false,
         restarting: presence[thread.computer.id]?.restarting ?? false,
       },
+      // Whether this member may open a terminal in it now (src/terminal-access.ts).
+      mayTerminal: mayOpenTerminal(c.var.scope, thread, {
+        platform: runner?.platform,
+        protocolVersion: presence[thread.computer.id]?.protocolVersion ?? runner?.protocolVersion,
+      }),
       pinnedAt: pin?.pinnedAt.toISOString() ?? null,
       laterAt: later?.laterAt.toISOString() ?? null,
       snoozedUntil: later?.until.toISOString() ?? null,
@@ -873,6 +975,7 @@ export const threads = new Hono<AppEnv>()
       ),
       othersMayPrompt: openToOthers(thread),
       mayPrompt: mayWrite(thread, c.var.scope),
+      sideChats: sides,
       eventsWaitingSince: waitingSince[thread.id] ?? null,
       mailAliases: thread.mailAliases.map((a) => ({ ...a, address: addressOf(a.local) })),
     })
@@ -1312,6 +1415,18 @@ export const threads = new Hono<AppEnv>()
     })
   })
 
+  /**
+   * Short-lived addresses for a widget page a teammate showed (show_widget with a path) and
+   * its screenshots (light, dark), on the sandbox origin (src/widgets.ts): `ids`, the page first.
+   */
+  .post('/:id/widgets/view', async (c) => {
+    const { ids } = await parseBody(
+      c.req.raw,
+      z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(3) }),
+    )
+    return c.json(await openWidget(c.var.db, c.var.scope, c.req.param('id'), ids))
+  })
+
   /** The thread end to end: events, connector calls, tickets and who did what. */
   .get('/:id/log', async (c) => {
     const thread = await loadThread(c.var.db, c.req.param('id'))
@@ -1333,8 +1448,32 @@ export const threads = new Hono<AppEnv>()
       ),
     ])
     if (!teammate) throw new HTTPException(404, { message: 'Teammate not found' })
+    // Pi and Antigravity only where they are open to the person starting it; its account is
+    // looked for as it starts (startThread).
+    if (input.run?.harness === 'pi' || input.run?.harness === 'antigravity') {
+      const features = await featuresOfMember(scope.memberId, scope.workspaceId)
+      if (!harnessOpen(features, input.run))
+        throw new HTTPException(409, { message: harnessClosed(input.run, features) })
+    }
     if (!computer || (computer.kind === 'member_machine' && computer.memberId !== scope.memberId)) {
       throw new HTTPException(404, { message: 'Computer not found' })
+    }
+    // Only on a runner that runs a thread's own model (THREAD_RUN_PROTOCOL): an older one would
+    // show it picked and run the teammate's own.
+    if (input.run && !(await takesThreadRun(scope.workspaceId, computer.id)))
+      throw tooOldForThreadRun()
+    const explicitPrivate = input.browserProfileId === PRIVATE_BROWSER_PROFILE
+    const pickedProfileId = explicitPrivate ? null : (input.browserProfileId ?? null)
+    if (pickedProfileId) {
+      if (!(await featuresOfMember(scope.memberId, scope.workspaceId)).has('shared_browsers'))
+        throw new HTTPException(404, { message: 'Shared browser profiles are not enabled' })
+      if (computer.kind !== 'cloud')
+        throw new HTTPException(409, {
+          message: 'Shared browser profiles work on cloud computers only',
+        })
+      if (!(await takesBrowserProfiles(scope.workspaceId, computer.id)))
+        throw tooOldForBrowserProfiles()
+      await requireProfileForTeammate(db, pickedProfileId, teammate.id)
     }
     // The setup thread is made once: started again, the one made already is the answer.
     const setupId = input.setup ? setupThreadId(scope.workspaceId, teammate.id) : undefined
@@ -1397,6 +1536,9 @@ export const threads = new Hono<AppEnv>()
       projectId,
       // Undefined here is "not picked": startThread gives a new thread Max for it.
       effort: input.effort,
+      run: input.run ?? null,
+      browserProfileId: pickedProfileId,
+      browserPrivate: explicitPrivate,
       ...(listItemIds ? { listItemIds } : {}),
       // The member's box gets the message back: no failed thread of it is left.
       dropUnstarted: true,
@@ -1461,8 +1603,15 @@ export const threads = new Hono<AppEnv>()
     // The sender's id names its command, so the same message sent again (Retry after a reply
     // that never came back) reaches the computer once: kept already, it went.
     const commandId = messageId && !moveTo ? `message:${thread.id}:${messageId}` : undefined
-    if (commandId && (await isKept(commandId)))
+    if (commandId && (await isKept(commandId))) {
+      // Dropped as its side chat's thread began moving (asOfNow): refused again, never "sent".
+      if ((thread as { side?: boolean }).side && (await commandExpired(commandId)))
+        throw new HTTPException(409, {
+          message:
+            'This side chat’s thread moved to another computer. Open a new side chat beside it there.',
+        })
       return c.json({ ok: true, paused: false, delivery: 'sent' })
+    }
     // A playbook's run a member writes in joins their Threads, and counts as stepping in.
     await surface(db, thread, true)
     // A design picked from the thread's options: checked first, copied once the message is sent.
@@ -1863,12 +2012,28 @@ export const threads = new Hono<AppEnv>()
         where: { computerId: thread.computer.id, controlledByMemberId: { not: null } },
       }))
     const hub = hubs.get(thread.workspaceId)
-    if (((await hub.runnerProtocol(thread.computer.id)) ?? 0) >= FOCUS_PROTOCOL && !(await inUse()))
+    if (
+      ((await hub.runnerProtocol(thread.computer.id)) ?? 0) >= FOCUS_PROTOCOL &&
+      !(await inUse())
+    ) {
+      const active = currentTeammate(thread)
+      const shared = await resolveThreadBrowserProfile(db, {
+        threadBrowserProfileId: thread.browserProfileId,
+        threadBrowserPrivate: thread.browserPrivate,
+        teammateId: active.id,
+        teammateDefaultBrowserProfileId: active.defaultBrowserProfileId,
+      })
       await hub.sendToRunner(
         thread.computer.id,
-        { type: 'browser.focus', teammateId: currentTeammate(thread).id, sessionId: thread.id },
+        {
+          type: 'browser.focus',
+          teammateId: active.id,
+          sessionId: thread.id,
+          ...(shared ? { profileId: shared.id } : {}),
+        },
         { touch: false },
       )
+    }
     await audit({
       ...scope,
       actor: { type: 'member', id: scope.memberId },
@@ -1933,7 +2098,8 @@ export const threads = new Hono<AppEnv>()
     const thread = await loadThread(db, c.req.param('id'))
     mayPrompt(thread, scope)
     const { repository } = await parseBody(c.req.raw, StartPreview)
-    const result = await startPreview(db, thread, repository)
+    const devices = await mayDriveDevices(thread, scope)
+    const result = await startPreview(db, thread, repository, { devices })
     if (result.outcome === 'started')
       await audit({
         ...scope,
@@ -1978,6 +2144,10 @@ export const threads = new Hono<AppEnv>()
         type: 'preview.control',
         sessionId: thread.id,
         action,
+        // Started again, a mobile app opens on a simulator only for whoever may drive them.
+        ...(action === 'restart' && (await mayDriveDevices(thread, scope))
+          ? { devices: true }
+          : {}),
       }))
     )
       throw new HTTPException(409, { message: 'The computer is offline' })
@@ -1998,6 +2168,308 @@ export const threads = new Hono<AppEnv>()
     const result = await previewLogs(thread.computer, thread.id)
     if (!result.ok) throw new HTTPException(409, { message: result.error ?? 'No output' })
     return c.json({ text: result.text ?? '' })
+  })
+
+  /** List iOS/Android simulators available on the thread's computer (docs/devices.md). */
+  .get('/:id/device/list', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    if (thread.computer.kind !== 'member_machine') {
+      const notice =
+        'No local device simulators are available on a cloud computer in Phase 1. Cloud simulators (Expo Simulators) arrive in Phase 2; run a thread on your Mac to use its iOS Simulator.'
+      return c.json({
+        platforms: [
+          { platform: 'ios', available: false, reason: notice },
+          { platform: 'android', available: false, reason: notice },
+        ],
+        devices: [],
+        open: [],
+        detail: notice,
+      })
+    }
+    if (thread.computer.memberId !== scope.memberId) {
+      throw new HTTPException(403, {
+        message: 'Only the owner of this computer can access its device simulators',
+      })
+    }
+    const hub = hubs.get(thread.workspaceId)
+    if (!(await hub.isOnline(thread.computer.id))) {
+      throw new HTTPException(409, { message: 'The computer is offline' })
+    }
+    const protocol = await hub.runnerProtocol(thread.computer.id)
+    if (protocol !== undefined && protocol < DEVICE_PROTOCOL) {
+      throw new HTTPException(409, {
+        message: "This computer's Brigade runner is too old for device simulators; update it first",
+      })
+    }
+    const answer = await hub.askRunner(
+      thread.computer.id,
+      { type: 'device.list', requestId: randomUUID(), sessionId: thread.id },
+      20_000,
+    )
+    if (!('type' in answer) || answer.type !== 'device.list.result') {
+      throw new HTTPException(503, {
+        message: 'error' in answer ? answer.error : 'The computer did not answer',
+      })
+    }
+    if (!answer.ok) {
+      throw new HTTPException(409, { message: answer.error ?? 'Could not list devices' })
+    }
+    return c.json({
+      platforms: answer.platforms ?? [],
+      devices: answer.devices ?? [],
+      open: answer.open ?? [],
+      ...(answer.detail ? { detail: answer.detail } : {}),
+    })
+  })
+
+  /** Open (and optionally boot) a device simulator on the member's local computer. */
+  .post('/:id/device/open', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    mayPrompt(thread, scope)
+    if (thread.computer.kind !== 'member_machine') {
+      throw new HTTPException(409, {
+        message: 'Device simulators are only available on your local computer in Phase 1',
+      })
+    }
+    if (thread.computer.memberId !== scope.memberId) {
+      throw new HTTPException(403, {
+        message: 'Only the owner of this computer can open its device simulators',
+      })
+    }
+    const body = await parseBody(c.req.raw, DeviceOpenRequest)
+    const hub = hubs.get(thread.workspaceId)
+    if (!(await hub.isOnline(thread.computer.id))) {
+      throw new HTTPException(409, { message: 'The computer is offline' })
+    }
+    const protocol = await hub.runnerProtocol(thread.computer.id)
+    if (protocol !== undefined && protocol < DEVICE_PROTOCOL) {
+      throw new HTTPException(409, {
+        message: "This computer's Brigade runner is too old for device simulators; update it first",
+      })
+    }
+    const ice = await generateDeviceTurnCredentials()
+    const answer = await hub.askRunner(
+      thread.computer.id,
+      {
+        type: 'device.open',
+        requestId: randomUUID(),
+        sessionId: thread.id,
+        deviceId: body.deviceId,
+        platform: body.platform,
+        ...(body.boot !== undefined ? { boot: body.boot } : {}),
+        ...(ice.turn ? { turn: ice.turn } : {}),
+      },
+      180_000,
+    )
+    if (!('type' in answer) || answer.type !== 'device.open.result') {
+      throw new HTTPException(503, {
+        message: 'error' in answer ? answer.error : 'The computer did not answer',
+      })
+    }
+    if (!answer.ok || !answer.device) {
+      throw new HTTPException(409, { message: answer.error ?? 'Could not open device' })
+    }
+    await audit({
+      ...scope,
+      actor: { type: 'member', id: scope.memberId },
+      action: 'device.opened',
+      target: { type: 'thread', id: thread.id },
+      data: { deviceId: answer.device.deviceId, platform: answer.device.platform },
+    })
+    return c.json({ device: answer.device, iceServers: ice.iceServers })
+  })
+
+  /** Close an open device simulator in this thread (optionally shutting down the simulator). */
+  .post('/:id/device/close', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    mayPrompt(thread, scope)
+    if (thread.computer.kind !== 'member_machine') {
+      throw new HTTPException(409, {
+        message: 'Device simulators are only available on your local computer in Phase 1',
+      })
+    }
+    if (thread.computer.memberId !== scope.memberId) {
+      throw new HTTPException(403, {
+        message: 'Only the owner of this computer can close its device simulators',
+      })
+    }
+    const body = await parseBody(c.req.raw, DeviceCloseRequest)
+    const hub = hubs.get(thread.workspaceId)
+    if (!(await hub.isOnline(thread.computer.id))) {
+      throw new HTTPException(409, { message: 'The computer is offline' })
+    }
+    const answer = await hub.askRunner(
+      thread.computer.id,
+      {
+        type: 'device.close',
+        requestId: randomUUID(),
+        sessionId: thread.id,
+        ...(body.deviceId ? { deviceId: body.deviceId } : {}),
+        ...(body.shutdown !== undefined ? { shutdown: body.shutdown } : {}),
+      },
+      30_000,
+    )
+    if (!('type' in answer) || answer.type !== 'device.close.result') {
+      throw new HTTPException(503, {
+        message: 'error' in answer ? answer.error : 'The computer did not answer',
+      })
+    }
+    if (!answer.ok) {
+      throw new HTTPException(409, { message: answer.error ?? 'Could not close device' })
+    }
+    await audit({
+      ...scope,
+      actor: { type: 'member', id: scope.memberId },
+      action: 'device.closed',
+      target: { type: 'thread', id: thread.id },
+      data: { deviceId: body.deviceId ?? null, shutdown: Boolean(body.shutdown) },
+    })
+    return c.json({ ok: true })
+  })
+
+  /** Short-lived ICE/TURN servers for establishing a browser WebRTC connection to the simulator. */
+  .get('/:id/device/ice', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    if (thread.computer.kind !== 'member_machine') {
+      throw new HTTPException(409, {
+        message: 'Device simulators are only available on your local computer in Phase 1',
+      })
+    }
+    if (thread.computer.memberId !== scope.memberId) {
+      throw new HTTPException(403, {
+        message: 'Only the owner of this computer can stream its device simulators',
+      })
+    }
+    const ice = await generateDeviceTurnCredentials()
+    return c.json({ iceServers: ice.iceServers })
+  })
+
+  /** Exchange a WebRTC SDP offer with the runner's simulator streamer (no video passes through API). */
+  .post('/:id/device/webrtc/offer', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    mayPrompt(thread, scope)
+    if (thread.computer.kind !== 'member_machine') {
+      throw new HTTPException(409, {
+        message: 'Device simulators are only available on your local computer in Phase 1',
+      })
+    }
+    if (thread.computer.memberId !== scope.memberId) {
+      throw new HTTPException(403, {
+        message: 'Only the owner of this computer can stream its device simulators',
+      })
+    }
+    const body = await parseBody(c.req.raw, DeviceWebRtcOfferRequest)
+    const hub = hubs.get(thread.workspaceId)
+    if (!(await hub.isOnline(thread.computer.id))) {
+      throw new HTTPException(409, { message: 'The computer is offline' })
+    }
+    const protocol = await hub.runnerProtocol(thread.computer.id)
+    if (protocol !== undefined && protocol < DEVICE_PROTOCOL) {
+      throw new HTTPException(409, {
+        message: "This computer's Brigade runner is too old for device simulators; update it first",
+      })
+    }
+    const ice = await generateDeviceTurnCredentials()
+    const answer = await hub.askRunner(
+      thread.computer.id,
+      {
+        type: 'device.webrtc.offer',
+        requestId: randomUUID(),
+        sessionId: thread.id,
+        deviceId: body.deviceId,
+        platform: body.platform,
+        peerSessionId: body.peerSessionId,
+        sdp: body.sdp,
+        ...(ice.turn ? { turn: ice.turn } : {}),
+      },
+      45_000,
+    )
+    if (!('type' in answer) || answer.type !== 'device.webrtc.answer') {
+      throw new HTTPException(503, {
+        message: 'error' in answer ? answer.error : 'The computer did not answer',
+      })
+    }
+    if (!answer.ok || !answer.sdp) {
+      throw new HTTPException(409, { message: answer.error ?? 'WebRTC negotiation failed' })
+    }
+    return c.json({ sdp: answer.sdp, iceServers: ice.iceServers })
+  })
+
+  /** Tear down a WebRTC peer session on the runner. */
+  .post('/:id/device/webrtc/close', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    mayPrompt(thread, scope)
+    if (thread.computer.kind !== 'member_machine' || thread.computer.memberId !== scope.memberId) {
+      return c.json({ ok: true })
+    }
+    const body = await parseBody(c.req.raw, DeviceWebRtcCloseRequest)
+    await hubs.get(thread.workspaceId).sendToRunner(thread.computer.id, {
+      type: 'device.webrtc.close',
+      sessionId: thread.id,
+      deviceId: body.deviceId,
+      platform: body.platform,
+      peerSessionId: body.peerSessionId,
+    })
+    return c.json({ ok: true })
+  })
+
+  /** Download a PNG screenshot of an open device simulator in this thread. */
+  .post('/:id/device/screenshot', async (c) => {
+    const { scope, db } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'devices')
+    const thread = await loadThread(db, c.req.param('id'))
+    if (thread.computer.kind !== 'member_machine') {
+      throw new HTTPException(409, {
+        message: 'Device simulators are only available on your local computer in Phase 1',
+      })
+    }
+    if (thread.computer.memberId !== scope.memberId) {
+      throw new HTTPException(403, {
+        message: 'Only the owner of this computer can capture its device simulators',
+      })
+    }
+    const body = await parseBody(c.req.raw, DeviceScreenshotRequest)
+    const hub = hubs.get(thread.workspaceId)
+    if (!(await hub.isOnline(thread.computer.id))) {
+      throw new HTTPException(409, { message: 'The computer is offline' })
+    }
+    const answer = await hub.askRunner(
+      thread.computer.id,
+      {
+        type: 'device.screenshot',
+        requestId: randomUUID(),
+        sessionId: thread.id,
+        ...(body.deviceId ? { deviceId: body.deviceId } : {}),
+      },
+      30_000,
+    )
+    if (!('type' in answer) || answer.type !== 'device.screenshot.result') {
+      throw new HTTPException(503, {
+        message: 'error' in answer ? answer.error : 'The computer did not answer',
+      })
+    }
+    if (!answer.ok || !answer.data) {
+      throw new HTTPException(409, { message: answer.error ?? 'Could not capture screenshot' })
+    }
+    const bytes = Uint8Array.from(Buffer.from(answer.data, 'base64'))
+    return new Response(bytes, {
+      headers: {
+        'content-type': 'image/png',
+        'cache-control': 'no-store',
+      },
+    })
   })
 
   /**
@@ -2022,14 +2494,9 @@ export const threads = new Hono<AppEnv>()
   .post('/:id/takeover', async (c) => {
     const { scope, db } = c.var
     const thread = await loadThread(db, c.req.param('id'))
-    if (thread.computer.kind !== 'cloud') {
-      throw new HTTPException(409, {
-        message: 'On your own machine, just use your machine. Takeover is for the cloud computer.',
-      })
-    }
-    if (thread.controlledByMemberId && thread.controlledByMemberId !== scope.memberId) {
-      throw new HTTPException(409, { message: 'Another member has control of this thread' })
-    }
+    // The same check opens a terminal on the cloud computer (src/terminal-access.ts).
+    const refused = controlRefusal(scope, thread)
+    if (refused) throw new HTTPException(409, { message: refused })
     const { interrupt } = await parseBody(c.req.raw, TakeOver)
     await db.session.updateMany({
       where: { id: thread.id },
@@ -2143,8 +2610,9 @@ export const threads = new Hono<AppEnv>()
   })
 
   /**
-   * This member's pinned threads and lists in the order they dragged them to: the ids, first to
-   * last, a list's as `list:<documentId>` (its sidebar row's).
+   * This member's pinned threads, lists and library files in the order they dragged them to: the
+   * ids, first to last, a list's as `list:<documentId>` (its sidebar row's), a file's as
+   * `file:<documentId>`.
    */
   .put('/pins/order', async (c) => {
     const { scope, db } = c.var
@@ -2157,10 +2625,15 @@ export const threads = new Hono<AppEnv>()
               where: { memberId: scope.memberId, documentId: id.slice('list:'.length) },
               data: { position },
             })
-          : db.threadPin.updateMany({
-              where: { memberId: scope.memberId, sessionId: id },
-              data: { position },
-            }),
+          : id.startsWith('file:')
+            ? db.documentPin.updateMany({
+                where: { memberId: scope.memberId, documentId: id.slice('file:'.length) },
+                data: { position },
+              })
+            : db.threadPin.updateMany({
+                where: { memberId: scope.memberId, sessionId: id },
+                data: { position },
+              }),
       ),
     )
     return c.json({ ok: true })
@@ -2368,7 +2841,8 @@ export const threads = new Hono<AppEnv>()
 
   /**
    * Only the starter changes who may prompt on their subscription and whether it is
-   * private; who may write in it changes its effort, which the next turn runs with.
+   * private; who may write in it changes its effort and its teammate's model, which the next
+   * turn runs with.
    */
   .patch('/:id', async (c) => {
     const { scope, db } = c.var
@@ -2381,8 +2855,36 @@ export const threads = new Hono<AppEnv>()
       throw new HTTPException(403, {
         message: 'Only the member who started this thread can change it',
       })
-    if (input.effort !== undefined) mayPrompt(thread, scope)
-    await db.session.updateMany({ where: { id: thread.id }, data: input })
+    if (
+      input.effort !== undefined ||
+      input.run !== undefined ||
+      input.browserProfileId !== undefined
+    )
+      mayPrompt(thread, scope)
+    if (input.run !== undefined) await threadRunAllowed(db, thread, input.run)
+    const explicitPrivate = input.browserProfileId === PRIVATE_BROWSER_PROFILE
+    const nextProfileId = explicitPrivate ? null : input.browserProfileId
+    if (nextProfileId) {
+      if (!(await featuresOfMember(scope.memberId, scope.workspaceId)).has('shared_browsers'))
+        throw new HTTPException(404, { message: 'Shared browser profiles are not enabled' })
+      if (thread.computer.kind !== 'cloud')
+        throw new HTTPException(409, {
+          message: 'Shared browser profiles work on cloud computers only',
+        })
+      if (!(await takesBrowserProfiles(scope.workspaceId, thread.computerId)))
+        throw tooOldForBrowserProfiles()
+      await requireProfileForTeammate(db, nextProfileId, thread.teammateId)
+    }
+    const { run, browserProfileId: _browserProfileId, ...rest } = input
+    const browserUpdate =
+      input.browserProfileId === undefined
+        ? {}
+        : explicitPrivate
+          ? { browserProfileId: null, browserPrivate: true }
+          : { browserProfileId: nextProfileId ?? null, browserPrivate: false }
+    if (run !== undefined) await saveThreadRun(thread, run)
+    if (Object.keys(rest).length || Object.keys(browserUpdate).length)
+      await db.session.updateMany({ where: { id: thread.id }, data: { ...rest, ...browserUpdate } })
     await audit({
       ...scope,
       actor: { type: 'member', id: scope.memberId },

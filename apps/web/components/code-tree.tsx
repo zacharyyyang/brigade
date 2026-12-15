@@ -246,7 +246,10 @@ export function CodeTree({
                     onClick={() => onOpen({ path })}
                   >
                     <span className="shrink-0">{path.slice(slash + 1)}</span>
-                    <span className="truncate text-muted-foreground">{path.slice(0, slash)}</span>
+                    {/* Its folder; none at the top, where slice(0, -1) would cut its name. */}
+                    {slash > 0 && (
+                      <span className="truncate text-muted-foreground">{path.slice(0, slash)}</span>
+                    )}
                   </button>
                 )
               })

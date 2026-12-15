@@ -4,12 +4,15 @@
 import { Cron } from 'croner'
 import { z } from 'zod'
 import { AppOperations } from './apps.js'
+import { BoardOperations } from './board.js'
 import { ChiefOperations } from './chief-answers.js'
 import { ChildOperations } from './children.js'
 import { GoalOperations } from './goals.js'
 import { ThemeOperations } from './themes.js'
 import { InitiativeOperations } from './initiatives.js'
 import { ListOperations } from './lists.js'
+import { EFFORTS, HARNESS_MODELS, isHarnessModel } from './models.js'
+import type { Effort, TeammateHarness } from './runner.js'
 import { PlaybookOperations } from './playbooks.js'
 import { ReviewOperations } from './reviews.js'
 import { StartedThreadOperations } from './started-threads.js'
@@ -43,6 +46,11 @@ export function nextRun(cron: string, timezone: string, after = new Date()) {
   return cronOf(cron, timezone).nextRun(after)
 }
 
+/** The last run strictly before `before`, or null when there is none. Throws on an invalid expression. */
+export function previousRun(cron: string, timezone: string, before: Date) {
+  return cronOf(cron, timezone).previousRuns(1, before)[0] ?? null
+}
+
 /** Why a cron expression cannot be used, or null when it can. */
 export function cronProblem(cron: string, timezone: string): string | null {
   if (cron.trim().split(/\s+/).length !== 5)
@@ -65,6 +73,40 @@ const Title = z.string().trim().min(1).max(200)
 const Instructions = z.string().trim().min(1).max(20_000)
 const CronExpression = z.string().trim().min(1).max(100)
 const Timezone = z.string().trim().min(1).max(100)
+// From models.ts rather than runner.ts's Effort and TeammateHarness: runner.ts imports this file.
+const RunEffort = z.enum(EFFORTS.map((e) => e.id) as [Effort, ...Effort[]])
+const ModelId = z.string().trim().min(1).max(300)
+
+/**
+ * The harness and model each run starts its teammate on (Session.harness and model, threadRun),
+ * instead of the teammate's own. Its login's account is looked for as each run starts.
+ */
+export const ScheduleRun = z
+  .object({
+    harness: z.enum(Object.keys(HARNESS_MODELS) as [TeammateHarness, ...TeammateHarness[]]),
+    model: ModelId,
+  })
+  .refine((r) => isHarnessModel(r.harness, r.model), {
+    path: ['model'],
+    message: 'Not a model this harness runs',
+  })
+
+/**
+ * The harness a teammate's schedule tool means by a model's id alone: the teammate's own when it
+ * lists it (Pi lists both Claude's and GPT's), else the vendor's own harness. Null: no harness has it.
+ */
+export function scheduleRunOf(own: TeammateHarness, model: string) {
+  const lists = (h: TeammateHarness) => HARNESS_MODELS[h].some((m) => m.id === model)
+  const harness = lists(own)
+    ? own
+    : (['claude_code', 'codex', 'antigravity'] as const).find((h) => lists(h))
+  return harness ? { harness, model } : null
+}
+
+/** Every model a schedule may run on, by id, for a tool's error. */
+export const scheduleModelIds = () => [
+  ...new Set(Object.values(HARNESS_MODELS).flatMap((models) => models.map((m) => m.id))),
+]
 
 /** A cron expression and timezone that can run: five fields, a known zone, not too often. */
 const valid = <T extends { cron?: string; timezone?: string }>(value: T, ctx: z.RefinementCtx) => {
@@ -82,6 +124,12 @@ export const CreateSchedule = z
     timezone: Timezone,
     /** Its runs start in this project. */
     projectId: z.string().nullish(),
+    /** The model its runs start on; omit for the teammate's own. */
+    run: ScheduleRun.nullish(),
+    /** How hard its runs think; omit for the harness's default. */
+    effort: RunEffort.nullish(),
+    /** Silent: its runs stay out of the sidebar until a person takes part or one needs a person. */
+    quiet: z.boolean().optional(),
   })
   .superRefine(valid)
 
@@ -94,6 +142,11 @@ export const UpdateSchedule = z
     cron: CronExpression.optional(),
     timezone: Timezone.optional(),
     projectId: z.string().nullable().optional(),
+    /** null: back to the teammate's own model. */
+    run: ScheduleRun.nullable().optional(),
+    /** null: back to the harness's default. */
+    effort: RunEffort.nullable().optional(),
+    quiet: z.boolean().optional(),
   })
   .refine((v) => (v.cron === undefined) === (v.timezone === undefined), {
     message: 'Send cron and timezone together',
@@ -110,6 +163,11 @@ export const ScheduleOperation = z.discriminatedUnion('name', [
     timezone: Timezone.optional(),
     /** Each run reports to the thread it was made in, as its child, instead of standing alone. */
     attachToThread: z.boolean().optional(),
+    /** A model's id its runs start on (scheduleRunOf); omit for the teammate's own. */
+    model: ModelId.optional(),
+    effort: RunEffort.optional(),
+    /** Silent: its runs stay out of the sidebar until a person takes part or one needs a person. */
+    quiet: z.boolean().optional(),
   }),
   z.object({ name: z.literal('list') }),
   z.object({
@@ -120,6 +178,11 @@ export const ScheduleOperation = z.discriminatedUnion('name', [
     cron: CronExpression.optional(),
     timezone: Timezone.optional(),
     paused: z.boolean().optional(),
+    /** null: back to the teammate's own model. */
+    model: ModelId.nullable().optional(),
+    /** null: back to the harness's default. */
+    effort: RunEffort.nullable().optional(),
+    quiet: z.boolean().optional(),
   }),
   ...WakeupOperations,
   ...ChildOperations,
@@ -129,6 +192,7 @@ export const ScheduleOperation = z.discriminatedUnion('name', [
   ...TriggerOperations,
   ...ListOperations,
   ...AppOperations,
+  ...BoardOperations,
   ...DoneOperations,
   ...ChiefOperations,
   ...GoalOperations,
