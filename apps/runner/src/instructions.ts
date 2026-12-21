@@ -147,7 +147,7 @@ export function instructions(
       WINDOWS && !CLOUD && windowsComputer(spec),
       projects(spec),
       brigadeItself(spec),
-      spec.teammate.kind === 'chief' && chief(spec),
+      spec.teammate?.kind === 'chief' && chief(spec),
       governanceGuardrails(spec),
       visuals(spec),
       replies(spec),
@@ -888,7 +888,7 @@ function workflowsSummary(spec: ThreadSpec) {
   const items: string[] = [
     'Do work in this thread by default. For big multi-step goals, deliver one finished, checked result (one PR for code) rather than asking to approve intermediate steps.',
     !spec.parent &&
-      (spec.teammate.kind === 'chief'
+      (spec.teammate?.kind === 'chief'
         ? 'Sub-threads (`start_child`, call them "sub-threads" to people): only for independent/long work, another teammate/computer, or dependent work. They start with a fresh context—write self-contained briefs; you start no thread at the top, the child reports back here.'
         : 'Sub-threads (`start_child`, call them "sub-threads" to people): only for independent/long work, another teammate/computer, or dependent work. Standalone threads (`start_thread`): independent goals. Both start with a fresh context—write self-contained briefs.'),
     startedByPerson(spec) &&
@@ -991,7 +991,7 @@ const bigGoals = (spec: ThreadSpec) =>
   'when you reach it.\n\n' +
   // The chief hands a goal that came up elsewhere to a child thread, which reports back when done;
   // it starts no thread at the top (its tools leave start_thread out).
-  (spec.teammate.kind === 'chief'
+  (spec.teammate?.kind === 'chief'
     ? 'If this thread is about that goal, do it here. If the goal came up while talking about something else, ' +
       'give it a child thread: `start_child` with instructions that stand alone (the goal, what done looks like, ' +
       'links to the specs), then say here in a line what you handed to whom.\n\n'
@@ -1086,7 +1086,7 @@ function threadsOfTheirOwn(spec: ThreadSpec) {
   if (spec.playbook) return playbookIdeas(spec.playbook)
   // The chief hands work over in child threads, which report back when done; it starts none at the
   // top (its tools leave start_thread out).
-  if (spec.teammate.kind === 'chief')
+  if (spec.teammate?.kind === 'chief')
     return [
       '## Child threads\n\n' +
         'Work lives in threads: do it here, or hand it to a teammate in a child thread (`start_child`), ' +
