@@ -15,8 +15,7 @@ import {
   THREAD_RUN_PROTOCOL,
   OPENROUTER_PROTOCOL,
   INCLUDED_AI_PROTOCOL,
-  ENDPOINT_CLOUD_PROTOCOL,
-  ENDPOINT_PROTOCOL,
+  PI_ENDPOINT_PROTOCOL,
 } from '@brigade/contracts'
 import { trackSignInFailed, trackSignInStarted } from '../analytics.js'
 import { inlineCatalogs, takesCatalogs } from '../catalogs.js'
@@ -30,6 +29,8 @@ import { movesOn } from '../move.js'
 import { noteFailure } from '../ops/failures.js'
 import {
   asOfNow,
+  blockedPiCommand,
+  rejectPiCommand,
   commandMessage,
   isDurable,
   keepCommand,
@@ -406,7 +407,9 @@ export class WorkspaceHub {
     this.host.persist(conn)
     conn.socket.close(1001, 'computer stopped')
     // Its close comes after it is forgotten, so onRunnerClose does not do this: kept, its
-    // threads would alert as waiting for as long as the computer stays off.
+    // threads would alert as waiting for as long as the computer stays off, and its dashboards'
+    // device input would go into streams nobody relays.
+    this.closeDeviceStreams(computerId)
     const waited = this.forgetEventsWaiting(computerId)
     if (waited.length) void this.broadcastEventsWaiting(waited).catch(console.error)
     this.broadcastComputer(computerId)
@@ -649,6 +652,7 @@ export class WorkspaceHub {
     // A turn kept before its workspace's deletion began: held, pending, until the deletion is
     // done (and the command with it) or has failed.
     if (kept.type === 'thread.prompt' && (await beingDeleted(this.workspaceId))) return
+    if (blockedPiCommand(kept)) return rejectPiCommand(computerId, kept.commandId)
     // A runner too old to take it: it stays pending for one that is updated (MOOT_AFTER_MS).
     if (kept.type === 'thread.settle' && protocol < SETTLE_PROTOCOL) return
     // A side chat's (ThreadSpec.side), queued while its computer was away, for a runner too old
@@ -660,6 +664,9 @@ export class WorkspaceHub {
     // Claimed, as it is now (runner-commands.ts).
     const claimed = await noteSent(kept.commandId, protocol)
     if (!claimed) return
+    // Check the actual claimed payload as well: it may have changed since we read the queue.
+    if (blockedPiCommand(claimed))
+      return rejectPiCommand(computerId, kept.commandId, protocol < OUTBOX_PROTOCOL)
     // Built before its thread last arrived here: brought up to date.
     const message = await asOfNow(computerId, claimed)
     if (!message) return
@@ -675,36 +682,19 @@ export class WorkspaceHub {
       return
     }
     // A turn on an OpenRouter account or an endpoint, queued while the computer was away, for a
-    // runner too old to read it (OPENROUTER_PROTOCOL, ENDPOINT_PROTOCOL): it stays pending for the
+    // runner too old to read it (OPENROUTER_PROTOCOL, PI_ENDPOINT_PROTOCOL): it stays pending for the
     // updated one.
     if (
-      message.type === 'thread.prompt' &&
-      [message.thread, ...message.then].some((spec) =>
+      'thread' in message &&
+      [message.thread, ...(message.type === 'thread.prompt' ? message.then : [])].some((spec) =>
         [spec.account, ...spec.fallbacks].some(
           (a) =>
             (a.provider === 'openrouter' && protocol < OPENROUTER_PROTOCOL) ||
             // AI included's account, which an older runner would look for a key of.
             (a.included === true && protocol < INCLUDED_AI_PROTOCOL) ||
-            (a.provider === 'endpoint' && protocol < ENDPOINT_PROTOCOL),
+            (a.provider === 'endpoint' && protocol < PI_ENDPOINT_PROTOCOL),
         ),
       )
-    ) {
-      await unclaim(message.commandId)
-      return
-    }
-    // Likewise a turn on an endpoint for a cloud computer whose runner predates endpoints there
-    // (ENDPOINT_CLOUD_PROTOCOL): it would refuse it, so it waits for the update.
-    if (
-      message.type === 'thread.prompt' &&
-      protocol < ENDPOINT_CLOUD_PROTOCOL &&
-      [message.thread, ...message.then].some((spec) =>
-        [spec.account, ...spec.fallbacks].some((a) => a.provider === 'endpoint'),
-      ) &&
-      (
-        await prisma.computer
-          .findUnique({ where: { id: computerId }, select: { kind: true } })
-          .catch(() => null)
-      )?.kind === 'cloud'
     ) {
       await unclaim(message.commandId)
       return
@@ -1120,6 +1110,11 @@ export class WorkspaceHub {
     // Its runner is back: a later absence starts its count and its restarts afresh (runnerAway).
     this.forgetAway(conn.computerId)
     this.host.persist(conn)
+    // Streams relayed before this connection died with the one before it: a runner closes its
+    // device hub sockets when its connection drops (DeviceManager.connectionLost), or restarts.
+    // One that reconnects before its old socket's close reaches the hub (that close is then
+    // ignored, runnerClosed) would leave them open here, with their dashboards never told.
+    if (before !== conn) this.closeDeviceStreams(conn.computerId, { tellRunner: true })
     this.scheduleTick()
   }
 
@@ -1135,19 +1130,36 @@ export class WorkspaceHub {
     // Restarting into an update: the next runner takes over in a moment (restarting).
     if (this.isRestarting(conn.computerId)) return false
     this.failAsking(conn.computerId, 'The computer went offline')
+    this.closeDeviceStreams(conn.computerId)
+    return true
+  }
+
+  /**
+   * The computer's runner is gone (runnerClosed, forgotten by dropRunner, or replaced by a new
+   * connection, takeOver): the device input streams relayed to it are forgotten and their dashboards told, so they open new ones once it
+   * is back rather than send into a stream nobody relays.
+   */
+  private closeDeviceStreams(computerId: string, options: { tellRunner?: boolean } = {}) {
     for (const b of this.browsers) {
-      const affected = (b.deviceStreams ?? []).filter((s) => s.computerId === conn.computerId)
+      const affected = (b.deviceStreams ?? []).filter((s) => s.computerId === computerId)
       if (affected.length === 0) continue
-      b.deviceStreams = (b.deviceStreams ?? []).filter((s) => s.computerId !== conn.computerId)
+      b.deviceStreams = (b.deviceStreams ?? []).filter((s) => s.computerId !== computerId)
       this.host.persist(b)
-      for (const s of affected)
+      for (const s of affected) {
+        // A runner from before connectionLost kept its socket to the device hub: let go of it.
+        if (options.tellRunner)
+          this.sendToRunner(
+            computerId,
+            { type: 'device.input.close', streamId: s.streamId },
+            { touch: false },
+          )
         this.send(b, {
           type: 'device.input.closed',
           streamId: s.streamId,
           reason: 'The computer went offline',
         })
+      }
     }
-    return true
   }
 
   browserOpened(conn: BrowserConn) {

@@ -2,6 +2,8 @@
 // Ubuntu with sudo: no provider names here.
 import { createHash } from 'node:crypto'
 
+const TEAMMATE_SKEL = '/etc/brigade-teammate-skel'
+
 /**
  * Root helper the runner may call through sudo, and nothing else as root. It
  * manages teammate Linux users and shares account logins with them without
@@ -99,7 +101,11 @@ a11y() {
 case "\${1:-}" in
   ensure-user) # <user>: a Linux user with a private home
     user_ok "$2"
-    id "$2" >/dev/null 2>&1 || useradd -m -s /bin/bash -U -G "$GROUP" "$2"
+    if ! id "$2" >/dev/null 2>&1; then
+      SKEL=/etc/skel
+      if [ -d ${TEAMMATE_SKEL} ]; then SKEL=${TEAMMATE_SKEL}; fi
+      useradd -m -k "$SKEL" -s /bin/bash -U -G "$GROUP" "$2"
+    fi
     chmod 700 "/home/$2"
     # Headless teammate users never play audio: mask PipeWire/WirePlumber before linger starts them.
     # Run as the teammate itself so symlinks inside its home can never redirect root writes.
@@ -1495,12 +1501,32 @@ ROOM
 /** Brigade's swap file back after a stop that did not happen (cloud.ts's roomToStop). */
 export const SWAP_BACK = 'sudo systemctl restart brigade-swap.service'
 
+/**
+ * Only at first provision. Excluding a path already in a snapshot can bring its old contents
+ * back on resume. useradd seeds only new teammate homes, before the first checkout. Keep
+ * the system skeleton untouched for shared browser profiles and other users.
+ */
+function teammateSkeleton(ignoreFile: string) {
+  if (!/^\.[a-z0-9_-]+$/.test(ignoreFile)) throw new Error('Invalid snapshot ignore filename')
+  return `sudo cp -a /etc/skel/. ${TEAMMATE_SKEL}
+sudo tee ${TEAMMATE_SKEL}/${ignoreFile} >/dev/null <<'IGNORE'
+/threads/**/node_modules/
+/.local/share/pnpm/store/
+IGNORE
+`
+}
+
 /** Install the runner under its own Linux user, as a service that survives stop and resume. */
-export function bootstrapScript(input: { apiUrl: string; code: string }) {
+export function bootstrapScript(input: {
+  apiUrl: string
+  code: string
+  snapshotIgnoreFile?: string
+}) {
   return `set -eu
 id brigade >/dev/null 2>&1 || sudo useradd -m -s /bin/bash brigade
 getent group brigade-teammates >/dev/null || sudo groupadd brigade-teammates
 
+${input.snapshotIgnoreFile ? teammateSkeleton(input.snapshotIgnoreFile) : ''}
 # Runner and Node.js in /opt (readable by teammate users); its own data stays private.
 sudo install -d -o brigade -g brigade -m 755 ${install}
 sudo -u brigade -H env BRIGADE_INSTALL_DIR=${install} sh -c 'curl -fsSL ${input.apiUrl}/runner/install.sh | sh'

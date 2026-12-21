@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { AccountLoginSteps, machineName } from '@/components/account-card'
+import { AccountLoginSteps, machineName, signInError } from '@/components/account-card'
 import { Button } from '@/components/ui/button'
 import { api, harnessLabel, useApi, type Account, type AccountLogin } from '@/lib/api'
 import { catchUpAfterReconnect, shownLogin, underWay } from '@/lib/thread-sign-in'
@@ -210,7 +210,7 @@ export function SignedOutError({
           }}
         />
       )}
-      {failed && <span>Sign-in failed: {login.error}</span>}
+      {failed && <span>{signInError(account.provider, login.error)}</span>}
       {interrupted && <span>The sign-in did not finish. Try again.</span>}
       {error && <span>{error}</span>}
     </>,

@@ -187,17 +187,26 @@ test('a welcome goes on without a spec that did not come', async () => {
     memberId: null,
     attachments: [],
   })
+  const retry = (parts: Record<string, string>) => ({
+    thread: spec(parts),
+    error: 'ECONNRESET',
+    tries: 1,
+    failedAt: new Date().toISOString(),
+  })
   const welcome = await parts.fill({
     type: 'welcome',
     runnerId: 'r',
     computerId: 'c',
     resume: [spec({ connectors: hash }), spec({ connectors: missing })],
     requeue: [prompt({ connectors: missing }), prompt({ connectors: hash })],
+    retries: [retry({ connectors: missing }), retry({ connectors: hash })],
     restore: { id: 'x', teammateIds: [], accountIds: [], folders: [] },
   })
   assert.equal(welcome.resume?.length, 1)
   assert.deepEqual(welcome.resume?.[0]?.connectors, connectors)
   assert.equal(welcome.requeue?.length, 1)
+  assert.equal(welcome.retries?.length, 1)
+  assert.deepEqual(welcome.retries?.[0]?.thread.connectors, connectors)
   assert.equal(welcome.restore?.id, 'x', 'its restore holds')
 })
 

@@ -5,6 +5,7 @@ import {
   type Effort,
   effortLevels,
   type HarnessRun,
+  harnessOpen,
   nextRuns,
   type RunOutcome,
   threadRun,
@@ -39,7 +40,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { api, harnessLabel, teammateModelLabel, type Schedule } from '@/lib/api'
-import { pickableModels, useEndpointModels } from '@/lib/endpoint-models'
+import { pickableModels, useEndpointModels } from '@/lib/pickable-models'
 
 /** How a routine's run ended, as a dot. */
 export const OUTCOME: Record<RunOutcome, { label: string; dot: string }> = {
@@ -183,6 +184,7 @@ export function ScheduleDialog({
   cron?: string
 }) {
   const { teammates, projects, me } = useDashboard()
+  const endpoints = useEndpointModels()
   const [projectId, setProjectId] = useState('none')
   const [teammateId, setTeammateId] = useState<string>()
   const [title, setTitle] = useState('')
@@ -216,12 +218,10 @@ export function ScheduleDialog({
   const teammate = teammateId ?? teammates[0]?.id
   const chosen = teammates.find((t) => t.id === teammate)
   const harnesses = threadHarnesses(me.features, chosen?.harness, runOfKey(run)?.harness)
-  // Each harness's models open to the person: under Pi, with pi_api_keys alone, only OpenRouter's
-  // and their endpoints' (pickableModels), as the other model pickers.
-  const endpoints = useEndpointModels()
   // Ultra and Persistent only for a model that takes them. Picked on one, then another model
   // chosen: Max, as its runs would run (modelEffort), shown and saved as such.
   const runOn = runOfKey(run) ?? (chosen ? { harness: chosen.harness, model: chosen.model } : null)
+  const blockedPi = runOn?.harness === 'pi' && !harnessOpen(me.features, runOn)
   const levels = runOn ? effortLevels(runOn.harness, runOn.model) : []
   const offered = (id: string) =>
     !['ultra', 'persistent'].includes(id) || levels.includes(id as Effort)
@@ -234,7 +234,7 @@ export function ScheduleDialog({
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (busy || problem) return
+    if (busy || problem || blockedPi) return
     setBusy(true)
     setError(undefined)
     try {
@@ -335,7 +335,13 @@ export function ScheduleDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={DEFAULT}>
+                  <SelectItem
+                    value={DEFAULT}
+                    disabled={
+                      chosen?.harness === 'pi' &&
+                      !harnessOpen(me.features, { harness: 'pi', model: chosen.model })
+                    }
+                  >
                     Default
                     {chosen && (
                       <span className="text-xs text-muted-foreground">
@@ -353,6 +359,9 @@ export function ScheduleDialog({
                       {pickableModels(harness, endpoints, me.features).map((m) => (
                         <SelectItem key={m.id} value={runKey({ harness, model: m.id })}>
                           {m.label}
+                          {endpoints.includes(m) && (
+                            <span className="text-xs text-muted-foreground">{m.description}</span>
+                          )}
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -360,6 +369,11 @@ export function ScheduleDialog({
                 </SelectContent>
               </Select>
             </Field>
+            {blockedPi && (
+              <p role="alert" className="text-sm text-destructive-text">
+                Choose an OpenRouter or endpoint model for Pi or select another harness.
+              </p>
+            )}
             <Field label="Effort" htmlFor="schedule-effort">
               <Select value={effortNow} onValueChange={(v) => v && setEffort(v)}>
                 <SelectTrigger id="schedule-effort" className="w-full">
@@ -517,7 +531,12 @@ export function ScheduleDialog({
             <Button
               type="submit"
               disabled={
-                busy || Boolean(problem) || !title.trim() || !instructions.trim() || !teammate
+                busy ||
+                blockedPi ||
+                Boolean(problem) ||
+                !title.trim() ||
+                !instructions.trim() ||
+                !teammate
               }
             >
               {busy ? 'Saving…' : schedule ? 'Save changes' : 'Create schedule'}

@@ -340,9 +340,13 @@ test('a computer’s resume and its stop are a run of its VM', { skip }, async (
   for (let i = 0; i < 100 && boat.starts === startsBefore; i++)
     await new Promise((resolve) => setTimeout(resolve, 20))
   let run = null
-  for (let i = 0; i < 100 && run?.status !== 'open'; i++) {
+  // Boat checks readiness three seconds after resume (BOAT_RESUME_WAIT), even with
+  // the fake SDK. Allow time for that check and the database write on a busy CI runner.
+  const deadline = Date.now() + 10_000
+  while (Date.now() < deadline) {
     run = await prisma.vmRun.findFirst({ where: { computerId: computer.id } })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    if (run?.status === 'open') break
+    await new Promise((resolve) => setTimeout(resolve, 100))
   }
   assert.equal(run?.start, 'resume')
   assert.equal(run?.status, 'open')

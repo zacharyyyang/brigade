@@ -31,7 +31,19 @@ const LIST_BYTES = 2 * 1024 * 1024
  */
 export const ENDPOINT_FILE_MAX = 60_000
 
-export type Endpoint = { baseUrl: string; key: string; models: string[] }
+/** Per-model context/output limits reported by an OpenAI-compatible `/models` response. */
+export type EndpointModelLimits = {
+  contextWindow?: number
+  maxTokens?: number
+}
+
+export type Endpoint = {
+  baseUrl: string
+  key: string
+  models: string[]
+  /** Optional per-model limits detected from `/models`, by model id. */
+  limits?: Record<string, EndpointModelLimits>
+}
 
 /** Never let a key reach a message. */
 const redact = (text: string, key: string) =>
@@ -40,17 +52,65 @@ const redact = (text: string, key: string) =>
 /** `/models` under the endpoint's address. */
 const modelsUrl = (baseUrl: string) => `${baseUrl.replace(/\/+$/, '')}/models`
 
+/** Pick the first finite integer within [min, max] from a candidate list of numeric fields. */
+function pickLimit(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+  min: number,
+  max: number,
+): number | undefined {
+  for (const key of keys) {
+    const raw = record[key]
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      const n = Math.floor(raw)
+      if (n >= min && n <= max) return n
+    }
+  }
+  return undefined
+}
+
+const CONTEXT_KEYS = [
+  'context_length',
+  'max_model_len',
+  'context_window',
+  'max_context_length',
+  'n_ctx',
+  'input_token_limit',
+] as const
+const OUTPUT_KEYS = ['max_output_tokens', 'max_completion_tokens', 'max_tokens'] as const
+
+/** Parse optional contextWindow / maxTokens metadata from one `/models` entry. */
+export function parseModelLimits(entry: unknown): EndpointModelLimits | undefined {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return undefined
+  const record = entry as Record<string, unknown>
+  const nested =
+    record.top_provider &&
+    typeof record.top_provider === 'object' &&
+    !Array.isArray(record.top_provider)
+      ? (record.top_provider as Record<string, unknown>)
+      : undefined
+  const contextWindow =
+    pickLimit(record, CONTEXT_KEYS, 1_024, 4_000_000) ??
+    (nested ? pickLimit(nested, CONTEXT_KEYS, 1_024, 4_000_000) : undefined)
+  const maxTokens =
+    pickLimit(record, OUTPUT_KEYS, 256, 512_000) ??
+    (nested ? pickLimit(nested, OUTPUT_KEYS, 256, 512_000) : undefined)
+  if (contextWindow === undefined && maxTokens === undefined) return undefined
+  return {
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+  }
+}
+
 /**
- * The endpoint's models, as its `/models` lists them (OpenAI's shape: `{ data: [{ id }] }`), sorted.
- * Throws, saying why, when it refuses the key, lists none, or cannot be reached. `fetcher` is for
- * tests.
+ * The endpoint's models and any per-model limits reported by its `/models` response.
  */
-export async function listModels(
+export async function listModelsWithLimits(
   baseUrl: string,
   key: string,
   fetcher: typeof fetch = guardedFetch,
   resolve?: (host: string) => Promise<string[]>,
-): Promise<string[]> {
+): Promise<{ models: string[]; limits?: Record<string, EndpointModelLimits> }> {
   if (!(await reachableNow(baseUrl, CLOUD, resolve))) throw new Error(NOT_PUBLIC)
   let response: Response
   try {
@@ -74,19 +134,44 @@ export async function listModels(
       `The endpoint did not list its models (HTTP ${response.status} for ${modelsUrl(baseUrl)}). Check that the address ends where its /models and /chat/completions are, such as …/v1.`,
     )
   const body = (await readJson(response, LIST_BYTES)) as { data?: unknown } | undefined
-  const ids = Array.isArray(body?.data)
-    ? body.data.flatMap((m: unknown) =>
-        m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string'
-          ? [(m as { id: string }).id]
-          : [],
-      )
-    : []
+  const entries = Array.isArray(body?.data) ? body.data : []
+  const limitsById = new Map<string, EndpointModelLimits>()
+  const ids: string[] = []
+  for (const m of entries) {
+    if (!m || typeof m !== 'object' || typeof (m as { id?: unknown }).id !== 'string') continue
+    const id = (m as { id: string }).id
+    ids.push(id)
+    const parsed = parseModelLimits(m)
+    if (parsed && !limitsById.has(id)) limitsById.set(id, parsed)
+  }
   const models = [...new Set(ids)]
     .filter((id) => id.length > 0 && id.length <= 200)
     .sort()
     .slice(0, 300)
   if (models.length === 0) throw new Error('The endpoint listed no models.')
-  return EndpointModels.parse(models)
+  const parsedModels = EndpointModels.parse(models)
+  const limitsEntries = parsedModels.flatMap((id) => {
+    const l = limitsById.get(id)
+    return l ? [[id, l] as const] : []
+  })
+  return {
+    models: parsedModels,
+    ...(limitsEntries.length ? { limits: Object.fromEntries(limitsEntries) } : {}),
+  }
+}
+
+/**
+ * The endpoint's models, as its `/models` lists them (OpenAI's shape: `{ data: [{ id }] }`), sorted.
+ * Throws, saying why, when it refuses the key, lists none, or cannot be reached. `fetcher` is for
+ * tests.
+ */
+export async function listModels(
+  baseUrl: string,
+  key: string,
+  fetcher: typeof fetch = guardedFetch,
+  resolve?: (host: string) => Promise<string[]>,
+): Promise<string[]> {
+  return (await listModelsWithLimits(baseUrl, key, fetcher, resolve)).models
 }
 
 /**
@@ -158,12 +243,25 @@ async function readJson(response: Response, max: number): Promise<unknown> {
  */
 export function fitted(endpoint: Endpoint): Endpoint {
   const models = [...endpoint.models]
-  while (
-    models.length > 1 &&
-    Buffer.byteLength(JSON.stringify({ ...endpoint, models })) > ENDPOINT_FILE_MAX
-  )
+  let limits = endpoint.limits ? { ...endpoint.limits } : undefined
+  const build = (): Endpoint => {
+    const kept = new Set(models)
+    const pruned =
+      limits && Object.fromEntries(Object.entries(limits).filter(([id]) => kept.has(id)))
+    return {
+      baseUrl: endpoint.baseUrl,
+      key: endpoint.key,
+      models,
+      ...(pruned && Object.keys(pruned).length > 0 ? { limits: pruned } : {}),
+    }
+  }
+  if (limits && Buffer.byteLength(JSON.stringify(build())) > ENDPOINT_FILE_MAX) {
+    // Drop optional limits metadata first before trimming models.
+    limits = undefined
+  }
+  while (models.length > 1 && Buffer.byteLength(JSON.stringify(build())) > ENDPOINT_FILE_MAX)
     models.pop()
-  return { ...endpoint, models }
+  return build()
 }
 
 /** The account's endpoint, or undefined without one. `dir` is the account's folder (accountDir). */
@@ -181,7 +279,40 @@ export async function readEndpoint(dir: string): Promise<Endpoint | undefined> {
       !EndpointModels.safeParse(value.models).success
     )
       return undefined
-    return { baseUrl: value.baseUrl, key: value.key, models: value.models! }
+    const limits =
+      value.limits && typeof value.limits === 'object' && !Array.isArray(value.limits)
+        ? Object.fromEntries(
+            Object.entries(value.limits).flatMap(([id, entry]) => {
+              if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return []
+              const e = entry as Record<string, unknown>
+              const contextWindow =
+                typeof e.contextWindow === 'number' && Number.isFinite(e.contextWindow)
+                  ? Math.floor(e.contextWindow)
+                  : undefined
+              const maxTokens =
+                typeof e.maxTokens === 'number' && Number.isFinite(e.maxTokens)
+                  ? Math.floor(e.maxTokens)
+                  : undefined
+              return contextWindow !== undefined || maxTokens !== undefined
+                ? [
+                    [
+                      id,
+                      {
+                        ...(contextWindow !== undefined ? { contextWindow } : {}),
+                        ...(maxTokens !== undefined ? { maxTokens } : {}),
+                      },
+                    ] as const,
+                  ]
+                : []
+            }),
+          )
+        : undefined
+    return {
+      baseUrl: value.baseUrl,
+      key: value.key,
+      models: value.models!,
+      ...(limits && Object.keys(limits).length > 0 ? { limits } : {}),
+    }
   } catch {
     return undefined
   }
@@ -233,17 +364,19 @@ export class EndpointLogin {
     void (async () => {
       try {
         if (/\s/.test(key)) throw new Error('An API key has no spaces in it.')
-        // As its file keeps them: the models a backup can hold (fitted).
-        const { models } = fitted({
+        // As its file keeps them: the models and any detected limits a backup can hold (fitted).
+        const discovered = await listModelsWithLimits(this.baseUrl, key, this.fetcher)
+        const { models, limits } = fitted({
           baseUrl: this.baseUrl,
           key,
-          models: await listModels(this.baseUrl, key, this.fetcher),
+          models: discovered.models,
+          ...(discovered.limits ? { limits: discovered.limits } : {}),
         })
         await checkKey(this.baseUrl, key, this.fetcher)
         // Kept only while this is still the account's sign-in (not cancelled, not replaced).
         const kept = await saveEndpoint(
           this.dir,
-          { baseUrl: this.baseUrl, key, models },
+          { baseUrl: this.baseUrl, key, models, ...(limits ? { limits } : {}) },
           () => !this.finished,
           () => (this.committing = true),
         )

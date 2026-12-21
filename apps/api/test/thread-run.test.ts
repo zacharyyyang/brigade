@@ -101,7 +101,35 @@ describe("a thread's own model", { skip: !database && 'no database answers' }, (
     assert.equal(spec.teammate.harness, 'claude_code')
     assert.equal(spec.teammate.model, 'claude-haiku-5-5')
     assert.equal(spec.model, 'claude-haiku-5-5')
+    assert.equal(spec.picked, true)
     assert.equal(spec.account.id, claude)
+  })
+
+  test("a thread on its teammate's own harness and model runs on no pick", async () => {
+    const { specFor, loadThread } = await import('../src/thread-spec.js')
+    // Its own login (Codex) has an account here only in this test: the others run on Claude alone.
+    const codex = await db.account.create({
+      data: {
+        memberId,
+        computerId: cloud,
+        provider: 'codex',
+        label: 'Codex',
+        status: 'ready',
+        isDefault: true,
+      },
+    } as never)
+    try {
+      // The teammate's own (Codex on Default), picked by name: still its own.
+      for (const pick of [null, { harness: 'codex', model: 'gpt-6.2-sol' }]) {
+        const id = await thread('starting', pick, { accountId: codex.id })
+        const spec = await specFor(db, await loadThread(db, id))
+        assert.equal(spec.teammate.harness, 'codex')
+        assert.equal(spec.picked, false)
+      }
+    } finally {
+      await prisma.session.deleteMany({ where: { accountId: codex.id } })
+      await prisma.account.delete({ where: { id: codex.id } })
+    }
   })
 
   test('a turn under way keeps the run it started on, whatever pick was saved since', async () => {

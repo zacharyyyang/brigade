@@ -142,73 +142,66 @@ export function EmailSignIn({
   const [password, setPassword] = useState('')
   const passwordAccount = usePasswordAccount(withPassword ? email : '')
 
-  async function sendCode() {
+  // A second submission can arrive before React renders the disabled fields.
+  // Claim the submission synchronously and keep it claimed through navigation on success.
+  const submitting = useRef(false)
+  async function submit(step: 'send' | 'code' | 'password') {
+    if (submitting.current) return
+    submitting.current = true
     setError(undefined)
     setBusy(true)
     try {
-      const { error } = await authClient.emailOtp.sendVerificationOtp({
-        email,
-        type: 'sign-in',
-        fetchOptions: turnstile.token
-          ? { headers: { 'x-captcha-response': turnstile.token } }
-          : undefined,
-      })
-      if (error) return setError(codeError(error) ?? error.message ?? 'Could not send the code')
-      setCode('')
-      setSent(true)
+      if (step === 'send') {
+        const { error } = await authClient.emailOtp.sendVerificationOtp({
+          email,
+          type: 'sign-in',
+          fetchOptions: turnstile.token
+            ? { headers: { 'x-captcha-response': turnstile.token } }
+            : undefined,
+        })
+        if (error) setError(codeError(error) ?? error.message ?? 'Could not send the code')
+        else {
+          setCode('')
+          setSent(true)
+        }
+      } else {
+        const source = step === 'code' && signupSourceHere()
+        const { error } =
+          step === 'password'
+            ? await authClient.signIn.email({ email, password })
+            : await authClient.signIn.emailOtp({
+                email,
+                otp: code.replace(/\s/g, ''),
+                ...(withName && name.trim() ? { name: name.trim() } : {}),
+                // Where a new account came from, kept once by the API.
+                ...(source ? { signupSource: source } : {}),
+              })
+        if (!error) {
+          onSignedIn()
+          return
+        }
+        setError(codeError(error) ?? error.message ?? 'Could not sign in')
+      }
     } catch {
       setError('Could not reach Brigade. Check your connection and try again.')
-    } finally {
-      turnstile.reset()
-      setBusy(false)
     }
-  }
-
-  async function signIn() {
-    const source = signupSourceHere()
-    setError(undefined)
-    setBusy(true)
-    try {
-      const { error } = await authClient.signIn.emailOtp({
-        email,
-        otp: code.replace(/\s/g, ''),
-        ...(withName && name.trim() ? { name: name.trim() } : {}),
-        // Where a new account came from (lib/signup-source.ts), kept once by the API.
-        ...(source ? { signupSource: source } : {}),
-      })
-      if (error) return setError(codeError(error) ?? error.message ?? 'Could not sign in')
-      onSignedIn()
-    } catch {
-      setError('Could not reach Brigade. Check your connection and try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function signInWithPassword() {
-    setError(undefined)
-    setBusy(true)
-    try {
-      const { error } = await authClient.signIn.email({ email, password })
-      if (error)
-        return setError(
-          error.status === 429
-            ? 'Too many tries. Wait a minute, then try again.'
-            : (error.message ?? 'Could not sign in'),
-        )
-      onSignedIn()
-    } catch {
-      setError('Could not reach Brigade. Check your connection and try again.')
-    } finally {
-      setBusy(false)
-    }
+    submitting.current = false
+    setBusy(false)
+    if (step === 'send') turnstile.reset()
   }
 
   // One slot for Turnstile's widget, whichever step shows: it renders there once.
   return (
     <div className="flex flex-col gap-5">
       {sent ? (
-        <form action={signIn} className="flex flex-col gap-5">
+        <form
+          method="post"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit('code')
+          }}
+          className="flex flex-col gap-5"
+        >
           <p className="text-sm text-muted-foreground">
             We sent a code to <span className="font-medium text-foreground">{email}</span>. It works
             for 10 minutes.
@@ -218,6 +211,7 @@ export function EmailSignIn({
             <Input
               id="code"
               name="code"
+              disabled={busy}
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9 ]*"
@@ -235,6 +229,7 @@ export function EmailSignIn({
           <div className="flex justify-between text-sm text-muted-foreground">
             <button
               type="button"
+              disabled={busy}
               onClick={() => {
                 setSent(false)
                 setError(undefined)
@@ -245,7 +240,7 @@ export function EmailSignIn({
             </button>
             <button
               type="button"
-              onClick={sendCode}
+              onClick={() => submit('send')}
               disabled={busy || (turnstile.needed && !turnstile.token)}
               className="underline-offset-4 hover:underline disabled:opacity-50"
             >
@@ -255,7 +250,11 @@ export function EmailSignIn({
         </form>
       ) : (
         <form
-          action={passwordAccount ? signInWithPassword : sendCode}
+          method="post"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit(passwordAccount ? 'password' : 'send')
+          }}
           className="flex flex-col gap-5"
         >
           {withName && (
@@ -263,6 +262,7 @@ export function EmailSignIn({
               <Label htmlFor="name">Name</Label>
               <Input
                 id="name"
+                disabled={busy}
                 name="name"
                 autoComplete="name"
                 value={name}
@@ -275,6 +275,7 @@ export function EmailSignIn({
             <Label htmlFor="email">Email</Label>
             <Input
               id="email"
+              disabled={busy}
               name="email"
               type="email"
               autoComplete="email"
@@ -288,6 +289,7 @@ export function EmailSignIn({
               <Label htmlFor="password">Password</Label>
               <Input
                 id="password"
+                disabled={busy}
                 name="password"
                 type="password"
                 autoComplete="current-password"

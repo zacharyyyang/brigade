@@ -1,3 +1,4 @@
+import { accountRuns } from './included-runs.js'
 import { loginOf, type HarnessRun } from './models.js'
 
 // Features hidden until they are ready (docs/feature-flags.md): each is declared here, with
@@ -94,21 +95,12 @@ export const FEATURES = {
   },
   pi_harness: {
     description:
-      'Teammates on Pi (docs/harnesses.md), beside Claude Code and Codex: Pi runs inside the runner ' +
-      'on the Claude or ChatGPT login already on the computer, for its model. It calls the ' +
-      'providers as Claude Code and Codex do, which their terms do not allow a third-party client ' +
-      'to, so a provider may suspend the login it runs on. With it, OpenRouter accounts too (an API ' +
-      'key the member pays OpenRouter for), which Pi runs OpenRouter’s models on. Opened to ' +
-      'Brigade’s own workspace only, to benchmark Pi against Claude Code and Codex. Includes ' +
-      'everything pi_api_keys opens.',
+      'Legacy Pi flag. Like pi_api_keys, it allows OpenRouter and OpenAI-compatible endpoints.',
     default: false,
   },
   pi_api_keys: {
     description:
-      'Teammates on Pi (docs/harnesses.md) on API keys a member pays for: OpenRouter accounts and ' +
-      'OpenAI-compatible endpoints, which only Pi runs on. No Claude or ChatGPT login is used, so ' +
-      'no provider’s terms stand in the way: only their models are offered on Pi, and Pi on a ' +
-      'Claude or ChatGPT login stays behind pi_harness.',
+      'Pi with an OpenAI-compatible endpoint or an OpenRouter key, including the managed AI included account.',
     default: false,
   },
   themes: {
@@ -143,28 +135,26 @@ type Features = ReadonlySet<string> | readonly string[] | undefined
 const holds = (features: Features, feature: Feature) =>
   !!features && [...features].includes(feature)
 
-/**
- * The logins Pi runs on with pi_api_keys alone: API keys a member pays for (OpenRouter, an
- * OpenAI-compatible endpoint), never a Claude or ChatGPT login.
- */
-export const PI_KEY_LOGINS: readonly string[] = ['openrouter', 'endpoint']
-
-/** Pi as a harness: on API keys (pi_api_keys), or on every login too (pi_harness). */
+// Keep both flags for existing workspaces. Neither grants access to subscription logins.
 export const piOpen = (features: Features) =>
   holds(features, 'pi_harness') || holds(features, 'pi_api_keys')
 
-/**
- * Whether Pi may run on a login (loginOf): API keys with either feature, a Claude or ChatGPT
- * login only with pi_harness, whose providers' terms do not allow a third-party client.
- */
-export const piRunsOn = (features: Features, login: string) =>
-  holds(features, 'pi_harness') || (holds(features, 'pi_api_keys') && PI_KEY_LOGINS.includes(login))
+const piProvider = (provider: string) => provider === 'openrouter' || provider === 'endpoint'
 
-/** What the API says to a person with pi_api_keys alone who picks Pi on a Claude or GPT model. */
+// Check persisted specs too, including the account id encoded in endpoint models.
+export const piAccountRuns = (
+  account: { id: string; provider: string; included?: boolean | null },
+  model: string | null,
+) =>
+  piProvider(account.provider) &&
+  account.provider === loginOf('pi', model) &&
+  accountRuns(account, 'pi', model)
+
+export const piRunsOn = (features: Features, login: string) => piOpen(features) && piProvider(login)
+
 export const PI_KEYS_ONLY =
-  'Pi runs only OpenRouter and OpenAI-compatible endpoint models in this workspace. Pick one of those, or switch the teammate to Claude Code or Codex.'
+  'Pi runs only OpenRouter and OpenAI-compatible endpoint models. Use Claude Code or Codex for subscriptions.'
 
-/** Why a run harnessOpen refuses may not start: on Pi with pi_api_keys, its model's login. */
 export const harnessClosed = (run: HarnessRun, features: Features) =>
   run.harness === 'pi' && piOpen(features)
     ? PI_KEYS_ONLY

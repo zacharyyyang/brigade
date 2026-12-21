@@ -69,7 +69,7 @@ export function toolsOfUnknownAge(
 }
 
 /** How much of a message the changed tools' definitions may take; the rest go by name. */
-export const TOOL_CHANGES_MAX_CHARS = 40_000
+export const TOOL_CHANGES_MAX_CHARS = 20_000
 
 /** The note that goes before the next message, or none when nothing changed. */
 export function toolChangesNote(

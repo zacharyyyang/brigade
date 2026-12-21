@@ -236,6 +236,49 @@ async function deliver(
   }
 }
 
+/**
+ * The screen is shared by every thread on the cloud computer: show this thread's tab,
+ * unless a person is using the screen (recording a task, or in control of a thread).
+ * Takeover passes `allowControllerMemberId` so taking control focuses this thread's tab
+ * once without `/desktop` reconnects yanking focus away from popups the person opens.
+ */
+async function focusThreadBrowser(
+  db: ScopedDb,
+  thread: Awaited<ReturnType<typeof loadThread>>,
+  options?: { allowControllerMemberId?: string },
+) {
+  const hub = hubs.get(thread.workspaceId)
+  if (((await hub.runnerProtocol(thread.computer.id)) ?? 0) < FOCUS_PROTOCOL) return
+  if (recorder(thread.computer.id)) return
+  const controlledByOther = await db.session.count({
+    where: {
+      computerId: thread.computer.id,
+      controlledByMemberId: { not: null },
+      ...(options?.allowControllerMemberId
+        ? { NOT: { id: thread.id, controlledByMemberId: options.allowControllerMemberId } }
+        : {}),
+    },
+  })
+  if (controlledByOther > 0) return
+  const active = currentTeammate(thread)
+  const shared = await resolveThreadBrowserProfile(db, {
+    threadBrowserProfileId: thread.browserProfileId,
+    threadBrowserPrivate: thread.browserPrivate,
+    teammateId: active.id,
+    teammateDefaultBrowserProfileId: active.defaultBrowserProfileId,
+  })
+  await hub.sendToRunner(
+    thread.computer.id,
+    {
+      type: 'browser.focus',
+      teammateId: active.id,
+      sessionId: thread.id,
+      ...(shared ? { profileId: shared.id } : {}),
+    },
+    { touch: false },
+  )
+}
+
 /** Starting, restarting and stopping a thread's preview is for people who may write in it. */
 function mayPrompt(
   thread: {
@@ -2004,36 +2047,7 @@ export const threads = new Hono<AppEnv>()
       return c.json({ error: COMPUTER_ASLEEP, asleep: true }, 409)
     }
     const view = await watchDesktop(thread.computer)
-    // The screen is shared by every thread on the computer: show this one's tab,
-    // unless a person is using the screen (in control of a thread, or recording a task).
-    const inUse = async () =>
-      recorder(thread.computer.id) ||
-      (await db.session.count({
-        where: { computerId: thread.computer.id, controlledByMemberId: { not: null } },
-      }))
-    const hub = hubs.get(thread.workspaceId)
-    if (
-      ((await hub.runnerProtocol(thread.computer.id)) ?? 0) >= FOCUS_PROTOCOL &&
-      !(await inUse())
-    ) {
-      const active = currentTeammate(thread)
-      const shared = await resolveThreadBrowserProfile(db, {
-        threadBrowserProfileId: thread.browserProfileId,
-        threadBrowserPrivate: thread.browserPrivate,
-        teammateId: active.id,
-        teammateDefaultBrowserProfileId: active.defaultBrowserProfileId,
-      })
-      await hub.sendToRunner(
-        thread.computer.id,
-        {
-          type: 'browser.focus',
-          teammateId: active.id,
-          sessionId: thread.id,
-          ...(shared ? { profileId: shared.id } : {}),
-        },
-        { touch: false },
-      )
-    }
+    await focusThreadBrowser(db, thread)
     await audit({
       ...scope,
       actor: { type: 'member', id: scope.memberId },
@@ -2510,6 +2524,7 @@ export const threads = new Hono<AppEnv>()
       memberId: scope.memberId,
       interrupt,
     })
+    await focusThreadBrowser(db, thread, { allowControllerMemberId: scope.memberId })
     await audit({
       ...scope,
       actor: { type: 'member', id: scope.memberId },

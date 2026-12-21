@@ -268,12 +268,10 @@ test('a code sent to the computer notes the connection it went on', async () => 
 
 test('a queued sign-in that expires between hello and flushQueue is settled, not left stuck', async () => {
   const { hub, conn, told } = setup()
-  const { startLogin, loginRows } = await import('../src/logins.js')
-  const prevReady = loginRows.ready
+  const { startLogin } = await import('../src/logins.js')
   const prevRunnerCommand = Object.getOwnPropertyDescriptor(prisma, 'runnerCommand')
   const sentToRunner: string[] = []
   conn.socket = { send: (text: string) => void sentToRunner.push(text), close() {} } as never
-  loginRows.ready = async () => false
   Object.defineProperty(prisma, 'runnerCommand', {
     value: { findMany: async () => [] },
     configurable: true,
@@ -334,7 +332,6 @@ test('a queued sign-in that expires between hello and flushQueue is settled, not
     })
   } finally {
     mock.timers.reset()
-    loginRows.ready = prevReady
     if (prevRunnerCommand) Object.defineProperty(prisma, 'runnerCommand', prevRunnerCommand)
   }
 })

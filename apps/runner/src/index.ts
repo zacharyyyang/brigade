@@ -648,6 +648,7 @@ async function start() {
         for (const spec of [
           ...(message.resume ?? []),
           ...(message.requeue ?? []).map((p) => p.thread),
+          ...(message.retries ?? []).map((r) => r.thread),
         ])
           arrive(spec)
         threads.resumeLost(message.resume ?? [], message.runningThreads ?? [], last)
@@ -657,6 +658,7 @@ async function start() {
         const tookUp = Promise.allSettled([previews.startAgain(), machineRuns?.resume()])
         settling ??= tookUp.then(() => holds?.rearm())
         threads.requeueLost(message.requeue ?? [], unacknowledged)
+        threads.resumeRetries(message.retries ?? [], unacknowledged)
         const requeued = new Set(
           (message.requeue ?? []).map((p) => `${p.thread.sessionId}:${p.messageId}`),
         )
@@ -1181,6 +1183,8 @@ async function start() {
     // Images and PDFs in events go to the bucket first: the socket carries their names only.
     (events, send) => eventFiles.take(events, send),
     new SeenCommands(join(paths.state, 'commands-seen.json')),
+    // The API forgot the device input streams it relayed: their sockets to the device hub close.
+    () => devices.connectionLost(),
   )
   // The previews the runner before this one handed over as it updated go on here, before
   // anything looks for quiet threads (their containers, their namespaces); what needs the API

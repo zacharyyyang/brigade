@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { after, before, test } from 'node:test'
+import { after, before, test, type TestContext } from 'node:test'
 import { Hono } from 'hono'
 import pg from 'pg'
 
@@ -29,6 +29,8 @@ process.env.VAULT_KEY ??= Buffer.alloc(32).toString('base64')
 process.env.STRIPE_SECRET_KEY = 'sk_test_never_called'
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_billing_trial_test'
 process.env.BOAT_API_KEY = 'test'
+process.env.POSTHOG_KEY = ''
+process.env.POSTHOG_HOST = 'https://posthog.test'
 process.env.OPENROUTER_API_KEY = ''
 process.env.INCLUDED_OPENROUTER_API_KEY = ''
 
@@ -767,10 +769,86 @@ test(
   },
 )
 
+async function captureBillingEvents(t: TestContext) {
+  const { env } = await import('../src/config.js')
+  const { flushAnalytics } = await import('../src/analytics.js')
+  const events: Fake[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://posthog.test/batch/')
+    events.push(...JSON.parse(String(init.body)).batch)
+    return new Response('{}')
+  })
+  env.POSTHOG_KEY = 'test'
+  t.after(() => {
+    env.POSTHOG_KEY = undefined
+  })
+  return async () => {
+    await flushAnalytics()
+    return events
+      .splice(0)
+      .filter((event) =>
+        ['checkout_started', 'computer_chosen', 'trial_started', 'subscription_started'].includes(
+          event.event,
+        ),
+      )
+  }
+}
+
+test('checkout analytics distinguish trial attempts from paid Starter', { skip }, async (t) => {
+  const captured = await captureBillingEvents(t)
+  const user = await person()
+  const workspace = await workspaceOf(user)
+  const getSession = auth.api.getSession
+  ;(auth.api as { getSession: unknown }).getSession = sessionStub(() => ({
+    user: { id: user.id },
+    session: {
+      id: `session-${id}`,
+      activeOrganizationId: workspace.organizationId,
+      activeWorkspaceId: workspace.id,
+    },
+  }))
+  const app = new Hono().route('/api/billing', billingRoutes)
+  try {
+    for (const [path, from, trial, first] of [
+      ['trial', 'onboarding', true, true],
+      ['trial?from=billing', 'billing', true, false],
+      ['checkout', 'billing', false, false],
+    ] as const) {
+      const res = await app.request(`/api/billing/${path}`, {
+        method: 'POST',
+        ...(!trial && {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ from, tier: 'starter' }),
+        }),
+      })
+      assert.equal(res.status, 200)
+      const events = await captured()
+      const session = fake.sessions.at(-1)!
+      session.status = 'expired'
+      assert.equal(JSON.stringify(events).includes(session.url), false)
+      assert.deepEqual(
+        events.map((e) => e.event),
+        from === 'onboarding' ? ['checkout_started', 'computer_chosen'] : ['checkout_started'],
+      )
+      const checkout = events[0]!
+      assert.equal(checkout.distinct_id, user.id)
+      assert.equal(checkout.properties.$groups.workspace, workspace.id)
+      assert.equal(checkout.properties.tier, 'starter')
+      assert.equal(checkout.properties.trial, trial)
+      assert.equal(checkout.properties.from, from)
+      assert.equal(checkout.properties.first, first)
+      if (from === 'onboarding') assert.equal(events[1]!.properties.kind, 'cloud')
+    }
+  } finally {
+    ;(auth.api as { getSession: unknown }).getSession = getSession
+  }
+})
+
 test(
   'POST /trial opens Stripe and only a confirmed trial makes the cloud computer',
   { skip },
-  async () => {
+  async (t) => {
+    const captured = await captureBillingEvents(t)
     const user = await person()
     const workspace = await workspaceOf(user)
     const getSession = auth.api.getSession
@@ -800,6 +878,10 @@ test(
       assert.equal(
         await prisma.computer.count({ where: { workspaceId: workspace.id, kind: 'cloud' } }),
         0,
+      )
+      assert.deepEqual(
+        (await captured()).map((e) => e.event),
+        ['checkout_started', 'computer_chosen'],
       )
       const sub = subscription(workspace.id, prices.starter, { start: nowS, end: nowS + 7 * 86400 })
       Object.assign(sub, {
@@ -838,6 +920,14 @@ test(
       assert.equal(body.plan.hours.included, 10)
       res = await app.request('/api/billing/trial', { method: 'POST' })
       assert.equal(res.status, 409)
+      const confirmed = await captured()
+      assert.deepEqual(
+        confirmed.map((e) => e.event),
+        ['trial_started'],
+        'one confirmation, no extra checkout on rejection',
+      )
+      assert.equal(confirmed[0]!.distinct_id, user.id)
+      assert.equal(confirmed[0]!.properties.tier, 'starter')
     } finally {
       ;(auth.api as { getSession: unknown }).getSession = getSession
     }

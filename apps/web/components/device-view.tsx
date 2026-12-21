@@ -50,6 +50,7 @@ import {
   type DeviceStreamStatus,
 } from '@/lib/device-stream'
 import { type DeviceModel, groupDevices, isTablet } from '@/lib/device-groups'
+import { createInputReconnector, type InputReconnector } from '@/lib/device-input-reconnect'
 import { deviceOsLabel } from '@/lib/device-label'
 import { openedDeviceGone, type ThreadDevice, threadDevices } from '@/lib/thread-devices'
 import { cn } from '@/lib/utils'
@@ -90,9 +91,6 @@ const SPECIAL_KEYS = new Set([
 
 const TOUCH_FILLER = '_'.repeat(64)
 
-/** An input channel closed while the video plays is opened again, this many times, waiting longer each time. */
-const INPUT_RETRIES = 3
-const INPUT_RETRY_MS = 2_000
 /** A device the computer forgot is opened again at most this often by its view. */
 const REOPEN_EVERY_MS = 30_000
 
@@ -151,6 +149,9 @@ export function DeviceView({
   const keyboardHeldRef = useRef(TOUCH_FILLER)
   const composingRef = useRef(false)
   const inputRef = useRef<DeviceInputChannel | undefined>(undefined)
+  /** Opens the input channel again: the stream's, while a device runs (createInputReconnector). */
+  const reconnectorRef = useRef<InputReconnector | undefined>(undefined)
+  const computerOnlineRef = useRef(computerOnline)
   const rtcRef = useRef<ReturnType<typeof createDeviceWebRtcClient> | undefined>(undefined)
   const activePointerRef = useRef<number | null>(null)
   /** When this view last opened its device again for a computer that no longer had it open. */
@@ -331,10 +332,7 @@ export function DeviceView({
     // on each answer, since a runner restart that the video comes back from drops the computer's
     // side of it, and again shortly after it closes on its own while the video plays.
     let input: DeviceInputChannel | undefined
-    let retry: ReturnType<typeof setTimeout> | undefined
-    let retries = 0
     const openInput = () => {
-      clearTimeout(retry)
       if (disposed) return
       // Forgotten first, so its close is not taken for one to recover from.
       const previous = input
@@ -346,7 +344,7 @@ export function DeviceView({
         platform: activePlatform,
         onScreen: (next) => {
           if (channel !== input) return
-          retries = 0
+          reconnector.opened()
           setInputError(undefined)
           setScreen(next)
         },
@@ -358,10 +356,9 @@ export function DeviceView({
           // Closed by the computer, its socket may still be open: closed here too, so no socket
           // nor keepalive is left behind by a retry.
           channel.close()
-          if (retries < INPUT_RETRIES) {
-            retries += 1
-            retry = setTimeout(openInput, INPUT_RETRY_MS * retries)
-          }
+          // Again later, ever less often, and at once when the computer is back online: a runner
+          // that reconnects takes longer than a few quick tries, and its video comes back alone.
+          reconnector.closed()
         },
         onPeerExpired: (peerSessionId, reason) => {
           rtcRef.current?.handlePeerExpired(peerSessionId, reason)
@@ -370,6 +367,11 @@ export function DeviceView({
       input = channel
       inputRef.current = channel
     }
+    const reconnector = createInputReconnector({
+      open: openInput,
+      online: computerOnlineRef.current,
+    })
+    reconnectorRef.current = reconnector
 
     const rtc = createDeviceWebRtcClient({
       threadId,
@@ -378,10 +380,7 @@ export function DeviceView({
       video: videoRef.current,
       ...(iceServers ? { initialIceServers: iceServers } : {}),
       sendHeartbeat: (peerSessionId) => input?.sendHeartbeat(peerSessionId) ?? false,
-      onAnswered: () => {
-        retries = 0
-        openInput()
-      },
+      onAnswered: () => reconnector.reconnect(),
       onStatus: (status, detail) => {
         setStreamStatus(status)
         setStreamDetail(detail)
@@ -402,7 +401,8 @@ export function DeviceView({
 
     return () => {
       disposed = true
-      clearTimeout(retry)
+      reconnector.dispose()
+      if (reconnectorRef.current === reconnector) reconnectorRef.current = undefined
       rtc.close()
       rtcRef.current = undefined
       input?.close()
@@ -411,6 +411,17 @@ export function DeviceView({
     // iceServers is intentionally read when connection starts, not used to tear down an active stream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, activeId, activePlatform])
+
+  // The computer back online opens an input channel that closed meanwhile, without waiting.
+  useEffect(() => {
+    computerOnlineRef.current = computerOnline
+    reconnectorRef.current?.setOnline(computerOnline)
+  }, [computerOnline])
+
+  const reconnectInput = () => {
+    setInputError(undefined)
+    reconnectorRef.current?.reconnect()
+  }
 
   const sendPointer = (phase: 'begin' | 'move' | 'end', clientX: number, clientY: number) => {
     const video = videoRef.current
@@ -626,6 +637,11 @@ export function DeviceView({
           <div className="flex items-center gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive-text">
             <CircleAlert aria-hidden className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{actionError ?? inputError}</span>
+            {!actionError && activeId && (
+              <button type="button" className="shrink-0 underline" onClick={reconnectInput}>
+                Reconnect
+              </button>
+            )}
             <button
               type="button"
               className="shrink-0 underline"

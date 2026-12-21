@@ -184,6 +184,11 @@ async function requireTeammate(db: ScopedDb, id: string) {
   return teammate
 }
 
+// A missing override inherits the profile, including old Pi choices saved with subscription logins.
+function piDefault(teammate: { harness: string; model: string | null }): HarnessRun | null {
+  return teammate.harness === 'pi' ? { harness: 'pi', model: teammate.model } : null
+}
+
 /** Its owner, or an owner or admin of the workspace: pause, resume, run now, delete. */
 function requireManager(scope: WorkspaceScope, schedule: { ownerMemberId: string }) {
   if (schedule.ownerMemberId !== scope.memberId && scope.role !== 'owner' && scope.role !== 'admin')
@@ -254,9 +259,9 @@ export async function createSchedule(
   },
   by: { memberId: string; teammateId?: string },
 ) {
-  await requireTeammate(db, input.teammateId)
+  const teammate = await requireTeammate(db, input.teammateId)
   checked(input.cron, input.timezone)
-  await runOpen(by.memberId, scope.workspaceId, input.run)
+  await runOpen(by.memberId, scope.workspaceId, input.run ?? piDefault(teammate))
   const projectId = await usableProject(db, input.projectId)
   const schedule = await db.schedule.create({
     data: {
@@ -294,13 +299,19 @@ async function applyChanges(
   changes: Changes,
   actor: Actor,
 ) {
-  if (changes.teammateId && changes.teammateId !== schedule.teammateId)
-    await requireTeammate(db, changes.teammateId)
+  const teammate =
+    changes.teammateId && changes.teammateId !== schedule.teammateId
+      ? await requireTeammate(db, changes.teammateId)
+      : schedule.teammate
   const cron = changes.cron ?? schedule.cron
   const timezone = changes.timezone ?? schedule.timezone
   const timing = cron !== schedule.cron || timezone !== schedule.timezone
   if (timing) checked(cron, timezone)
-  if (changes.run) await runOpen(schedule.ownerMemberId, scope.workspaceId, changes.run)
+  // Always allow pausing, even if a saved selection is no longer available.
+  if (changes.paused !== true || changes.run !== undefined || changes.teammateId) {
+    const run = changes.run === undefined ? scheduleRun(schedule) : changes.run
+    await runOpen(schedule.ownerMemberId, scope.workspaceId, run ?? piDefault(teammate))
+  }
   // Reporting to a thread, it is in that thread's project: moving the thread moves it.
   if (
     schedule.parentSessionId &&

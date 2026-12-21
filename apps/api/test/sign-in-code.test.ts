@@ -233,3 +233,18 @@ test('without a mail service, a code is logged only where allowed', { skip }, as
   assert.equal(line, `sign-in code for ${email} not sent: no mail service (RESEND_API_KEY)`)
   assert.ok(!lines.some((l) => /\b\d{6}\b/.test(l)), 'no code in the log')
 })
+
+test(
+  'a spent Google callback returns to dashboard sign-in without creating a session',
+  { skip },
+  async () => {
+    const callback = new URL('/api/auth/callback/google', env.API_URL)
+    callback.searchParams.set('state', randomUUID())
+    callback.searchParams.set('code', 'already-used')
+    callback.searchParams.set('errorCallbackURL', 'https://untrusted.invalid')
+    const response = await auth.handler(new Request(callback))
+    assert.equal(response.status, 302)
+    assert.equal(response.headers.get('location'), `${env.WEB_URL[0]}/sign-in?error=state_mismatch`)
+    assert.doesNotMatch(response.headers.get('set-cookie') ?? '', /session_token/)
+  },
+)

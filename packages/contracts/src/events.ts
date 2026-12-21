@@ -745,6 +745,12 @@ export const AgentEvent = z.discriminatedUnion('type', [
      * imports this file.
      */
     effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']).nullish(),
+    /**
+     * It runs on the thread's pick, not its teammate's own harness and model (RunnerSpec `picked`),
+     * as it was when it ran: the thread marks a teammate's first turn so. Unset: its own, or an
+     * older runner or API.
+     */
+    picked: z.literal(true).optional(),
   }),
   z.object({
     ...base,

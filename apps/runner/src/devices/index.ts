@@ -116,6 +116,8 @@ export class DeviceManager {
   readonly host: LocalDeviceHost
   readonly caffeinate: CaffeinateLock
   readonly inputBridge: DeviceInputBridge
+  /** Counts the runner's connections to the API lost (connectionLost). */
+  private connection = 0
   /** Open devices per thread sessionId -> Map<deviceId, DeviceInfo>. */
   private readonly openByThread = new Map<string, Map<string, DeviceInfo>>()
   /** Active WebRTC peer session IDs keyed by `${sessionId}:${deviceId}` so close tears them down. */
@@ -1003,13 +1005,17 @@ export class DeviceManager {
       this.options.onInputClosed(input.streamId, CLOUD_PHASE1_NOTICE)
       return
     }
+    // Asked on this connection to the API: one that drops meanwhile forgot the stream.
+    const connection = this.connection
     await this.ready
+    if (connection !== this.connection) return
     if (!this.isOpen(input.sessionId, input.deviceId)) {
       this.options.onInputClosed(input.streamId, 'Device is not open in this thread')
       return
     }
     try {
       const hub = await this.host.attachDevice({ id: input.deviceId, platform: input.platform })
+      if (connection !== this.connection) return
       if (!this.isOpen(input.sessionId, input.deviceId)) {
         this.options.onInputClosed(input.streamId, 'Device is not open in this thread')
         return
@@ -1025,6 +1031,18 @@ export class DeviceManager {
         error instanceof Error ? error.message : String(error),
       )
     }
+  }
+
+  /**
+   * The runner's connection to the API dropped (a 1006, a deploy): the API forgot every input
+   * stream it relayed (WorkspaceHub.runnerClosed) and cannot ask to close them, and the
+   * dashboards open new ones once it is back. Their sockets to the device hub close now, as do
+   * those still being opened, else they pile up to serve-sim's limit of HID clients per
+   * simulator. The hub, the devices and their WebRTC video go on.
+   */
+  connectionLost(): void {
+    this.connection += 1
+    this.inputBridge.closeAll()
   }
 
   sendInput(streamId: string, event: DeviceInputEvent): void {

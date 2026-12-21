@@ -106,6 +106,8 @@ export interface MachineProvider {
 }
 
 export interface ComputerProvider {
+  /** Name of a per-directory file of gitignore patterns excluded from disk snapshots, if supported. */
+  readonly snapshotIgnoreFile?: string
   create(spec: ComputerSpec): Promise<ComputerRef>
   start(ref: ComputerRef, options?: StartOptions): Promise<StartResult | void> // resume with its disk
   /**

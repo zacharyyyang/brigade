@@ -17,10 +17,12 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { test } from 'node:test'
+import { once } from 'node:events'
+import { PassThrough } from 'node:stream'
 
 const home = await mkdtemp(join(tmpdir(), 'brigade-moves-'))
 process.env.BRIGADE_HOME = home
-const { Folders } = await import('../src/folders.js')
+const { Folders, unpack } = await import('../src/folders.js')
 const { Outbox } = await import('../src/outbox.js')
 const { threadFolder } = await import('../src/threads.js')
 const { repairCaches } = await import('../src/repos.js')
@@ -241,3 +243,47 @@ async function chmodTree(dir: string) {
   for (const entry of await readdir(dir, { withFileTypes: true }))
     if (entry.isDirectory()) await chmodTree(join(dir, entry.name))
 }
+
+const minute = 60_000
+test('a slow restore can finish past 15 minutes while tar keeps reading', async (t) => {
+  const source = await mkdtemp(join(home, 'source-'))
+  const target = join(home, 'slow')
+  await writeFile(join(source, 'note'), 'intact')
+  const archive = execFileSync('tar', ['-czf', '-', 'note'], { cwd: source })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const input = new PassThrough()
+  const restored = unpack(input, target)
+  await once(input, 'resume')
+  t.mock.timers.tick(10 * minute)
+  input.write(archive.subarray(0, 10))
+  t.mock.timers.tick(10 * minute)
+  input.end(archive.subarray(10))
+  await restored
+  assert.equal(await readFile(join(target, 'note'), 'utf8'), 'intact')
+})
+
+test('a stalled restore times out 15 minutes after its last progress', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const input = new PassThrough()
+  const restored = unpack(input, join(home, 'stalled'))
+  await once(input, 'resume')
+  t.mock.timers.tick(10 * minute)
+  input.write(Buffer.from([31, 139]))
+  t.mock.timers.tick(15 * minute)
+  await assert.rejects(restored, /tar timed out after 900000ms without input progress/)
+  assert.ok(input.destroyed)
+})
+
+test('a restore making continuous progress still stops at one hour', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const input = new PassThrough()
+  const restored = unpack(input, join(home, 'trickle'))
+  await once(input, 'resume')
+  for (const byte of [31, 139, 8, 0, 0]) {
+    t.mock.timers.tick(10 * minute)
+    input.write(Buffer.from([byte]))
+  }
+  t.mock.timers.tick(10 * minute)
+  await assert.rejects(restored, /tar timed out after 3600000ms/)
+  assert.ok(input.destroyed)
+})

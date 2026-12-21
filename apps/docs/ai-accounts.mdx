@@ -3,9 +3,9 @@ title: 'AI accounts'
 description: 'Sign in your Claude, ChatGPT and Google plans or add an OpenRouter key, stack several, and see what happens when one runs out.'
 ---
 
-Teammates run on your own Claude plan (for Claude Code), ChatGPT plan (for Codex) or Google AI plan (for
-Antigravity), or on an API key you add yourself (for Pi). Brigade never bills you for AI usage. You manage your
-accounts in **Settings → AI Accounts**.
+If you bring your own AI, use your Claude plan with Claude Code, ChatGPT with Codex, Google AI with
+Antigravity, or OpenRouter and OpenAI-compatible endpoints with Pi. Manage these accounts in **Settings → AI Accounts**.
+On AI included, Brigade provides access to the included models.
 
 ## Add an account
 
@@ -109,13 +109,17 @@ computers, including the cloud computer, but not on Windows. Google's guidance a
 while a person drives the session, which routines and background work go past: Google may suspend an account used
 this way.
 
-**Pi** runs models you pay for by API key:
+**Pi** supports two ways to connect a model.
 
-- **OpenRouter**: choose **Add OpenRouter account** and paste a key from OpenRouter's keys page. Pi then runs
-  OpenRouter's models (Claude, Kimi, GLM, Qwen, Grok, Gemini, DeepSeek) on it, billed to your OpenRouter credits.
-- **Any OpenAI-compatible API** (Together, Groq, DeepInfra, your own vLLM or Ollama): choose **Add OpenAI-compatible
-  endpoint**, enter its address, then paste its key, or choose **No key needed** for a local server. Its models show
-  under Pi. From the cloud computer, only public `https` addresses work; a local Ollama works from your own computer.
+- **OpenRouter** — Choose **Add OpenRouter account** and paste your key. Usage comes out of your
+  OpenRouter credits. On AI included, Brigade provides the key for included models and charges
+  usage against your plan's credits.
+- **OpenAI-compatible endpoint** — Choose **Add OpenAI-compatible endpoint**, enter the API base
+  URL and paste the key, or choose **No key needed** for a local server. Pick one of the endpoint's
+  models under **Pi** on the teammate's **Profile** tab. Cloud computers require a public HTTPS
+  address. To use a local server such as Ollama, run the teammate on that computer.
+
+For Claude or ChatGPT subscriptions, choose Claude Code or Codex on the teammate's **Profile** tab.
 
 Your key stays on the computer and never reaches the teammate's files or commands.
 

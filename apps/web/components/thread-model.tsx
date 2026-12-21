@@ -8,6 +8,7 @@ import {
   type HarnessRun,
   loginName,
   loginOf,
+  harnessOpen,
   modelLabel,
   runModel,
   type TeammateHarness,
@@ -29,11 +30,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Hint } from '@/components/ui/tooltip'
 import { harnessLabel } from '@/lib/api'
-import { pickableModels, useEndpointModels } from '@/lib/endpoint-models'
+import { pickableModels, useEndpointModels } from '@/lib/pickable-models'
 import { cn } from '@/lib/utils'
 
 /** The thread's pick (null: the teammate's own), whose it is, and a change to it. */
 export type ModelPick = {
+  computerId?: string | undefined
   value: HarnessRun | null
   /** The teammate's name, and the harness and model it runs on everywhere else. */
   name: string
@@ -58,7 +60,6 @@ export type ModelPick = {
 const CAVEATS: Partial<Record<TeammateHarness, string>> = {
   codex: 'Runs commands and edits files without asking.',
   antigravity: 'Runs commands and edits files without asking.',
-  pi: 'Claude and ChatGPT may suspend accounts used through Pi (OpenRouter keys are fine).',
 }
 
 /**
@@ -117,11 +118,15 @@ function ModelItems({ model, onPicked }: { model: ModelPick; onPicked?: () => vo
     model.onPick(run)
   }
   const changed = !same(picked, model.own)
-  const endpoints = useEndpointModels()
   const { me } = useDashboard()
+  const endpoints = useEndpointModels(model.computerId)
   const [query, setQuery] = useState('')
   const ownLabel = runLabel(model.own, model.accountModel)
-  const showDefault = modelMatches(query, 'Default', ownLabel, harnessLabel(model.own.harness))
+  const showDefault =
+    (model.own.harness !== 'pi' || harnessOpen(me.features, model.own)) &&
+    (loginOf(model.own.harness, model.own.model) !== 'endpoint' ||
+      endpoints.some((m) => m.id === model.own.model)) &&
+    modelMatches(query, 'Default', ownLabel, harnessLabel(model.own.harness))
   // Each harness's models the search finds; the teammate's own is Default, above.
   const groups = model.harnesses
     .map((harness) => ({

@@ -22,6 +22,7 @@
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import type { Readable } from 'node:stream'
 import { finished } from 'node:stream/promises'
 import { randomUUID } from 'node:crypto'
 import type { BackgroundWork, GitAccess } from '@brigade/contracts'
@@ -1471,8 +1472,15 @@ export async function pack(
 }
 
 /** Put a folder back from its archive, as its teammate. */
-export async function unpack(file: string, workDir: string, runAs?: string) {
+export async function unpack(file: string | Readable, workDir: string, runAs?: string) {
   await run('mkdir', ['-p', workDir], { runAs })
   // GNU tar on Windows takes C:/… (windows.ts).
-  await run('tar', ['-xzf', '-', '-C', slashes(workDir)], { runAs, stdin: createReadStream(file) })
+  // On a busy disk a large restore can still be streaming at the old 15-minute
+  // cutoff. Starting over loses all that work. Bound both stalls and total time.
+  await run('tar', ['-xzf', '-', '-C', slashes(workDir)], {
+    runAs,
+    stdin: typeof file === 'string' ? createReadStream(file) : file,
+    stdinIdleTimeout: 15 * 60_000,
+    timeout: 60 * 60_000,
+  })
 }

@@ -20,10 +20,10 @@ export const BRIGADE_TOOLS_TOOL = 'brigade_tools'
 export const BRIGADE_CALL_TOOL = 'brigade_call'
 
 const HOST_SERVER = 'ai-sdk-harness-tools'
-const FOUND_CHARS = 30_000
-const FOUND_DESCRIPTION_CHARS = 600
-const FOUND_MAX = 12
-const DESCRIBE_MAX = 10
+const FOUND_CHARS = 16_000
+const FOUND_DESCRIPTION_CHARS = 500
+const FOUND_MAX = 8
+const DESCRIBE_MAX = 8
 
 type ToolEntry = {
   name: string
@@ -268,41 +268,95 @@ export function antigravityToolsNote(names: readonly string[]): string {
     `Before calling a tool for the first time, call \`${BRIGADE_TOOLS_TOOL}({ names: ["tool_name"] })\` ` +
     `(or \`${BRIGADE_TOOLS_TOOL}({ query: "…" })\`) to read its description and input schema, then call ` +
     `\`${BRIGADE_CALL_TOOL}({ name: "tool_name", input: { … } })\`.\n\n` +
-    `Available Brigade tools (${names.length}): ${names.join(', ')}.`
+    `Available Brigade tools (${names.length}): ${names.join(', ')}.\n\n` +
+    scheduleNote(names)
   )
 }
 
 /**
- * Pi gives the model every tool's description and schema with each request: a teammate's
- * connected Apps came to 330k tokens, more than an endpoint's model holds, which then answered
- * nothing. So on Pi the Apps' tools (not their catalogs, already small) go behind the same two
- * tools as on Antigravity, and Brigade's own tools stay tools of their own. Their names, in the
- * instructions.
+ * Antigravity's own `schedule` tool (a timer or cron that notifies the agent) keeps the turn
+ * running until it fires, holding the thread and its computer, and nothing of it outlives the
+ * session: on 2026-12-15 a routine's run waited 43 minutes on one to publish a Reddit post, and
+ * was stopped as stuck before it fired. No setting of `agy` turns it off (its settings deny by
+ * action and target, not by tool), so the teammate is told never to use it, as Claude Code's own
+ * schedules are turned off (claude-settings.ts), and what to do instead with the tools it has: a
+ * schedule's run, a playbook's thread and Chief have no wake-up (instructions.ts, wakesInChild).
+ */
+function scheduleNote(names: readonly string[]) {
+  const never =
+    "Never use Antigravity's own `schedule` tool (a timer or cron): it keeps your turn running " +
+    'until it fires, and is lost when the computer or Brigade restarts.'
+  const repeats = names.includes('create_schedule')
+    ? ` For something that repeats, use \`create_schedule\`.`
+    : ''
+  if (names.includes('set_wakeup'))
+    return (
+      `${never} To come back to this thread later, call ` +
+      `\`${BRIGADE_CALL_TOOL}({ name: "set_wakeup", … })\` and end your turn.${repeats}`
+    )
+  return (
+    `${never} This thread cannot set a wake-up: do the work now rather than wait for a later ` +
+    'time, or, when it can only be done later, say in your reply what is left and when, and end ' +
+    `your turn.${repeats}`
+  )
+}
+
+/**
+ * Pi sends every active tool's description and schema with each request: keeping all connected App
+ * tools and ~50 Brigade tools eager came to tens of thousands of tokens before the first message,
+ * overwhelming smaller and local models. So on Pi, only a small core stays direct tools (waiting
+ * tools with no execute, catalog search tools, and the tiny high-frequency tools in `eager`);
+ * everything else goes behind `brigade_tools` and `brigade_call`, with their names listed here.
  */
 export function piAppToolsNote(names: readonly string[]): string {
   if (names.length === 0) return ''
   return (
-    '## Connected App tools\n\n' +
-    `The tools of your connected Apps are reached through \`${BRIGADE_TOOLS_TOOL}\` and ` +
-    `\`${BRIGADE_CALL_TOOL}\`, not as tools of their own. Before calling one for the first time, read ` +
-    `its description and input schema with \`${BRIGADE_TOOLS_TOOL}({ names: ["tool_name"] })\` (or ` +
-    `find it with \`${BRIGADE_TOOLS_TOOL}({ query: "…" })\`), then call ` +
+    '## Additional Brigade & App tools\n\n' +
+    `These tools are reached through \`${BRIGADE_TOOLS_TOOL}\` and \`${BRIGADE_CALL_TOOL}\`, not as ` +
+    `direct tools. Before calling one for the first time, read its description and input schema with ` +
+    `\`${BRIGADE_TOOLS_TOOL}({ names: ["tool_name"] })\` (or search with ` +
+    `\`${BRIGADE_TOOLS_TOOL}({ query: "…" })\`), then call ` +
     `\`${BRIGADE_CALL_TOOL}({ name: "tool_name", input: { … } })\`.\n\n` +
-    `Connected App tools (${names.length}): ${names.join(', ')}.`
+    `Available via ${BRIGADE_TOOLS_TOOL} (${names.length}): ${names.join(', ')}.`
   )
 }
 
 /**
- * A Pi turn's tools: its Apps' tools (`apps`, as connectorTools made them) behind brigade_tools and
- * brigade_call, except their catalogs (CATALOG_TOOL), small already, and any a tool of Brigade's
- * replaced; the others as they are. `proxied` names those behind the proxy (piAppToolsNote).
+ * Core Brigade tools kept eager on Pi: tiny, high-frequency tools needed without a discovery
+ * round trip. Waiting tools (those without `execute`, such as `open_ticket` and `ask_user` on Pi)
+ * and App catalog tools (`CATALOG_TOOL`) always stay eager too; all other tools go behind
+ * `brigade_tools` and `brigade_call`.
  */
-export function piToolProxy(tools: Record<string, Tool>, apps: Record<string, Tool>) {
-  const proxied = Object.keys(apps).filter(
-    (name) =>
-      tools[name] === apps[name] &&
-      !(apps[name] as unknown as Record<symbol, unknown>)[CATALOG_TOOL],
-  )
+export const PI_EAGER_TOOLS: ReadonlySet<string> = new Set([
+  'answer_message',
+  'search_workspace',
+  'report',
+  'complete_thread',
+  'checkout_repository',
+  'run_on_machine',
+  'propose_team',
+  'chief_answer',
+  'chief_retry',
+  'chief_report',
+])
+
+/**
+ * A Pi turn's tools: everything executable outside `eager` (and not a `CATALOG_TOOL`) goes behind
+ * `brigade_tools` and `brigade_call` so smaller models don't pay ~15–20k tokens of rarely-used
+ * Brigade & App schemas on every request. Waiting tools (no `execute`) always stay direct so Pi
+ * pauses on them properly. `proxied` names those behind the proxy (`piAppToolsNote`).
+ */
+export function piToolProxy(
+  tools: Record<string, Tool>,
+  eager: ReadonlySet<string> = PI_EAGER_TOOLS,
+) {
+  const proxied = Object.keys(tools).filter((name) => {
+    const t = tools[name]!
+    if (typeof t.execute !== 'function') return false
+    if (eager.has(name)) return false
+    if ((t as unknown as Record<symbol, unknown>)[CATALOG_TOOL]) return false
+    return true
+  })
   if (proxied.length === 0) return { tools, proxied }
   const behind = new Set(proxied)
   return {

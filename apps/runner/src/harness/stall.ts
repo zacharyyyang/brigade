@@ -6,7 +6,8 @@
 //
 // The runner hears every part of the stream; while a tool call is open (a command, a sub-agent,
 // a ticket or question waiting on a person), an approval is asked, or the turn waits on work in
-// the background (staleWait in index.ts), quiet is expected and not counted. Otherwise, once
+// the background (staleWait in index.ts), quiet is expected and not counted. A call still open when
+// an update hands the turn over stays open in the next runner (handedOver.open). Otherwise, once
 // nothing came for STALL_MS, the turn's stream is stopped and the turn fails with an error the
 // thread shows.
 //

@@ -16,7 +16,7 @@ import {
   type LibraryFile,
   type MentionKind,
 } from '@brigade/contracts'
-import { Check, Copy, ImageIcon } from 'lucide-react'
+import { Check, Copy, ImageIcon, Monitor } from 'lucide-react'
 import {
   createContext,
   memo,
@@ -122,23 +122,73 @@ export function CopyableCode({ children }: { children: ReactNode }) {
   return <CopyInline.Provider value>{children}</CopyInline.Provider>
 }
 
+/**
+ * Overrides how external http(s) links behave under a subtree (e.g. a browser-action
+ * ticket ask, where links belong to the teammate's browser rather than Brigade.app's
+ * embedded browser or the person's own browser).
+ * - With `open`: clicking an external link runs `open(url)` with a computer icon and
+ *   optional tooltip, never navigating locally or triggering `openLinkInTab`.
+ * - Without `open`: external links render as non-clickable text/code so they never
+ *   open the wrong browser.
+ */
+export type ExternalLinkOverride = {
+  /** Tooltip shown on hover when clickable, e.g. "Open in Neon's browser". */
+  label?: string
+  /** Called instead of opening the link locally; omit to render external links non-clickable. */
+  open?: (url: string) => void
+}
+
+const ExternalLinksContext = createContext<ExternalLinkOverride | undefined>(undefined)
+
+/** Changes how external http(s) links inside it render and open. */
+export function ExternalLinks({
+  value,
+  children,
+}: {
+  value: ExternalLinkOverride | undefined
+  children: ReactNode
+}) {
+  return <ExternalLinksContext.Provider value={value}>{children}</ExternalLinksContext.Provider>
+}
+
+const HTTP_URL = /^https?:\/\//i
+
 function CopyChip({ text, children }: { text: string; children: ReactNode }) {
   const [copied, setCopied] = useState(false)
-  const url = /^https?:\/\/\S+$/.test(text)
-  return (
-    <span className="inline-flex max-w-full items-baseline gap-0.5 rounded bg-muted py-0.5 pr-0.5 pl-1.5 align-baseline">
-      {url ? (
-        <a
-          href={text}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          className="min-w-0 font-mono text-[0.875em] wrap-anywhere text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
-        >
-          {children}
-        </a>
+  const external = useContext(ExternalLinksContext)
+  const url = /^https?:\/\/\S+$/i.test(text)
+  const link = url ? (
+    external ? (
+      external.open ? (
+        <Hint label={external.label}>
+          <button
+            type="button"
+            onClick={() => external.open!(text)}
+            className="inline min-w-0 cursor-pointer text-left font-mono text-[0.875em] wrap-anywhere text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+          >
+            {children}
+            <Monitor className="ml-1 inline size-3 align-[-0.125em]" aria-hidden />
+          </button>
+        </Hint>
       ) : (
         <code className="min-w-0 font-mono text-[0.875em] wrap-anywhere">{children}</code>
-      )}
+      )
+    ) : (
+      <a
+        href={text}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        className="min-w-0 font-mono text-[0.875em] wrap-anywhere text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+      >
+        {children}
+      </a>
+    )
+  ) : (
+    <code className="min-w-0 font-mono text-[0.875em] wrap-anywhere">{children}</code>
+  )
+  return (
+    <span className="inline-flex max-w-full items-baseline gap-0.5 rounded bg-muted py-0.5 pr-0.5 pl-1.5 align-baseline">
+      {link}
       <Hint label={copied ? 'Copied' : 'Copy'}>
         <button
           type="button"
@@ -275,6 +325,7 @@ function FileImage({
 /** A link; a relative one (a file next to this one) opens in the panel, or over the page for an image. */
 function Anchor({ href, children, ...props }: ComponentProps<'a'>) {
   const links = useFileLinks()
+  const external = useContext(ExternalLinksContext)
   const file = links ? relativeFile(href, links.base) : undefined
   if (links?.threadId && file && IMAGE_FILE.test(file))
     return <FileImage path={file}>{children}</FileImage>
@@ -290,6 +341,21 @@ function Anchor({ href, children, ...props }: ComponentProps<'a'>) {
         </button>
       </Hint>
     )
+  if (external && href && HTTP_URL.test(href)) {
+    if (!external.open) return <span className="font-medium wrap-anywhere">{children}</span>
+    return (
+      <Hint label={external.label}>
+        <button
+          type="button"
+          onClick={() => external.open!(href)}
+          className={cn(linkClass, 'inline cursor-pointer text-left wrap-anywhere')}
+        >
+          {children}
+          <Monitor className="ml-1 inline size-3.5 align-[-0.15em]" aria-hidden />
+        </button>
+      </Hint>
+    )
+  }
   return (
     <a
       href={href}
@@ -311,6 +377,7 @@ function Anchor({ href, children, ...props }: ComponentProps<'a'>) {
  */
 function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const links = useFileLinks()
+  const external = useContext(ExternalLinksContext)
   if (typeof src !== 'string' || !src) return null
   const label = (
     <>
@@ -327,6 +394,22 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
     ) : (
       <span className="inline-flex items-center gap-1 font-medium">{label}</span>
     )
+  if (external && HTTP_URL.test(src)) {
+    if (!external.open)
+      return <span className="inline-flex items-center gap-1 font-medium">{label}</span>
+    return (
+      <Hint label={external.label}>
+        <button
+          type="button"
+          onClick={() => external.open!(src)}
+          className={cn(linkClass, 'inline-flex cursor-pointer items-center gap-1')}
+        >
+          {label}
+          <Monitor className="size-3.5" aria-hidden />
+        </button>
+      </Hint>
+    )
+  }
   return (
     <a
       href={src}

@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { EndpointUrl } from '@brigade/contracts'
-import { Cloud, EllipsisVertical, Laptop } from 'lucide-react'
+import { Check, Cloud, Copy, EllipsisVertical, ExternalLink, Laptop } from 'lucide-react'
 import { HarnessLogo } from '@/components/harness-logo'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -131,12 +131,27 @@ export function AccountRow({
       },
     })
   }
+  const [retrying, setRetrying] = useState(false)
   const signingIn =
     a.status === 'signing_in' && login && login.state !== 'done' && login.state !== 'failed'
   // A member's machine's own Claude login signs in again from here too (MACHINE_SIGN_IN_PROTOCOL).
   const canSignInAgain =
     (a.source === 'brigade' || (a.provider === 'claude_code' && a.computer.kind !== 'cloud')) &&
     (a.status === 'needs_sign_in' || (a.status === 'signing_in' && !signingIn))
+  const retryHere =
+    a.mine &&
+    a.source === 'brigade' &&
+    a.status === 'needs_sign_in' &&
+    (a.provider === 'codex' || a.provider === 'claude_code') &&
+    (!login || login.state === 'failed')
+  async function retry() {
+    setRetrying(true)
+    try {
+      await onAct(api(`/accounts/${a.id}/sign-in?retry=1`, { method: 'POST' }))
+    } finally {
+      setRetrying(false)
+    }
+  }
   const name = machineName(a.computer)
   // Who it is and its plan; a machine's own login without either says so.
   const details = [
@@ -151,7 +166,9 @@ export function AccountRow({
       .join(' · ') ||
       (a.source === 'machine'
         ? "Uses this machine's own login"
-        : `Signed in with ${harnessLabel(a.provider)}`),
+        : a.status === 'needs_sign_in' || a.status === 'signing_in'
+          ? harnessLabel(a.provider)
+          : `Signed in with ${harnessLabel(a.provider)}`),
     // Another member's, shared with the workspace: whose it is.
     !a.mine && `added by ${a.addedBy}`,
   ]
@@ -245,7 +262,7 @@ export function AccountRow({
                     : 'Usage is back'}
                 </DropdownMenuItem>
               )}
-              {a.mine && canSignInAgain && (
+              {a.mine && canSignInAgain && !retryHere && (
                 <DropdownMenuItem
                   onSelect={() => void onAct(api(`/accounts/${a.id}/sign-in`, { method: 'POST' }))}
                 >
@@ -262,7 +279,7 @@ export function AccountRow({
               {(a.mine || canResume) &&
                 ((a.mine && !a.isDefault && a.status === 'ready') ||
                   canResume ||
-                  (a.mine && canSignInAgain) ||
+                  (a.mine && canSignInAgain && !retryHere) ||
                   editAddress) && <DropdownMenuSeparator />}
               {removable && (
                 <DropdownMenuItem
@@ -325,10 +342,81 @@ export function AccountRow({
       {signingIn && (
         <AccountLoginSteps account={a} login={login} onAct={onAct} className="mx-4 mb-4" />
       )}
-      {login?.state === 'failed' && (
-        <p className="px-4 pb-3 text-sm text-destructive-text">Sign-in failed: {login.error}</p>
+      {login?.state === 'failed' && a.status !== 'ready' && (
+        <p className="px-4 pb-3 text-sm wrap-anywhere text-destructive-text" role="alert">
+          {signInError(a.provider, login.error)}
+        </p>
+      )}
+      {retryHere && (
+        <Button
+          type="button"
+          className="mx-4 mb-4 self-start"
+          variant="outline"
+          size="sm"
+          disabled={retrying}
+          onClick={() => void retry()}
+        >
+          {a.provider === 'codex' ? 'Get a new code' : 'Try again'}
+        </Button>
       )}
     </div>
+  )
+}
+
+/** Older runners report the CLI's literal error. Keep recovery the same in a thread and Settings. */
+export function signInError(provider: Account['provider'], error?: string) {
+  if (provider === 'codex') {
+    if (/sign-in timed out|device auth timed out/i.test(error ?? ''))
+      return 'ChatGPT sign-in timed out. Check that device code login is enabled in ChatGPT Settings → Security, then request a new code.'
+    if (error?.includes('error sending request for url'))
+      return 'Codex lost its connection to OpenAI. Check the connection and sign in again.'
+  }
+  if (provider === 'claude_code' && error?.includes('spawn UNKNOWN'))
+    return 'Brigade couldn’t start Claude Code on this computer. Check your connection and try again.'
+  return error ? `Sign-in failed: ${error}` : 'Sign-in failed. Try again.'
+}
+
+function DeviceSignIn({ code, url }: { code: string; url: string }) {
+  const [copy, setCopy] = useState<'copied' | 'manual'>()
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopy('copied')
+    } catch {
+      setCopy('manual')
+    }
+  }
+  return (
+    <>
+      <p>
+        1. In{' '}
+        <a
+          href="https://chatgpt.com/#settings/Security"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          ChatGPT Settings → Security
+        </a>
+        , enable device code login. For a managed workspace, you may need your admin’s help.
+      </p>
+      <p>2. Copy your one-time code. It expires in 15 minutes.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <code className="font-mono text-lg font-semibold select-all">{code}</code>
+        <Button type="button" size="sm" variant="outline" onClick={() => void copyCode()}>
+          {copy === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
+          <span aria-live="polite">{copy === 'copied' ? 'Copied' : 'Copy code'}</span>
+        </Button>
+      </div>
+      {copy === 'manual' && <p role="status">Select the code above and copy it manually.</p>}
+      <p>3. Enter it on OpenAI’s page. Only approve a Codex sign-in you started.</p>
+      <Button asChild size="sm" className="self-start">
+        <a href={url} target="_blank" rel="noreferrer">
+          Open ChatGPT sign-in <ExternalLink aria-hidden />
+        </a>
+      </Button>
+      <p className="text-muted-foreground">Brigade updates automatically after you sign in.</p>
+    </>
   )
 }
 
@@ -372,26 +460,8 @@ export function AccountLoginSteps({
           link shows here once it is done.
         </p>
       )}
-      {login.state === 'open_url' && login.flow === 'device' && (
-        <>
-          <p>
-            1. Open{' '}
-            <a
-              href={login.url}
-              target="_blank"
-              rel="noreferrer"
-              className="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {login.url}
-            </a>{' '}
-            and sign in to ChatGPT.
-          </p>
-          <p>
-            2. Enter this code there:{' '}
-            <code className="font-mono text-lg font-semibold">{login.userCode}</code>
-          </p>
-          <p className="text-muted-foreground">This page updates when you are done.</p>
-        </>
+      {login.state === 'open_url' && login.flow === 'device' && login.userCode && login.url && (
+        <DeviceSignIn key={login.userCode} code={login.userCode} url={login.url} />
       )}
       {login.state === 'open_url' && login.flow === 'paste' && key && (
         <form

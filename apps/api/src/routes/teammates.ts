@@ -12,6 +12,7 @@ import {
   teammateHarness,
   piOpen,
   piRunsOn,
+  PI_KEYS_ONLY,
   loginOf,
 } from '@brigade/contracts'
 import { hubs } from '../hub.js'
@@ -217,6 +218,7 @@ export const teammates = new Hono<AppEnv>()
     })
     // They run on the same agent as the chief, which runs on the member's account.
     const chief = await db.teammate.findFirst({ where: { kind: 'chief' } })
+    if (chief?.harness === 'pi') await refuseWithoutPi(scope, chief.model)
     const created = []
     for (const t of proposed) {
       const row = await db.teammate.create({
@@ -224,8 +226,7 @@ export const teammates = new Hono<AppEnv>()
           name: t.name,
           instructions: t.instructions,
           harness: chief?.harness ?? 'claude_code',
-          // On Pi, the chief's model too: Pi's Default is a Claude model, which a member with
-          // pi_api_keys alone may not run (piRunsOn).
+          // Keep the chief's explicit Pi model.
           ...(chief?.harness === 'pi' ? { model: chief.model } : {}),
           permissionPolicy: { connectorWrites: 'ask' },
         } as never,
@@ -286,8 +287,7 @@ export const teammates = new Hono<AppEnv>()
         if (input.model === undefined) input.model = null
         else throw new HTTPException(400, { message: 'Not a model this agent can run' })
       }
-      // On Pi, a new model only on a login open to the person (a Claude or ChatGPT one needs
-      // pi_harness): the model it ends up on, its old one gone with a new harness.
+      // Validate the effective model after changing harness.
       if (harness === 'pi' && !unchanged)
         await refuseWithoutPi(c.var.scope, input.model === undefined ? model : input.model)
     }
@@ -391,10 +391,6 @@ export const teammates = new Hono<AppEnv>()
   })
 
 /** The teammate, and the workspace's cloud computer its threads run on. */
-/**
- * Pi is a choice only where it is open (piOpen, docs/harnesses.md); with a model, only on a login
- * open to the person (piRunsOn): with pi_api_keys alone, OpenRouter's and endpoints' models.
- */
 async function refuseWithoutPi(
   scope: { memberId: string; workspaceId: string },
   ...model: [string | null] | []
@@ -404,7 +400,7 @@ async function refuseWithoutPi(
     throw new HTTPException(400, { message: 'Pi is not available in this workspace' })
   if (model.length && !piRunsOn(features, loginOf('pi', model[0])))
     throw new HTTPException(400, {
-      message: 'Pi runs only OpenRouter and OpenAI-compatible endpoint models in this workspace',
+      message: PI_KEYS_ONLY,
     })
 }
 

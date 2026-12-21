@@ -19,13 +19,26 @@ process.env.BRIGADE_STALL_MS = String(STALL_MS)
 // Open work in a scheduled run: bounded at twice that.
 const WORK_STALL_MS = 600
 process.env.BRIGADE_WORK_STALL_MS = String(WORK_STALL_MS)
-const { HarnessThread } = await import('../src/harness/index.js')
+const { HarnessThread, handedOpenCalls } = await import('../src/harness/index.js')
 const { StallWatch, stalledMessage, stalledWorkMessage } = await import('../src/harness/stall.js')
 
 type Emit = (part: Record<string, unknown>) => void
 
-/** A harness whose model starts its response, plays `parts`, then sends nothing until stopped. */
+/**
+ * A harness whose model starts its response, plays `parts`, then sends nothing until stopped. A turn
+ * continued (a frozen one, handed over) does the same.
+ */
 function quietHarness(parts: Record<string, unknown>[], played: { emit?: Emit }) {
+  const play = async ({ emit, abortSignal }: { emit: Emit; abortSignal?: AbortSignal }) => {
+    played.emit = emit
+    emit({ type: 'stream-start', modelId: 'scripted' })
+    for (const part of parts) emit(part)
+    const done = new Promise<void>((resolve) => {
+      if (abortSignal?.aborted) return resolve()
+      abortSignal?.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { submitToolResult: async () => {}, done }
+  }
   return {
     harnessId: 'scripted',
     specificationVersion: 'harness-v1',
@@ -34,17 +47,8 @@ function quietHarness(parts: Record<string, unknown>[], played: { emit?: Emit })
     doStart: async ({ sessionId }: { sessionId: string }) => ({
       sessionId,
       isResume: false,
-      doPromptTurn: async ({ emit, abortSignal }: { emit: Emit; abortSignal?: AbortSignal }) => {
-        played.emit = emit
-        emit({ type: 'stream-start', modelId: 'scripted' })
-        for (const part of parts) emit(part)
-        const done = new Promise<void>((resolve) => {
-          if (abortSignal?.aborted) return resolve()
-          abortSignal?.addEventListener('abort', () => resolve(), { once: true })
-        })
-        return { submitToolResult: async () => {}, done }
-      },
-      doContinueTurn: async () => ({ submitToolResult: async () => {}, done: Promise.resolve() }),
+      doPromptTurn: play,
+      doContinueTurn: play,
       doStop: async () => ({
         type: 'resume-session',
         harnessId: 'scripted',
@@ -118,6 +122,7 @@ async function quietTurn(
     events,
     played,
     started,
+    thread,
     errors: () =>
       events.filter((e) => e.type === 'error').map((e) => (e as { message: string }).message),
     async cleanup() {
@@ -128,6 +133,29 @@ async function quietTurn(
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Waits until `ok` holds, looked at every few ms. */
+async function until(ok: () => boolean) {
+  while (!ok()) await sleep(5)
+}
+
+/** What a turn's harness, stubbed, gives an update handing it over (handOver). */
+function handable(thread: unknown) {
+  const internals = thread as {
+    live: { sandbox: object; session: object }
+    saved?: { handedOver?: { open?: string[] } }
+  }
+  Object.assign(internals.live.sandbox, { groups: () => [4242] })
+  Object.assign(internals.live.session, {
+    detach: async () => ({
+      type: 'resume-session',
+      harnessId: 'scripted',
+      specificationVersion: 'harness-v1',
+      data: {},
+    }),
+  })
+  return internals
+}
 
 test(
   'a response that stops coming with nothing running fails the turn, with an error the thread shows',
@@ -402,3 +430,207 @@ test('without a bound, open work is never a stall', () => {
     watch.stop()
   }
 })
+
+// 2026-12-15: an Antigravity routine's run waited on Antigravity's own 43-minute timer, a tool call
+// open all along. An update handed the turn over; the next runner forgot that call, and stopped the
+// turn 20 minutes later as a model gone quiet, before the timer fired.
+test(
+  'an update hands the open tool calls over with the turn',
+  // Windows hands no turn over (docs/windows.md).
+  { skip: process.platform === 'win32', timeout: 20_000 },
+  async () => {
+    const stop = new AbortController()
+    const t = await quietTurn(
+      [
+        {
+          type: 'tool-call',
+          toolCallId: 'schedule-1',
+          toolName: 'schedule',
+          input: '{"DurationSeconds":2580}',
+          providerExecuted: true,
+          dynamic: true,
+        },
+      ],
+      stop.signal,
+    )
+    try {
+      await until(() => t.events.some((e) => e.type === 'tool.started'))
+      const internals = handable(t.thread)
+      assert.deepEqual(await t.thread.handOver(), [{ pgid: 4242 }])
+      assert.deepEqual(internals.saved?.handedOver?.open, ['schedule-1'])
+    } finally {
+      stop.abort()
+      await t.outcome
+      await t.cleanup()
+    }
+  },
+)
+
+// From the review of #1162: a done block's call ends through this runner's outbox, never through
+// the bridge the next runner adopts. Carried over, it would stay open there, and the turn never stall.
+test(
+  "a done block's call still waiting on Brigade is not handed over as open",
+  { skip: process.platform === 'win32', timeout: 20_000 },
+  async () => {
+    const stop = new AbortController()
+    const t = await quietTurn(
+      [
+        { type: 'text-start', id: 'r' },
+        { type: 'text-delta', id: 'r', delta: 'Merged.\n\n```done\nCSV export merged\n```' },
+        { type: 'text-end', id: 'r' },
+      ],
+      stop.signal,
+      // Brigade has not answered yet when the update comes.
+      () => new Promise(() => {}),
+    )
+    try {
+      await until(() =>
+        t.events.some((e) => e.type === 'tool.started' && e.toolName === 'complete_thread'),
+      )
+      const internals = handable(t.thread)
+      assert.deepEqual(await t.thread.handOver(), [{ pgid: 4242 }])
+      assert.equal(internals.saved?.handedOver?.open, undefined)
+    } finally {
+      stop.abort()
+      await t.outcome
+      await t.cleanup()
+    }
+  },
+)
+
+test('a call the bridge waits on this runner for is not handed over as open', () => {
+  // The frozen turn waits on a result of this runner's tool (brigade_call): the next runner never
+  // gives it, so it is not one to wait on there. A result given while it froze is the harness's.
+  const open = new Set(['bash-1', 'brigade-1', 'answered-1', 'done:complete_thread'])
+  const calls = new Map([
+    ['bash-1', {}],
+    ['brigade-1', {}],
+    ['answered-1', {}],
+  ])
+  const resume = {
+    continueFrom: {
+      pendingToolResults: [
+        { toolCallId: 'brigade-1' },
+        { toolCallId: 'answered-1', completedResult: { output: 'ok' } },
+      ],
+    },
+  }
+  assert.deepEqual(handedOpenCalls(open, calls, resume), ['bash-1', 'answered-1'])
+  assert.deepEqual(handedOpenCalls(open, calls, undefined), ['bash-1', 'brigade-1', 'answered-1'])
+})
+
+test(
+  'a tool call still open in a turn handed over keeps it going in the next runner',
+  { timeout: 20_000 },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'brigade-stall-'))
+    const events: AgentEvent[] = []
+    const played: { emit?: Emit } = {}
+    const spec = {
+      sessionId: 'stall',
+      starter: true,
+      teammate: { id: 'neon', name: 'Neon', harness: 'antigravity', kind: 'teammate' },
+      account: { id: 'acct' },
+      connectors: [],
+      fallbacks: [],
+    } as unknown as ThreadSpec
+    const thread = new HarnessThread(
+      spec,
+      dir,
+      dir,
+      (event) => events.push(event),
+      async () => ({ output: null, attachments: [] }),
+      async () => null,
+      { callSchedule: async () => ({}) } as never,
+    )
+    // The harness the runner before handed over: its turn frozen mid-run, still in it.
+    const frozen = {
+      type: 'resume-session',
+      harnessId: 'scripted',
+      specificationVersion: 'harness-v1',
+      data: {},
+      continueFrom: {
+        type: 'continue-turn',
+        harnessId: 'scripted',
+        specificationVersion: 'harness-v1',
+        data: {},
+      },
+    }
+    const agent = new HarnessAgent({
+      harness: quietHarness([], played) as never,
+      tools: {} as never,
+      permissionMode: 'allow-all',
+      sandboxConfig: { workDir: '.' },
+    })
+    const sandbox = createLocalSandboxSession({
+      id: 'stall',
+      workingDirectory: dir,
+      port: 0,
+      env: {},
+    })
+    const internals = thread as unknown as {
+      live?: unknown
+      frozen: boolean
+      saved?: Record<string, unknown>
+      takeHandedOver: (account: unknown) => Promise<number[]>
+    }
+    Object.assign(thread, {
+      // The handed-over harness answers on its port.
+      bridgeAnswers: async () => true,
+      attach: async function (this: typeof internals) {
+        if (this.live) return this.live
+        // As a session starting under the harness an update handed over (start, begin).
+        await this.takeHandedOver(spec.account)
+        const session = await agent.createSession({ sandboxSession: sandbox, resumeFrom: frozen })
+        this.frozen = true
+        this.live = {
+          agent,
+          session,
+          sandbox,
+          account: spec.account,
+          credentials: { cleanup: async () => {} },
+          made: JSON.stringify([null, [], undefined]),
+          tools: { digests: {}, changed: [] },
+        }
+        return this.live
+      },
+    })
+    // What the runner before wrote as it handed the turn over, its timer's call open.
+    await (thread as unknown as { load: () => Promise<void> }).load()
+    internals.saved = {
+      accountId: 'acct',
+      transcript: [],
+      resume: frozen,
+      handedOver: {
+        groups: [999_999],
+        calls: [{ toolCallId: 'schedule-1', toolName: 'schedule', input: {} }],
+        open: ['schedule-1'],
+      },
+    }
+    const outcome = thread.run({ kind: 'resume', text: '' }, spec, new AbortController().signal)
+    const errors = () =>
+      events.filter((e) => e.type === 'error').map((e) => (e as { message: string }).message)
+    try {
+      await sleep(STALL_MS * 4)
+      assert.deepEqual(errors(), [], 'still waiting on its call')
+      // The timer fires; the model then sends nothing: quiet counts from then on.
+      const ended = Date.now()
+      played.emit!({
+        type: 'tool-result',
+        toolCallId: 'schedule-1',
+        toolName: 'schedule',
+        result: {},
+        providerExecuted: true,
+        dynamic: true,
+      })
+      const result = await outcome
+      assert.equal(result.status, 'failed')
+      assert.ok(Date.now() - ended >= STALL_MS, 'the quiet counted from the end of the call')
+      assert.deepEqual(errors(), [stalledMessage(STALL_MS)])
+    } finally {
+      await outcome.catch(() => undefined)
+      await sandbox.destroy().catch(() => undefined)
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+)

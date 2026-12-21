@@ -8,8 +8,7 @@ import {
   PI_PROTOCOL,
   ANTIGRAVITY_PROTOCOL,
   OPENROUTER_PROTOCOL,
-  ENDPOINT_CLOUD_PROTOCOL,
-  ENDPOINT_PROTOCOL,
+  PI_ENDPOINT_PROTOCOL,
   teammateHarness,
   loginName,
   folderExceptions,
@@ -344,9 +343,7 @@ export async function threadRunAllowed(db: ScopedDb, thread: LoadedThread, run: 
 }
 
 /**
- * A teammate on Pi runs only where Pi is open to the person the thread works for (piRunsOn): on
- * its model's API key (OpenRouter, an endpoint) with pi_api_keys, on a Claude or ChatGPT login
- * only with pi_harness. And on a runner that knows Pi (PI_PROTOCOL): an older one could not read
+ * Both Pi flags allow OpenRouter and OpenAI-compatible endpoints. A runner older than PI_PROTOCOL could not read
  * its spec. On an OpenRouter model, on one that knows OpenRouter accounts (OPENROUTER_PROTOCOL).
  */
 async function piAllowed(thread: LoadedThread, login: HarnessId) {
@@ -371,11 +368,7 @@ async function piAllowed(thread: LoadedThread, login: HarnessId) {
       message:
         "This computer's Brigade is too old to run OpenRouter models. It updates by itself after a quiet while; try again then.",
     })
-  if (
-    login === 'endpoint' &&
-    protocol !== undefined &&
-    protocol < (thread.computer.kind === 'cloud' ? ENDPOINT_CLOUD_PROTOCOL : ENDPOINT_PROTOCOL)
-  )
+  if (login === 'endpoint' && protocol !== undefined && protocol < PI_ENDPOINT_PROTOCOL)
     throw new HTTPException(409, {
       message:
         "This computer's Brigade is too old to run an OpenAI-compatible endpoint's models. It updates by itself after a quiet while; try again then.",
@@ -621,6 +614,10 @@ export async function specFor(
     permissionMode: permissionMode(thread.computer.kind),
     effort: runnerEffort(Effort.nullable().catch(null).parse(thread.effort), protocol),
     model,
+    // Another than its own as its turns name it: Codex's Default and GPT-6.2 Sol by name are one.
+    picked:
+      picked.harness !== asked.harness ||
+      runModel(picked.harness, picked.model) !== runModel(asked.harness, asked.model),
     // A guess at the person's next message after each turn, on the starter's account: in a
     // thread a member started, while they keep it on. Older runners ignore it.
     suggestions:

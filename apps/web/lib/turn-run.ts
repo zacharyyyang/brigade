@@ -55,3 +55,26 @@ export function runChanged(before: TurnRun, now: TurnRun): boolean {
   if (was && is && idLabel(before.harness, was) !== idLabel(now.harness, is)) return true
   return before.effort !== undefined && now.effort !== undefined && before.effort !== now.effort
 }
+
+/**
+ * Which teammates' turns are their first in the thread: known only while every event so far is
+ * loaded (from seq 1, none missing), since a page that starts later may leave an earlier turn out.
+ */
+export class FirstTurns {
+  private started = new Set<string>()
+  private whole = true
+  private expected = 1
+
+  /** Each event, in order; `missing`: one in a gap, not loaded. */
+  see(seq: number, missing = false) {
+    if (seq !== this.expected || missing) this.whole = false
+    this.expected = seq + 1
+  }
+
+  /** A teammate's turn starts (not one resumed): whether it is its first in the thread. */
+  start(teammateId: string): boolean {
+    const first = this.whole && !this.started.has(teammateId)
+    this.started.add(teammateId)
+    return first
+  }
+}

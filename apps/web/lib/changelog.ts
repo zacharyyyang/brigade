@@ -29,6 +29,90 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-18',
+    version: '0.10.0',
+    title: 'AI included, a Cloud trial and GPT-6.3 Astra',
+    summary:
+      'Brigade Cloud gets a plan with AI included: teammates run on the included models with monthly credits, with no Claude or ChatGPT account to connect. Your own AI starts with a 7-day free trial, and Codex teammates can run GPT-6.3 Astra up to its new Ultra and Persistent efforts. Select text in a message to quote it in your reply or ask about it in a side chat, and turns recover on their own from more of what used to stop them.',
+    sections: [
+      {
+        heading: 'Highlights',
+        items: [
+          {
+            title: 'AI included',
+            text: 'A new Brigade Cloud plan at $29 (€29) a month: 100 hours of cloud computer and $10 of AI credits a month, shared by the workspace, with no Claude or ChatGPT account to connect. Subscribe goes straight to Stripe Checkout, then to the dashboard. Teammates run on the included models: Claude Haiku 5.5, GPT-6 Luna, Gemini 3.8 Flash, GLM 5.3, Kimi K3.1 Pro and DeepSeek V4.1 Flash. Settings › Billing shows the credits left; once they are used up, work waits for the next period, with no overage charges.',
+            prs: [1144, 1147],
+          },
+          {
+            title: 'A free trial of Your own AI',
+            text: 'Signing up on the web now opens on two plans, Your own AI ($15 a month) and AI included, with your own computer still free. Your own AI starts with a 7-day free trial through Stripe Checkout, with 10 hours of cloud computer: if the hours run out first, cloud work waits until the trial ends, and the plan is charged only then, unless you cancel.',
+            prs: [1144],
+          },
+          {
+            title: 'GPT-6.3 Astra, Ultra and Persistent',
+            text: 'Codex teammates can run GPT-6.3 Astra, and on it the effort slider goes past Max to Ultra and Persistent. Teammates on Claude or on another model keep Max. Computers now run Codex 0.177.1 and Claude Code 2.1.341.',
+            prs: [1139, 1141],
+          },
+          {
+            title: 'Quote a message',
+            text: 'Select text in a message and choose Add to chat to quote it in your reply, or Ask in side chat to ask about it beside the thread while it keeps working.',
+            prs: [1142],
+          },
+        ],
+      },
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Getting started',
+            text: 'Every onboarding step shows, top left, who is signed in, their other workspaces and Sign out. Setting up a computer explains where your teammates work and what to keep awake, and the Windows setup no longer warns about an unsigned installer.',
+            prs: [1150, 1149, 1135],
+          },
+          {
+            title: 'Signing in to Claude and Codex',
+            text: 'A failed sign-in says why and offers Try again, or Get a new code for Codex, and a computer whose Claude Code install was left incomplete repairs it before signing in. On Windows, Brigade checks the computer’s Codex configuration before using the Codex login already on it.',
+            prs: [1171, 1174],
+          },
+          {
+            title: 'Files in a thread',
+            text: 'A library file a teammate names in a thread opens even after it was renamed or moved, and a ZIP opens on the list of files it holds, with Download ZIP.',
+            prs: [1140],
+          },
+          {
+            title: 'Inbox',
+            text: 'In progress now holds only mail being worked on. A sign-up’s code or link is done once the turn that got it ends, a thread declared done closes the conversations it still had, and the mail of a failed thread goes back to To do until the thread is tried again.',
+            prs: [1158],
+          },
+          {
+            title: 'Model changes in a thread',
+            text: 'A teammate whose first turn in a thread runs on another model or harness than its own is now marked too: “Now on GPT-6.3 Astra”.',
+            prs: [1170],
+          },
+        ],
+      },
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Turns that stopped',
+            text: 'A Claude Code turn that hears nothing within its start timeout is tried again on its own a minute later instead of failing. An update of a computer’s runner no longer stops a turn whose tool call was still running. A switch to another AI account, after a usage limit for example, no longer takes a thread back to an old conversation and forgets the work since. A turn whose model writes no answer, even when asked once more, fails saying so instead of ending with nothing to read.',
+            prs: [1161, 1162, 1146],
+          },
+          {
+            title: 'Approvals',
+            text: 'When a turn moves to a new session while a call waits for your approval, such as an email to send, the new session is told the call is still waiting and not to make it again, so a reply is far less likely to leave you two emails to approve.',
+            prs: [1159],
+          },
+          {
+            title: 'Cloud computers',
+            text: 'A cloud computer slow to wake up is waited for longer and its wake-up tried again, instead of being shown as down while it came up minutes later. Idle threads free their memory on the cloud computer, and a database read cut off by a server shutting down is tried again.',
+            prs: [1160, 1148, 1173],
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-11',
     version: '0.9.0',
     title: 'Tabs beside a thread, side chats and silent routines',

@@ -1000,6 +1000,32 @@ export function toolErrorText(error: unknown): string {
 }
 
 export function errorMessage(error: unknown): string {
+  // Read the bridge message before formatting the error. A path can include
+  // quotes, and neither the path nor the stack belongs in the recovery text.
+  let message = typeof error === 'string' ? error : (error as { message?: unknown } | null)?.message
+  if (
+    typeof message === 'string' &&
+    message.trimStart().startsWith('{') &&
+    message.includes('Codex app-server')
+  ) {
+    try {
+      message = JSON.parse(message).message
+    } catch {
+      // Plain text. Keep the original error below.
+    }
+  }
+  if (
+    typeof message === 'string' &&
+    /^Codex app-server thread\/(?:start|resume|fork) failed: failed to load configuration: /.test(
+      message,
+    )
+  ) {
+    const duplicate = /[/\\]config\.toml:(\d+):\d+: duplicate key/.exec(message)
+    if (duplicate)
+      return `Codex found a duplicate setting in config.toml at line ${duplicate[1]}. Keep only one definition and retry, or add ChatGPT separately in Settings → AI Accounts and make it the default.`
+    if (/[/\\]config\.toml: (?:invalid|incomplete) utf-8/i.test(message))
+      return 'Codex could not read config.toml. Save it as UTF-8 and retry, or add ChatGPT separately in Settings → AI Accounts and make it the default.'
+  }
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
   return JSON.stringify(error)

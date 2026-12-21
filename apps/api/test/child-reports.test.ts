@@ -445,3 +445,119 @@ test(
     assert.doesNotMatch(note!, /Which repository/)
   },
 )
+
+test('only a failed restore for an obsolete schedule alert returns to idle', { skip }, async () => {
+  const { dueChildren, settleOverdueChildren } = await import('../src/children.js')
+  const { wakeupMessageId } = await import('../src/wakeups.js')
+  for (const scenario of ['started', 'request', 'batched', 'unrelated', 'retrying', 'recovered']) {
+    const { parent, child } = await family()
+    const schedule = await prisma.schedule.create({
+      data: {
+        ...scope,
+        teammateId: cody.id,
+        title: 'Daily',
+        instructions: 'Check',
+        cron: '0 8 * * *',
+        timezone: 'UTC',
+        ownerMemberId: ids.member,
+        parentSessionId: parent.id,
+      },
+    })
+    const run = await prisma.session.update({
+      where: { id: child.id },
+      data: { origin: 'schedule', scheduleId: schedule.id },
+    })
+    const at = new Date(Date.now() - 60000).toISOString()
+    await noteChildEvents(run, [{ event: { type: 'error', message: 'Offline', at } }])
+    const wake = await prisma.wakeup.findFirstOrThrow({
+      where: { sessionId: parent.id, kind: 'report' },
+    })
+    await prisma.wakeup.update({ where: { id: wake.id }, data: { status: 'fired', firedAt: at } })
+    const alert = {
+      type: 'message.user',
+      memberId: null,
+      messageId: wakeupMessageId(wake.id),
+      text: wake.note,
+    }
+    const failure = {
+      type: 'error',
+      message:
+        "Could not put Riley's files for this thread back on this computer, so its turn did not start (Error: tar exited with null). Send a message to try again.",
+    }
+    const preparing = { type: 'raw', source: 'turn.preparing', value: { teammateId: riley.id } }
+    const sessionId = parent.id
+    async function history(...events: { type: string; [key: string]: unknown }[]) {
+      await prisma.sessionEvent.createMany({
+        data: events.map((event, i) => ({
+          ...scope,
+          sessionId,
+          seq: i + 1,
+          type: event.type,
+          at,
+          data: { ...event, at } as never,
+        })),
+      })
+      await prisma.session.update({
+        where: { id: sessionId },
+        data: { lastSeq: events.length, status: 'failed' },
+      })
+    }
+    async function status() {
+      await settleOverdueChildren(scope.workspaceId)
+      return (await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).status
+    }
+    switch (scenario) {
+      case 'started':
+        await history(alert, { type: 'turn.started' }, failure)
+        break
+      case 'request':
+        await history(
+          alert,
+          failure,
+          { type: 'message.user', memberId: ids.member, text: 'Another task' },
+          failure,
+        )
+        break
+      case 'batched':
+        await history(
+          { type: 'message.user', memberId: ids.member, text: 'Another task' },
+          alert,
+          failure,
+        )
+        break
+      case 'unrelated':
+        await history({ ...alert, messageId: 'wakeup-unrelated' }, failure)
+        break
+      case 'retrying':
+        await history(alert, { ...failure, retrying: true })
+        break
+      default:
+        await history(alert, preparing, { ...failure, retrying: true }, preparing, failure, {
+          ...preparing,
+          value: { done: true },
+        })
+    }
+    assert.equal(await status(), 'failed')
+    await noteChildEvents(run, [{ event: { type: 'message.user', at: new Date().toISOString() } }])
+    await handleChildCall(scoped(scope), scope, run, cody, {
+      name: 'report',
+      status: 'nothing',
+      summary: 'Nothing new',
+    })
+    await endTurn(run, 'Checked.')
+    if (scenario !== 'recovered') {
+      assert.equal(await status(), 'failed', scenario)
+      continue
+    }
+    // Another test's global sweep may already have claimed this workspace.
+    if (!(await dueChildren()).includes(scope.workspaceId)) {
+      assert.equal(
+        (await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).status,
+        'idle',
+      )
+    }
+    assert.equal(await status(), 'idle')
+    assert.equal(await prisma.sessionEvent.count({ where: { sessionId } }), 6)
+    assert.equal((await notes(parent)).length, 1)
+  }
+})

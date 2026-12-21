@@ -75,6 +75,8 @@ type Run = {
   stdin?: Readable
   /** Where stdout goes instead of the result, e.g. a file. Ended with it. */
   stdout?: Writable
+  /** Limit the time without input progress, including after EOF. */
+  stdinIdleTimeout?: number
   timeout?: number
 }
 
@@ -96,24 +98,49 @@ export function run(file: string, args: string[], options: Run = {}): Promise<Bu
     )
     const out: Buffer[] = []
     let err = ''
-    const timer = setTimeout(() => child.kill('SIGTERM'), options.timeout ?? GIT_TIMEOUT_MS)
+    const timeout = options.timeout ?? GIT_TIMEOUT_MS
+    let timeoutReason = ''
+    const expire = (reason: string) => {
+      if (!child.killed && child.kill('SIGTERM')) timeoutReason = reason
+    }
+    const timer = setTimeout(() => expire(`after ${timeout}ms`), timeout)
+    let idle: NodeJS.Timeout | undefined
+    const idleMs = options.stdinIdleTimeout
+    const progress = () => {
+      if (!idleMs) return
+      clearTimeout(idle)
+      idle = setTimeout(() => expire(`after ${idleMs}ms without input progress`), idleMs)
+    }
     if (options.stdout) child.stdout.pipe(options.stdout)
     else child.stdout.on('data', (d: Buffer) => out.push(d))
     child.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-20_000)))
     child.on('error', reject)
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
+      clearTimeout(idle)
+      options.stdin?.off('data', progress)
+      options.stdin?.destroy()
       clearTimeout(timer)
       if (code === 0) return resolve(Buffer.concat(out))
-      const message = (err.trim() || `${file} exited with ${code}`).replace(
-        /bgit_[\w.-]+/g,
-        '[token]',
-      )
+      // A signal leaves code null. Keep the reason even when tar wrote warnings first.
+      const stopped = timeoutReason
+        ? `${file} timed out ${timeoutReason}`
+        : signal
+          ? `${file} stopped by ${signal}`
+          : ''
+      const message = (
+        [stopped, err.trim()].filter(Boolean).join('\n') || `${file} exited with ${code}`
+      ).replace(/bgit_[\w.-]+/g, '[token]')
       reject(Object.assign(new Error(message), { code, stdout: Buffer.concat(out) }))
     })
     // A command that stops reading early is no failure of the writer's.
     child.stdin.on('error', () => undefined)
-    if (options.stdin) options.stdin.pipe(child.stdin)
-    else child.stdin.end(options.input)
+    if (options.stdin) {
+      options.stdin.pipe(child.stdin)
+      if (idleMs) {
+        progress()
+        options.stdin.on('data', progress)
+      }
+    } else child.stdin.end(options.input)
   })
 }
 

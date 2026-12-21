@@ -340,6 +340,7 @@ describe('decisions', { skip: !database && 'no database answers' }, () => {
         ['brigade-design-systems', true, false],
         ['brigade-previews', true, false],
         ['brigade-teach', true, false],
+        ['brigade-workflows', true, false],
       ],
     )
     assert.match(on[0]!.instructions ?? '', /## The status line/)

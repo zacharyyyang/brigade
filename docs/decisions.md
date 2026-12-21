@@ -293,6 +293,15 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   runs a generic Ubuntu bootstrap (`apps/api/src/cloud-bootstrap.ts`): a `brigade` user, Node.js and the runner in
   `/opt/brigade` from the API's own bundle (`pnpm --filter @brigade/runner bundle`), a one-time link code, and a
   systemd service. The runner's token stays in `/home/brigade` (mode 700).
+- **Cloud snapshots skip Node dependencies.** On a new Boat VM, including a replacement, bootstrap
+  makes a copy of `/etc/skel` for teammate users only. Its `~/.boatignore` excludes `/threads/**/node_modules/`
+  and `/.local/share/pnpm/store/`. These trees can add hundreds of thousands of paths per install and
+  leave deletion records in incremental snapshots after cleanup. They still share a filesystem for hard
+  links. After a cold resume the directories can still exist but be empty. Previews and user services
+  should check for the files they need and reinstall missing dependencies on startup. The runner
+  never runs project install scripts just because the computer woke up.
+  Keep the rules out of setup updates on existing VMs. In a fork test, excluding a previously saved
+  path brought back the old contents on restore. The rules prevent new entries and do not compact history.
 - **Teammate Linux users.** On the workspace computer each teammate runs as `bt-<id>` with a private home; its threads
   live in `~/threads/<thread>`. The runner may only call a small root helper (`/usr/local/sbin/brigade-teammate`) and
   run commands as teammate users. Account logins live in `/var/lib/brigade/accounts`. A Claude account's token stays

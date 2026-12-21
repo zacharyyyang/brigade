@@ -12,9 +12,18 @@ import {
 import { useApi, type Account } from '@/lib/api'
 
 /** An endpoint's models, as picker entries: the endpoint's own id, and which endpoint it is. */
-export function endpointModels(accounts: Account[] | undefined): HarnessModel[] {
+export function endpointModels(
+  accounts: Account[] | undefined,
+  computerId?: string,
+): HarnessModel[] {
   return (accounts ?? [])
-    .filter((a) => a.provider === 'endpoint' && a.endpoint && a.status !== 'signing_in')
+    .filter(
+      (a) =>
+        a.provider === 'endpoint' &&
+        a.endpoint &&
+        (a.status === 'ready' || a.status === 'unverified') &&
+        (computerId === undefined || a.computer.id === computerId),
+    )
     .flatMap((a) =>
       a.endpoint!.models.map((model) => ({
         id: endpointModel(a.id, model),
@@ -25,14 +34,14 @@ export function endpointModels(accounts: Account[] | undefined): HarnessModel[] 
 }
 
 /** The person's endpoints' models (the accounts they may use). */
-export function useEndpointModels(): HarnessModel[] {
+export function useEndpointModels(computerId?: string): HarnessModel[] {
   const accounts = useApi<Account[]>('/accounts')
-  return endpointModels(accounts.data)
+  return endpointModels(accounts.data, computerId)
 }
 
 /**
  * A harness's models to pick from: Pi's with the endpoints' after them, those on a login open to
- * the person (piRunsOn: with pi_api_keys alone, OpenRouter's and the endpoints').
+ * the person (piRunsOn: with either Pi flag, OpenRouter's and the endpoints').
  */
 export const pickableModels = (
   harness: TeammateHarness,
@@ -42,7 +51,3 @@ export const pickableModels = (
   harness === 'pi'
     ? [...HARNESS_MODELS.pi, ...endpoints].filter((m) => piRunsOn(features, loginOf('pi', m.id)))
     : HARNESS_MODELS[harness]
-
-/** Whether Pi's Default (PI_DEFAULT_MODEL, a Claude model) is open to the person. */
-export const piDefaultOpen = (features: readonly string[] | undefined) =>
-  piRunsOn(features, loginOf('pi', null))

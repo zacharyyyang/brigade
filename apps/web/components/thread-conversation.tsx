@@ -1192,6 +1192,7 @@ export function ThreadConversation({
   const threadPick: HarnessRun | null =
     t.harness && t.model ? { harness: t.harness as TeammateHarness, model: t.model } : null
   const model: ModelPick = {
+    computerId: t.computer.id,
     value: modelPicked ? modelPicked.value : threadPick,
     name: t.teammate.name,
     own,

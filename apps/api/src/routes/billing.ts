@@ -1,9 +1,10 @@
 import { BillingCheckout, type BillingResponse } from '@brigade/contracts'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { audit } from '../audit.js'
 import {
   TRIAL_PAYMENT_DUE,
+  type Tier,
   billingEnabled,
   entitles,
   hoursOfTier,
@@ -25,6 +26,30 @@ import { parseBody, requireRole, requireUser, requireWorkspace, type AppEnv } fr
 
 const billingPage = () => `${env.WEB_URL[0]}/app/billing`
 const pageOf = { billing: billingPage, onboarding: () => `${env.WEB_URL[0]}/onboarding` }
+
+/** Both paths measure a created Checkout. Only a confirmed subscription starts a trial. */
+async function checkout(
+  c: Context<AppEnv>,
+  choice: { from: keyof typeof pageOf; tier: Tier; trial: boolean },
+) {
+  if (!billingEnabled()) throw new HTTPException(409, { message: 'Billing is off on this server' })
+  const { scope, userId } = c.var
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } })
+  const url = await startCheckout({
+    workspaceId: scope.workspaceId,
+    user,
+    ...choice,
+    cancelUrl: pageOf[choice.from](),
+  })
+  await audit({
+    ...scope,
+    actor: { type: 'member', id: scope.memberId },
+    action: 'billing.checkout_started',
+    target: { type: 'workspace', id: scope.workspaceId },
+    track: choice,
+  })
+  return c.json({ url })
+}
 
 /** Settings › Billing: the workspace's plan, Checkout to subscribe, Stripe's portal to manage it. */
 export const billing = new Hono<AppEnv>()
@@ -82,43 +107,15 @@ export const billing = new Hono<AppEnv>()
     requireRole(c.var.scope, 'owner', 'admin')
     await requireSavedAccount(c.var.userId, 'Brigade Cloud')
     const { from, tier } = await parseBody(c.req.raw, BillingCheckout)
-    if (!billingEnabled())
-      throw new HTTPException(409, { message: 'Billing is off on this server' })
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: c.var.userId } })
-    const url = await startCheckout({
-      workspaceId: c.var.scope.workspaceId,
-      user,
-      from,
-      tier,
-      cancelUrl: pageOf[from](),
-    })
-    await audit({
-      ...c.var.scope,
-      actor: { type: 'member', id: c.var.scope.memberId },
-      action: 'billing.checkout_started',
-      target: { type: 'workspace', id: c.var.scope.workspaceId },
-      track: { from, tier },
-    })
-    return c.json({ url })
+    return checkout(c, { from, tier, trial: false })
   })
 
   /** A trial is a Starter Checkout. Only Stripe's confirmed subscription grants Cloud. */
   .post('/trial', async (c) => {
     requireRole(c.var.scope, 'owner', 'admin')
     await requireSavedAccount(c.var.userId, 'The free trial')
-    if (!billingEnabled())
-      throw new HTTPException(409, { message: 'Billing is off on this server' })
     const from = c.req.query('from') === 'billing' ? 'billing' : 'onboarding'
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: c.var.userId } })
-    const url = await startCheckout({
-      workspaceId: c.var.scope.workspaceId,
-      user,
-      from,
-      cancelUrl: pageOf[from](),
-      tier: 'starter',
-      trial: true,
-    })
-    return c.json({ url })
+    return checkout(c, { from, tier: 'starter', trial: true })
   })
 
   /**

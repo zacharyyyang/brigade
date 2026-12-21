@@ -117,6 +117,13 @@ export const BUILTIN_SKILLS: BuiltinSkillEntry[] = [
       'demonstration zip), and propose it as a skill of your own. Read when a message asks you to learn from a demonstration.',
     switchable: false,
   },
+  {
+    name: `${BUILTIN_SKILL_PREFIX}workflows`,
+    description:
+      'How to use Brigade schedules, event triggers, wake-ups, sub-threads/swarms, standalone threads, ' +
+      'big goals, library checklists, missions, playbooks and themes. Read before using any of these workflows.',
+    switchable: false,
+  },
 ]
 
 export const builtinSkillDescription = (name: string) =>

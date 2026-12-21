@@ -93,3 +93,41 @@ export class TurnTracker<M extends { done: boolean }, T extends { finished: bool
     }
   }
 }
+
+/** A retry starts without a new prompt. Only a successful finish on that same
+ * teammate settles the previous attempts. A gap can hide a different request. */
+export function recoveredErrors(
+  items: readonly {
+    kind: string
+    key: string
+    teammateId?: string
+    finishReason?: string
+    steeredTo?: string
+    side?: unknown
+  }[],
+) {
+  const recovered = new Set<string>()
+  const pending: string[] = []
+  let teammate: string | undefined
+  let started = false
+  for (const item of items) {
+    if (item.kind === 'gap' || (item.kind === 'user' && !item.steeredTo && !item.side)) {
+      pending.length = 0
+      teammate = undefined
+      started = false
+    } else if (item.kind === 'start') {
+      if (teammate && teammate !== item.teammateId) pending.length = 0
+      teammate = item.teammateId
+      started = true
+    } else if (item.kind === 'error') {
+      pending.push(item.key)
+      started = false
+    } else if (item.kind === 'turn') {
+      if (started && item.finishReason === 'stop') for (const key of pending) recovered.add(key)
+      pending.length = 0
+      teammate = undefined
+      started = false
+    }
+  }
+  return recovered
+}

@@ -83,6 +83,9 @@ const access = createAccessControl(defaultStatements)
 export const auth = betterAuth({
   baseURL: env.API_URL,
   basePath: '/api/auth',
+  // A spent Google callback has no state left to recover errorCallbackURL from.
+  // Better Auth's production default sends the browser to / on the API, which is a 404.
+  onAPIError: { errorURL: `${env.WEB_URL[0]}/sign-in` },
   secret: env.BETTER_AUTH_SECRET,
   trustedOrigins: env.WEB_URL,
   database: prismaAdapter(prisma, { provider: 'postgresql' }),

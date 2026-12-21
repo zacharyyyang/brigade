@@ -142,3 +142,30 @@ test('OpenRouter out of credits ends the turn as out of usage, not as a failure'
   assert.match(mapper.exhausted?.message ?? '', /Insufficient credits/)
   assert.equal(mapper.error, undefined)
 })
+
+test('old Pi specs cannot prepare subscription logins or mismatched accounts', async () => {
+  const { requirePiAccount } = await import('../src/harness/index.js')
+  const run = { harness: 'pi' as const, model: 'openrouter/z-ai/glm-5.3' }
+  requirePiAccount(run, account)
+  const endpoint = { ...account, provider: 'endpoint' as const, id: 'acc' }
+  const custom = { ...run, model: 'endpoint/acc/vendor/model' }
+  requirePiAccount(custom, endpoint)
+  assert.throws(
+    () => requirePiAccount(run, { ...endpoint, included: true }),
+    /Pi runs only OpenRouter/,
+  )
+  assert.throws(
+    () => requirePiAccount(custom, { ...endpoint, id: 'other' }),
+    /Pi runs only OpenRouter/,
+  )
+  assert.throws(
+    () => requirePiAccount(custom, { ...account, included: true }),
+    /Pi runs only OpenRouter/,
+  )
+  for (const provider of ['claude_code', 'codex', 'endpoint'] as const) {
+    assert.throws(() => requirePiAccount(run, { ...account, provider }), /Pi runs only OpenRouter/)
+  }
+  for (const model of [null, 'gpt-6.1-sol', 'claude-sonnet-5-5', 'endpoint/acc/foo']) {
+    assert.throws(() => requirePiAccount({ ...run, model }, account), /Pi runs only OpenRouter/)
+  }
+})

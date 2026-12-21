@@ -99,7 +99,10 @@ export function objectPrismaClient(
  * An error of a connection the database (or Hyperdrive in front of it) closed, rather than of
  * the query: Postgres's connection exceptions (class 08, as Hyperdrive's 08006 "Connection to the
  * origin database was lost"), an administrator's shutdown (57P01), a reset socket, or node-postgres
- * finding the socket gone ("Connection terminated unexpectedly").
+ * finding the socket gone ("Connection terminated unexpectedly"). Hyperdrive also reports its own
+ * dropped links as 58000 (system_error) "Egress connection severed outside of Hyperdrive" or "Node
+ * shutting down.": only those messages, since 58000 is also Postgres's code for a server-side I/O
+ * failure that another connection would meet again.
  */
 export function isDeadConnection(error: unknown) {
   if (!(error instanceof Error)) return false
@@ -109,6 +112,8 @@ export function isDeadConnection(error: unknown) {
     (/^08/.test(code) || ['57P01', 'ECONNRESET', 'EPIPE'].includes(code))
   )
     return true
+  if (code === '58000')
+    return /egress connection severed outside of hyperdrive|node shutting down/i.test(error.message)
   return /connection terminated|not queryable|client was closed|connection to the origin database was lost/i.test(
     error.message,
   )

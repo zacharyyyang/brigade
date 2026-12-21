@@ -359,7 +359,14 @@ async function provision(computer: { id: string; organizationId: string; workspa
     workspaceId: computer.workspaceId,
     computerId: computer.id,
   })
-  const result = await provider!.exec(ref, bootstrapScript({ apiUrl: env.API_URL, code }))
+  const result = await provider!.exec(
+    ref,
+    bootstrapScript({
+      apiUrl: env.API_URL,
+      code,
+      snapshotIgnoreFile: provider!.snapshotIgnoreFile,
+    }),
+  )
   if (result.exitCode !== 0)
     throw new Error(`runner install failed (${result.exitCode}): ${result.stderr.slice(-2000)}`)
   await audit({

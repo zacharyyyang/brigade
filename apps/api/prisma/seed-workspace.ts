@@ -845,6 +845,60 @@ export async function seedWorkspace(
     },
   })
 
+  // Waits on a browser-action ticket with links so the preview shows links opening the teammate's browser.
+  const browserSignInRequest = `req_${id()}`
+  const browserSignInAsks = [
+    {
+      id: 'sign-in',
+      type: 'action',
+      title:
+        'Sign in to [App Store Connect](https://appstoreconnect.apple.com) in the open browser',
+      steps: [
+        'Finish Apple ID sign-in and 2FA at `https://appstoreconnect.apple.com`',
+        'Once the dashboard loads, hand control back',
+      ],
+      browser: true,
+    },
+  ]
+  const browserSignIn = await thread({
+    title: 'Check launch crash report in App Store Connect',
+    teammateId: riley.id,
+    member: ada,
+    accountId: adaAccount.id,
+    status: 'waiting',
+    startedAt: minutes(15),
+    projectId: website.id,
+    events: turn(
+      riley.id,
+      adaAccount.id,
+      'Check the latest launch crash report in App Store Connect.',
+      ada.id,
+      [
+        {
+          type: 'ticket.opened',
+          requestId: browserSignInRequest,
+          title: 'Check launch crash report in App Store Connect',
+          asks: browserSignInAsks,
+        },
+      ],
+    ),
+  })
+  await prisma.ticket.create({
+    data: {
+      ...inWorkspace,
+      sessionId: browserSignIn.id,
+      type: 'request',
+      title: 'Riley: Check launch crash report in App Store Connect',
+      payload: {
+        source: 'harness',
+        teammateId: riley.id,
+        requestId: browserSignInRequest,
+        asks: browserSignInAsks,
+      },
+      createdAt: minutes(15),
+    },
+  })
+
   // Waits on a question the harness asked.
   const questionId = `q_${id()}`
   const questions = [

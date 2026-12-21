@@ -26,7 +26,7 @@ export type MemorySnapshot = {
 }
 
 /** A core past its budget by this much before a tidy run fixes it: the rest is put in a file. */
-const OVERFLOW = 1.5
+const OVERFLOW = 1.2
 export const EARLIER_CORE = 'Earlier core lines'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -156,19 +156,36 @@ export const topicPath = (folder: string, topic: LayeredTopic) =>
   `${MEMORY_DIR}/${folder}/${topic.slug}.md`
 
 /**
+ * Format a topic description for the instructions index: strips redundant leading "Read when " /
+ * "Read before " phrasing (already stated in the index header), and only truncates when a caller
+ * passes `maxChars` (used on Antigravity only if AGENTS.md would otherwise exceed its 24 KB cap).
+ */
+function topicIndexDesc(description: string, maxChars?: number): string {
+  const trimmed = description.replace(/\.$/, '').replace(/^Read (?:when|before) /i, '')
+  if (!maxChars || trimmed.length <= maxChars) return trimmed
+  return `${trimmed.slice(0, maxChars - 1).replace(/\s+\S*$/, '')}…`
+}
+
+/**
  * A memory's section of the instructions file: its core, dated, then its
  * topics, each a file under `workDir` to read when the work touches it.
  */
-export function memorySection(memory: LayeredMemory, workDir: string, folder: string) {
+export function memorySection(
+  memory: LayeredMemory,
+  workDir: string,
+  folder: string,
+  maxTopicDescChars?: number,
+) {
   const lines = memory.core.map(bullet)
   if (memory.topics.length) {
     if (lines.length) lines.push('')
+    const base = workDir ? `${workDir}/${MEMORY_DIR}/${folder}` : `${MEMORY_DIR}/${folder}`
     lines.push(
-      'Topics, each in its own file: read one before work it bears on.',
+      `Topics in \`${base}/\` (read before work they bear on):`,
       ...memory.topics.map((t) => {
-        const about = t.description ? `: ${t.description.replace(/\.$/, '')}` : ''
-        const size = `${t.lines.length} line${t.lines.length === 1 ? '' : 's'}${t.newest ? `, newest ${t.newest}` : ''}`
-        return `- ${t.name}${about} (${size}): \`${workDir}/${topicPath(folder, t)}\``
+        const about = t.description ? `: ${topicIndexDesc(t.description, maxTopicDescChars)}` : ''
+        const size = `${t.lines.length}L${t.newest ? `, ${t.newest}` : ''}`
+        return `- ${t.name}${about} (${size}): \`${t.slug}.md\``
       }),
     )
   }

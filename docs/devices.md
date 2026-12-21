@@ -87,6 +87,18 @@ AVDs are not listed, and `device_open` refuses to boot one with that reason.
   holds a relay candidate (with TURN) or a server-reflexive one (STUN only), rather than waiting for
   ICE gathering to complete, which often took the full 2–4 s wait.
 
+  The input channel recovers from a runner that drops its connection to the API (a `1006`, a
+  deploy) while the WebRTC video goes on: the API forgets the streams relayed to that runner and
+  tells their dashboards (`device.input.closed`), also when it forgets a runner itself
+  (`WorkspaceHub.dropRunner`) or when the runner's new connection says hello before the old one's
+  close reached the hub (`takeOver`); the runner closes its own sockets to the hub
+  (`DeviceManager.connectionLost`), else they pile up to `serve-sim`'s limit of HID clients per
+  simulator. The dashboard opens a new channel again and again with a capped backoff (2 s doubling
+  to 30 s, `apps/web/lib/device-input-reconnect.ts`), none while the computer is offline, and at
+  once when it is back online; its error bar also offers **Reconnect**. The hub's stderr goes to the
+  runner's log (`[device-hub] …`, at most 30 lines a minute), leaving out any line that holds its
+  session token or TURN credentials or names a token, credential or password.
+
 ### Per-session `agent-device` launcher (`apps/runner/src/devices/agent-shim.ts`)
 
 When a teammate calls `device_open`, `DeviceManager` writes a `0600` per-session config pointing

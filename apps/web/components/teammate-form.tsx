@@ -161,15 +161,6 @@ export function TeammateForm({
             while it works.
           </p>
         )}
-        {harness === 'pi' && (
-          <p className="flex items-start gap-1.5 text-xs text-warning">
-            <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-            Pi runs on the same Claude and ChatGPT accounts as your other teammates. Those providers
-            don’t allow other apps to use these logins and may suspend the account. Its OpenRouter
-            models run on an OpenRouter key instead, which you add under Accounts. Pi has no
-            sub-agents and can’t answer a message on the side while it works.
-          </p>
-        )}
       </div>
       {sharedBrowsersOn && (grantedProfiles.length > 0 || defaultBrowserProfileId) && (
         <div className="flex flex-col gap-2">

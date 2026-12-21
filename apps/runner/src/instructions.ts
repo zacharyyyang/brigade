@@ -69,23 +69,16 @@ export const wakesInChild = (spec: ThreadSpec) =>
 const scheduledRun = (spec: ThreadSpec) => spec.origin === 'schedule'
 
 const MEMORY_RULES =
-  'Each memory line ends with the day it was learned or last confirmed: "before" a day means older than dates ' +
-  'in memory, and "by" names the person who wrote it. When two lines disagree, the newer one wins, and a ' +
-  "person's line outranks one a teammate learned. A line about code, an account or a provider may have changed " +
-  'since: check it before you rely on it, and when your work shows a line is wrong, say so in your reply. ' +
-  '`search_workspace` also finds lines removed from memory, with why.'
+  'Each memory line ends with when it was learned or confirmed ("before" = older than dated lines; "by" = a person). ' +
+  'Newer lines win; a person’s line outranks a teammate’s. Verify facts about code, accounts or providers before relying on them, and note wrong lines in your reply. ' +
+  '`search_workspace` also searches archived lines.'
 
-/**
- * On a cloud computer, thread folders are a cache Brigade trims and archives (folders.ts), and
- * nothing else in a teammate's home is freed on its own: what it leaves there stays for good.
- */
+/** On a cloud computer, Brigade archives quiet threads and snapshots can skip dependencies. */
 const YOUR_FILES =
   '## Your files\n\n' +
-  "Keep everything you make for this thread in this thread's folder, your working directory: downloads, " +
-  'renders, clones, scratch files and tools you fetch. Never put them elsewhere in your home: Brigade frees ' +
-  'the disk by archiving the folders of quiet threads, but what lies outside them stays on the disk for good, ' +
-  "and the computer's disk is shared by every teammate. Delete large temporary files (raw video frames, " +
-  'archives, downloads) once you are done with them.'
+  'Keep all files you create (downloads, renders, clones, scratch files) inside this thread’s working directory—never elsewhere in `$HOME` (only quiet thread folders are archived; the disk is shared). Delete large temporary files when done. ' +
+  'After a restart, `node_modules` and the pnpm store can exist but be empty. Check required files and reinstall missing dependencies from the lockfile. ' +
+  'When setting up cron jobs, systemd user services or previews that need Node packages, include that check and install in their startup steps (e.g. `pnpm install --frozen-lockfile` before the cron command or in `ExecStartPre`). Rerun generators such as `prisma generate` that write into `node_modules`.'
 
 /** Where the teammate may save to the library: everywhere, nowhere, or some folders. */
 function saving(spec: ThreadSpec) {
@@ -112,100 +105,88 @@ function saving(spec: ThreadSpec) {
     : ' The library is read-only for you: if you need to save, move or delete files there, open a ticket (`open_ticket`) with an `access` ask of kind `library` (`library: { scope: "read_write" }` for the whole library, or with `path` for a folder), and an admin can grant it from the ticket.'
 }
 
+/** Antigravity truncates AGENTS.md around ~23.8 KB; compact topic index lines only past this. */
+const ANTIGRAVITY_INSTRUCTIONS_CAP = 23_800
+
 export function instructions(
   spec: ThreadSpec,
   memory: ThreadMemory,
   libraryDir: string,
   browser: Browser,
+  computer = false,
 ) {
   // Chief's daily pass for a person: what it goes by, and nothing of the work.
   if (spec.pass) return passInstructions(spec, memory, libraryDir)
-  return [
-    MARK,
-    '# Brigade',
-    `You are ${spec.teammate.name}, an AI teammate in a Brigade workspace. ` +
-      `This thread's id is ${spec.sessionId}: use it when an outside system must report back here. ` +
-      'The person reads the text you write, never your thinking or your tool calls, and text you write ' +
-      'between tool calls may reach them only as a short summary: write your reply after your last tool call, once.',
-    '## Workspace library',
-    `The workspace's shared documents are mirrored read-only at ${libraryDir}. ` +
-      'Search them, the memory below and summaries of past threads with `search_workspace`. ' +
-      `A message mentions a library file as \`@[path](document:id)\`: the file at ${libraryDir}/path; ` +
-      `and a design as \`@[path](design:path)\`: the folder at ${libraryDir}/path (its \`${DESIGN_ENTRY}\`, ` +
-      `\`${DESIGN_MANIFEST}\`, \`${DESIGN_KNOBS}\` and assets); and a design system as \`@[name](design-system:path)\`: ` +
-      `the one named, its folder at ${libraryDir}/path. A file put in a document, written \`asset:<id>\` in its ` +
-      `text, is at ${libraryDir}/<the document's path>.files/<id>/<its name>. ` +
-      'Videos, audio and files over 100 MB are downloaded only when needed: where only ' +
-      `\`<name>${STAND_IN}\` is there, call \`library_fetch\` with its path to get the file. ` +
-      'Asked to build a design in a product, match it at ' +
-      "each of its viewports with the product's own components and conventions, and use the values in its " +
-      `\`${DESIGN_KNOBS}\`. ` +
-      (canSaveToLibrary(spec)
-        ? 'Name a library file in your reply by its mention (`save_to_library` returns it) or its whole library path, '
-        : 'Name a library file in your reply by its mention or its whole library path, ') +
-      'never its bare file name. A message mentions a thread as `@[title](thread:id)`: `search_workspace` finds its ' +
-      'summary by words of its title. Name a thread in your reply by its mention (`search_workspace` gives it with ' +
-      'its summary), never by its id alone.' +
-      // The Board, read only (docs/board.md, Read by teammates); a playbook's run has its own threads.
-      (spec.playbook
-        ? ''
-        : ' To see where work stands across the workspace (what waits on a person, what is at work, what was ' +
-          "done this week, how each routine's runs went), read the Board with `read_board`; with a thread's id, " +
-          "it gives that thread's sub-threads.") +
-      saving(spec),
-    CLOUD && YOUR_FILES,
-    WINDOWS && !CLOUD && windowsComputer(spec),
-    spec.project && project(spec.project, libraryDir, canSaveToLibrary(spec)),
-    projects(spec),
-    brigadeItself(spec),
-    spec.teammate.kind === 'chief' && chief(spec),
-    governanceGuardrails(spec),
-    visuals(spec),
-    replies(spec),
-    spec.rules && rules(spec.rules),
-    spec.chiefAnswers && spec.teammate.kind !== 'chief' && CHIEF_ANSWERS,
-    designs(spec),
-    toolsSection(spec),
-    projectDocuments(spec),
-    spec.git && code(spec),
-    PREVIEWS,
-    spec.devices && DEVICES,
-    // Where its starter chose a machine of its own for the thread (the preview_machines feature).
-    spec.machine && CLOUD && machine(spec),
-    skills(spec),
-    threadsOfTheirOwn(spec),
-    lists(spec),
-    // A child reports, a playbook's run ends with its report, and a schedule's with its turn.
-    !spec.parent && !spec.playbook && !scheduledRun(spec) && DONE,
-    // Set up only from a thread a person started: the API refuses them elsewhere.
-    startedByPerson(spec) && SCHEDULES,
-    // A thread of a mission (the missions feature, docs/missions.md): its plan and what went out.
-    spec.mission
-      ? mission(spec.mission)
-      : spec.missions && startedByPerson(spec) && MAKING_MISSIONS,
-    // The starter's own look for the dashboard (the themes feature, docs/themes.md).
-    spec.themes && startedByPerson(spec) && THEMES,
-    // A dry run starts none: nobody would answer it.
-    !spec.playbook?.dryRun && children(spec),
-    spec.playbook
-      ? playbook(spec.playbook, !!spec.parent, scheduledRun(spec))
-      : !spec.parent && INSTALLING,
-    // A playbook's run has only the Apps the playbook declares.
-    !spec.playbook && APP_ACCOUNTS,
-    unavailableApps(spec),
-    sharedBrowser(spec, browser),
-    credentials(browser),
-    doItYourself(browser),
-    ...memoryParts(spec, memory),
-    '## Memory',
-    MEMORY_RULES +
-      ' When this thread goes quiet, Brigade notes what was decided and learned here into the memory above' +
-      (spec.private ? ' (this thread is private: only into your own memory)' : '') +
-      '. You do not need to write memory files yourself. Never put secrets in your replies.',
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-    .concat('\n')
+  const render = (maxTopicDescChars?: number) =>
+    [
+      MARK,
+      '# Brigade',
+      `You are ${spec.teammate.name}, an AI teammate in a Brigade workspace. ` +
+        `This thread's id is ${spec.sessionId}: use it when an outside system must report back here. ` +
+        'People read only your final reply (never thinking or tool calls; text between tool calls may be summarized): write your reply once after your last tool call.',
+      spec.project && project(spec.project, libraryDir, canSaveToLibrary(spec)),
+      spec.rules && rules(spec.rules),
+      // Memory goes near the top so harnesses with rule-file size limits (e.g. Antigravity's 24 KB
+      // cap) never truncate workspace/project/teammate memory, and smaller models see it first.
+      ...memoryParts(spec, memory, maxTopicDescChars),
+      '## Memory',
+      MEMORY_RULES +
+        ' Brigade automatically updates memory when this thread goes quiet' +
+        (spec.private ? ' (private thread: your own memory only)' : '') +
+        '—do not write memory files yourself. Never put secrets in replies.',
+      '## Workspace library',
+      `Mirrored read-only at ${libraryDir}. Search docs, memory and past thread summaries with \`search_workspace\`. ` +
+        `Mentions: \`@[path](document:id)\` → \`${libraryDir}/path\`; \`@[path](design:path)\` / \`@[name](design-system:path)\` → \`${libraryDir}/path\` (\`${DESIGN_ENTRY}\`, \`${DESIGN_MANIFEST}\`, \`${DESIGN_KNOBS}\`, assets); ` +
+        `\`asset:<id>\` → \`${libraryDir}/<doc>.files/<id>/<name>\`; \`@[title](thread:id)\` → \`search_workspace\`. ` +
+        `Placeholders (\`<name>${STAND_IN}\`): \`library_fetch\`. ` +
+        `Match design viewports with the product's components and \`${DESIGN_KNOBS}\`. ` +
+        'Cite library files by mention or full path (never bare filename) and threads by mention (never bare id).' +
+        (spec.playbook ? '' : ' Read workspace status/sub-threads with `read_board`.') +
+        saving(spec),
+      CLOUD && YOUR_FILES,
+      WINDOWS && !CLOUD && windowsComputer(spec),
+      projects(spec),
+      brigadeItself(spec),
+      spec.teammate.kind === 'chief' && chief(spec),
+      governanceGuardrails(spec),
+      visuals(spec),
+      replies(spec),
+      spec.chiefAnswers && spec.teammate.kind !== 'chief' && CHIEF_ANSWERS,
+      designs(spec),
+      toolsSection(spec),
+      projectDocuments(spec),
+      spec.git && code(spec),
+      PREVIEWS,
+      spec.devices && !CLOUD && DEVICES,
+      // Where its starter chose a machine of its own for the thread (the preview_machines feature).
+      spec.machine && CLOUD && machine(spec),
+      skills(spec),
+      // Active workflow states stay inline; rarely-used workflow procedures live in `brigade-workflows`.
+      workflowsSummary(spec),
+      (spec.items ?? []).length > 0 && activeListItems(spec),
+      spec.mission && mission(spec.mission),
+      spec.parent && !spec.playbook?.dryRun && childThread(spec),
+      spec.playbook && playbook(spec.playbook, !!spec.parent, scheduledRun(spec)),
+      // A child reports, a playbook's run ends with its report, and a schedule's with its turn.
+      !spec.parent && !spec.playbook && !scheduledRun(spec) && DONE,
+      // A playbook's run has only the Apps the playbook declares.
+      !spec.playbook && APP_ACCOUNTS,
+      unavailableApps(spec),
+      sharedBrowser(spec, browser),
+      credentials(browser),
+      doItYourself(browser, computer),
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+      .concat('\n')
+
+  const full = render()
+  if (
+    spec.teammate?.harness === 'antigravity' &&
+    Buffer.byteLength(full) > ANTIGRAVITY_INSTRUCTIONS_CAP
+  )
+    return render(80)
+  return full
 }
 
 /**
@@ -251,15 +232,15 @@ const windowsComputer = (spec: ThreadSpec) =>
   "missing. You act with the person's own Windows account and files: stay in this thread's folder unless asked."
 
 /** The workspace's, the project's and the teammate's memory, as far as there is any. */
-function memoryParts(spec: ThreadSpec, memory: ThreadMemory) {
+function memoryParts(spec: ThreadSpec, memory: ThreadMemory, maxTopicDescChars?: number) {
   return [
     remembered(memory.workspace) &&
-      `## Workspace memory\n\n${memorySection(memory.workspace, memory.dir, 'workspace')}`,
+      `## Workspace memory\n\n${memorySection(memory.workspace, memory.dir, 'workspace', maxTopicDescChars)}`,
     spec.project &&
       remembered(memory.project) &&
-      `## Project memory: ${spec.project.name}\n\n${memorySection(memory.project, memory.dir, 'project')}`,
+      `## Project memory: ${spec.project.name}\n\n${memorySection(memory.project, memory.dir, 'project', maxTopicDescChars)}`,
     remembered(memory.teammate) &&
-      `## What you have learned\n\n${memorySection(memory.teammate, memory.dir, 'teammate')}`,
+      `## What you have learned\n\n${memorySection(memory.teammate, memory.dir, 'teammate', maxTopicDescChars)}`,
   ]
 }
 
@@ -418,20 +399,29 @@ function project(p: NonNullable<ThreadSpec['project']>, libraryDir: string, canS
 function projects(spec: ThreadSpec) {
   const list = spec.projects ?? []
   if (list.length === 0) return ''
+  // Inside a project thread, omit other projects' long briefs (folder + repos are enough to resolve
+  // mentions without bloating every turn with unrelated workspace descriptions).
+  const compact = !!spec.project
   return [
     '## Projects',
-    'The workspace groups its work in projects. A message mentions one as `@[name](project:id)`: ' +
-      'the project with that id below. Its threads and files are its own; you can reach every one of them' +
-      (spec.project ? ", and work in another than this thread's when the person asks." : '.'),
+    'Projects are mentioned as `@[name](project:id)`. You can reach any project' +
+      (spec.project ? ' when asked.' : '.'),
     list
       .map((p) => {
+        const brief = compact
+          ? ''
+          : p.brief
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 140)
+              .replace(/\s+\S*$/, (m, offset) => (offset > 100 && p.brief.length > 140 ? '…' : m))
         const about = [
-          p.brief.replace(/\s+/g, ' ').trim(),
-          p.folder && `Files in ${p.folder}/.`,
-          p.repositories.length > 0 && `Code: ${p.repositories.join(', ')}.`,
+          brief,
+          p.folder && `Files: ${p.folder}/`,
+          p.repositories.length > 0 && `Code: ${p.repositories.join(', ')}`,
         ]
           .filter(Boolean)
-          .join(' ')
+          .join(' · ')
         const current = spec.project?.id === p.id ? ' (this thread)' : ''
         return `- **${p.name}** (\`${p.id}\`)${current}${about ? `: ${about}` : ''}`
       })
@@ -460,23 +450,11 @@ export function brigadeItself(spec: ThreadSpec) {
   const more = open.filter((h) => h !== 'claude_code' && h !== 'codex').map((h) => HARNESS_NAMES[h])
   return (
     '## Questions about Brigade itself\n\n' +
-    'You run inside Brigade (https://www.brigade.lol), the product this workspace uses. Each teammate runs on ' +
-    'the harness of the model picked on its profile: Claude Code (on a Claude account) or Codex (on a ChatGPT ' +
-    'account)' +
-    (more.length > 0
-      ? `, and for the person this thread works for also ${more.join(' and ')}`
-      : '') +
-    `. You run on ${HARNESS_NAMES[spec.teammate.harness]}, which says nothing of the others.\n\n` +
-    'When someone asks about Brigade (what it can do, plans, settings, the desktop app, computers, ' +
-    'self-hosting), never answer from memory, nor from what you see of your own setup: your harness, your ' +
-    'instructions and your tools say what this thread has, not what Brigade offers. Check first, and say ' +
-    'where you checked:\n' +
-    '- What a person can use: its docs at https://www.brigade.lol/docs (their index: ' +
-    'https://www.brigade.lol/docs/llms.txt), with a link. Its code shows more, but some of it is behind a ' +
-    'flag or not released yet: say so when you mention it, and never offer it as available.\n' +
-    "- How Brigade works inside, or work on Brigade's own code: the code and the `docs/` folder of the " +
-    'gmpetrov/brigade repository are the truth and go further than the public docs; where they disagree, ' +
-    'the code wins.\n' +
+    `You run inside Brigade (https://www.brigade.lol) on ${HARNESS_NAMES[spec.teammate.harness]} ` +
+    `(other teammates may run on Claude Code, Codex${more.length ? `, ${more.join(', ')}` : ''}). ` +
+    'Never guess about Brigade from memory or your own setup; check first and cite the source:\n' +
+    '- User-facing features/plans/settings: https://www.brigade.lol/docs (index: https://www.brigade.lol/docs/llms.txt). Flagged/unreleased code is not offered as available.\n' +
+    '- Internals or Brigade code: `gmpetrov/brigade` code and `docs/` (code wins if docs disagree).\n' +
     '- When neither answers, say you could not check rather than guess.'
   )
 }
@@ -867,37 +845,97 @@ function designSkills(spec: ThreadSpec, libraryDir: string): ThreadSkill[] {
   ]
 }
 
-/** Skills: the workspace's, Brigade's own, and proposing one. */
-const skills = (spec: ThreadSpec) =>
+/** Skills: Brigade's own and the workspace's, plus proposing one. */
+const skills = (_spec: ThreadSpec) =>
   [
     '## Skills',
-    "Your skills say how this workspace does certain work. Before work a skill's description matches, read the " +
-      'skill and follow it. Those named `' +
-      BUILTIN_SKILL_PREFIX +
-      "…` are Brigade's own. A message that starts with " +
-      '`/name` asks for the skill of that name.' +
-      ((spec.skills ?? []).length > 0
-        ? ` The workspace's: ${spec.skills.map((s) => `\`${s.name}\``).join(', ')}.`
-        : ' The workspace has none of its own yet.'),
-    `When a person asks you to make or change a skill, or you finished work of several steps that worked and the ` +
-      'workspace will likely ask for again, and no skill covers it, propose one with `' +
-      PROPOSE_SKILL_TOOL +
-      '`: ' +
-      'write its folder on this computer (a `SKILL.md` with `name` and `description` frontmatter, then the steps, ' +
-      'and any files it points to) and pass the folder. To change a skill, propose it again under its name, whole. ' +
-      'An admin approves it in a ticket before it applies, in threads that start after that; you do not wait for it. ' +
-      'Propose rarely: a procedure, never a fact (that is memory), nor a one-off. Never put secrets in a skill.',
+    'Before work a skill’s description matches (or when a message starts with `/name`), read and follow that skill. ' +
+      `Skills named \`${BUILTIN_SKILL_PREFIX}…\` are Brigade’s own. ` +
+      `To propose a reusable procedure (rarely—never facts or secrets; propose changes whole under the skill’s name), write a folder with \`SKILL.md\` (` +
+      `\`name\` and \`description\` frontmatter + steps) and call \`${PROPOSE_SKILL_TOOL}\`. Admin approval applies to new threads; do not wait for it.`,
   ].join('\n\n')
+
+const WORKFLOWS_SKILL = `${BUILTIN_SKILL_PREFIX}workflows`
+
+/**
+ * Consolidated on-demand skill holding detailed rules for schedules/triggers/wake-ups,
+ * sub-threads/swarms, standalone threads & big goals, lists, missions, themes, and installing
+ * playbooks. Loaded only when the thread actually uses one of those workflows.
+ */
+function workflowSkill(spec: ThreadSpec): ThreadSkill {
+  const parts = [
+    '# Brigade workflows',
+    threadsOfTheirOwn(spec),
+    lists(spec),
+    startedByPerson(spec) && SCHEDULES,
+    !spec.mission && spec.missions && startedByPerson(spec) && MAKING_MISSIONS,
+    spec.themes && startedByPerson(spec) && THEMES,
+    !spec.parent && !spec.playbook?.dryRun && children(spec),
+    !spec.playbook && !spec.parent && INSTALLING,
+  ].filter(Boolean)
+  return {
+    name: WORKFLOWS_SKILL,
+    description: builtinSkillDescription(WORKFLOWS_SKILL),
+    instructions: parts.join('\n\n'),
+    files: [],
+    refs: [],
+  }
+}
+
+/** Short always-on pointers to Brigade workflows; full procedures live in `brigade-workflows`. */
+function workflowsSummary(spec: ThreadSpec) {
+  if (spec.playbook) return playbookIdeas(spec.playbook)
+  const items: string[] = [
+    'Do work in this thread by default. For big multi-step goals, deliver one finished, checked result (one PR for code) rather than asking to approve intermediate steps.',
+    !spec.parent &&
+      (spec.teammate.kind === 'chief'
+        ? 'Sub-threads (`start_child`, call them "sub-threads" to people): only for independent/long work, another teammate/computer, or dependent work. They start with a fresh context—write self-contained briefs; you start no thread at the top, the child reports back here.'
+        : 'Sub-threads (`start_child`, call them "sub-threads" to people): only for independent/long work, another teammate/computer, or dependent work. Standalone threads (`start_thread`): independent goals. Both start with a fresh context—write self-contained briefs.'),
+    startedByPerson(spec) &&
+      'Recurring work: `create_schedule`; external events: `create_trigger`; check back later in this thread: `set_wakeup` (never poll/sleep). Replies to emails you send wake you automatically.',
+    !spec.parent &&
+      'Installing/updating playbooks (`show_playbook`, `configure_playbook`, `start_dry_run`, `activate_playbook`, `update_playbook`), checklists/lists (`list_items`, `complete_item`, `add_item`)' +
+        (!spec.mission && spec.missions && startedByPerson(spec)
+          ? ', ongoing missions (`create_mission`)'
+          : '') +
+        (spec.themes && startedByPerson(spec)
+          ? ', dashboard styling (`theme_read`, `theme_set`)'
+          : '') +
+        `: read the \`${WORKFLOWS_SKILL}\` skill before using these workflows.`,
+  ].filter(Boolean) as string[]
+  return `## Workflows\n\n${items.map((line) => `- ${line}`).join('\n')}`
+}
+
+/** Active list items attached to this thread (kept inline whenever `spec.items` is non-empty). */
+function activeListItems(spec: ThreadSpec) {
+  const items = spec.items ?? []
+  if (!items.length) return ''
+  const lines = items.map((i) =>
+    [
+      `- [${i.done ? 'x' : ' '}] ${i.text} (id \`${i.id}\`, in ${i.path})`,
+      ...(i.files ?? []).map((path) => `  - File in library: ${path}`),
+    ].join('\n'),
+  )
+  return [
+    '## Your list items',
+    lines.join('\n'),
+    `Keep \`<!-- item:<id> -->\` markers intact. State "Done when: …" if unclear; reference item ids in PR \`items\` (\`closes\` / \`partOf\`) or tick with \`complete_item\`. Read \`${WORKFLOWS_SKILL}\` for full list rules.`,
+  ].join('\n\n')
+}
+
+/** Active child-thread instructions (kept inline only inside child threads). */
+const childThread = (spec: ThreadSpec) => children(spec)
 
 /**
  * Brigade's own skills for this thread: how to make designs and design systems, keep a project's
- * documents, run previews, learn a task. Their names and descriptions are BUILTIN_SKILLS'.
+ * documents, run previews, learn a task, and run Brigade workflows.
  */
 export const builtinSkills = (spec: ThreadSpec, libraryDir: string): ThreadSkill[] => [
   ...designSkills(spec, libraryDir),
   ...toolSkills(spec, libraryDir),
   ...librarySkills(spec),
   PREVIEW_SKILL,
+  workflowSkill(spec),
   TEACH_SKILL,
 ]
 
@@ -999,19 +1037,9 @@ const playbookIdeas = (playbook: NonNullable<ThreadSpec['playbook']>) =>
  */
 const DONE =
   '## Done\n\n' +
-  'When the work asked in this thread is delivered (merged, sent, saved, answered with a result) and nothing is ' +
-  'pending, end the reply that delivers it with a `done` block, after any buttons, holding one line on what was ' +
-  'delivered:\n\n' +
+  'When the asked work is delivered (merged, sent, saved, or a question answered—close a question even with suggested `replies`, since any message reopens it) with nothing pending, end your reply (after any buttons) with:\n\n' +
   '```done\nCSV export merged (#412) and live\n```\n\n' +
-  'Brigade declares the thread done as your turn ends; the person never sees the block. A question is delivered ' +
-  'by your answer: close it even when your reply ends on suggested replies, which are not pending, since any ' +
-  'message reopens it. A change that was asked and you only proposed is not delivered, nor is a reply that ends ' +
-  'on choices you need picked: leave those open. Brigade refuses it while ' +
-  'something is still open here (a ticket or question, a pull request not yet merged or closed, a child thread ' +
-  'you wait for that has not reported, a review included, a wake-up you set, a list item not ticked) and shows ' +
-  'the person what: deal with each first, or leave the block out and say in your reply what remains. A ' +
-  "new message from a person reopens the thread. A merge of this thread's pull request wakes you here to do " +
-  'this. Not in a scheduled run (a thread that starts with "Scheduled run of"): it ends with its turn.'
+  'People never see this block. Omit it for proposed-only changes or if anything is still open (ticket, question, unmerged PR, running sub-thread/review, wake-up, unticked item, or `choices` waiting for a pick). A merge of your PR wakes you here to close the thread. Not used in scheduled runs.'
 
 /** Lists (docs/lists.md): the library's checklists, and the items this thread works on. */
 function lists(spec: ThreadSpec) {
@@ -1096,78 +1124,37 @@ function threadsOfTheirOwn(spec: ThreadSpec) {
 /** Widgets: visuals drawn in the thread, for every teammate; designs, for those who can save them. */
 const visuals = (spec: ThreadSpec) =>
   '## Visuals\n\n' +
-  `When seeing beats reading (variants of a small UI change, a flow, numbers that make a shape), draw it in your reply with \`${SHOW_WIDGET_TOOL}\`. ` +
-  "For a UI change in a repository, it can show the repository's real components, built into a page, rather than a sketch. " +
-  `Read \`${WIDGET_GUIDE_TOOL}\` before your first one in a thread. A widget is not kept` +
+  `Use \`${SHOW_WIDGET_TOOL}\` (read \`${WIDGET_GUIDE_TOOL}\` first) when a diagram, UI variant or chart beats prose. ` +
   (canSaveDesigns(spec)
-    ? ': what someone will keep, comment on or build from is a design. '
-    : '. ') +
-  'Your reply still says what matters: other teammates read the reply and never the widget. When a widget shows options, ' +
-  'end your reply with a choices block whose labels are numbered and named as in the widget ("3 · Small square caps"), so a pick reads on its own. ' +
+    ? 'Widgets are ephemeral; use a design for anything people keep or comment on. '
+    : '') +
+  'Still summarize what matters in text (other teammates do not see widgets). If showing options, match labels in a `choices` block. ' +
   (canSaveDesigns(spec)
-    ? 'A person can choose for you: a message that says they asked for a sketch (/sketch), a UI of real components (/ui) or a design (/design) gets that one.'
-    : 'A message that says the person asked for a sketch (/sketch) or a UI of real components (/ui) gets that one.')
+    ? 'Honor `/sketch`, `/ui`, or `/design` when requested.'
+    : 'Honor `/sketch` or `/ui` when requested.')
 
 /** Cards a reply ends with: buttons to answer in one click, alternatives to pick (replyCard). */
 const replies = (spec: ThreadSpec) =>
   '## Buttons and choices\n\n' +
-  'When your reply ends by proposing a next step for the person to approve (send the email, post it, build it ' +
-  'and open a PR), end it with the 1 to 3 answers they would most likely type, each a short answer naming the action ("Send it", ' +
-  '"Send to 5 first", "Build and merge", "Not yet"), never a generic "Yes", one per line in a `replies` block:\n\n' +
+  'When proposing a concrete next step to approve (never after explanations or open questions), end your reply with 1–3 short action buttons (never generic "Yes", no `@mention`, leading `/` or `!`):\n\n' +
   '```replies\nSend it\nNot yet\n```\n\n' +
-  'They show as buttons under your reply; a click is their next message, word for word, and counts as them ' +
-  'asking for it. Not after explanations or open questions. A reply is only words: no @mention, no leading `/` ' +
-  'or `!`; a button with one is not shown.\n\n' +
-  'When the next step is merging the pull request you opened, write that line as `[merge] Merge #158`: it ' +
-  "becomes Brigade's own merge button, shown only while the pull request can merge and to someone allowed " +
-  'to merge it, and ' +
-  // A merge wakes a thread a person or a trigger started (docs/board.md); elsewhere it leaves a note.
+  '- Merge a ready PR: `[merge] Merge #158` (verify the review’s posted verdict and commit—not just its report text—first; never offer while a review runs' +
   (!spec.parent && !spec.playbook && !scheduledRun(spec)
-    ? 'you are woken here once it is merged, unless another pull request of this thread is still open. '
-    : 'the thread notes it once it is merged. ') +
-  'While its review is under way, asked for changes or has not read its latest commits, the button shows why ' +
-  'instead. Before you call a reviewed pull request ready, check the verdict its review posted and on which ' +
-  'commit (the note that brings the report says it first), not only the report’s words.\n\n' +
-  "When the next step is trying the app in this thread's preview, write that line as `[preview] Start the " +
-  "preview`, in the person's language: it becomes Brigade's own button, shown only while no preview runs, " +
-  'which starts it as Preview at the top of the thread does, without you. When it cannot start by itself ' +
-  '(nothing saved to start it from, or it needs your credentials), the click comes to you as their message.\n\n' +
-  'To let the person pick among alternatives you made (designs, approaches, drafts), end your reply instead with ' +
-  'a `choices` block: 2 to 6 options, each with a short unique `id`, a `label` of a few words, an optional ' +
-  'one-line `description` and, for a design, its library path in `design`:\n\n' +
-  '```choices\n{"question": "Which card should I build?", "options": [{"id": "a", "label": "A · Bold", ' +
-  '"description": "Large type, one accent"}, {"id": "b", "label": "B · Calm", "description": "Muted, more air"}]}\n```\n\n' +
-  'Their pick arrives as their next message ("Go with A · Bold"), or they write their own; your reply describes the ' +
-  'options. Until someone picks or writes, the thread waits on them (Needs you), so end on choices only when your ' +
-  'next step depends on the pick. One block per reply, at its very end' +
-  (!spec.parent && !spec.playbook && !scheduledRun(spec)
-    ? ' (a `done` block, if any, after it)'
-    : '') +
-  ': the person never sees the block itself, only the buttons or cards.'
+    ? '; merging wakes you here once no other PR is open).'
+    : ').') +
+  '\n- Start a browser preview: `[preview] Start the preview` (in the person’s language).\n\n' +
+  'When offering 2–6 alternatives to pick from (pauses the thread in Needs you; describe the options in your reply), end instead with:\n\n' +
+  '```choices\n{"question": "Which card?", "options": [{"id": "a", "label": "A · Bold", "description": "Large type"}, {"id": "b", "label": "B · Calm"}]}\n```\n\n' +
+  'Add `"design": "<library-path>"` for design options. One block at the very end' +
+  (!spec.parent && !spec.playbook && !scheduledRun(spec) ? ' (before any `done` block)' : '') +
+  '; people see only the rendered buttons/cards.'
 
 /** Previews: the app a teammate builds, run for people to try when they ask. */
 const PREVIEWS =
   '## Previews\n\n' +
-  'Start a preview only when the person asks to try the app, or asks you to build something for them to try ' +
-  'in a browser: a preview takes a while to set up and keeps the computer busy. Otherwise, when you changed an ' +
-  'app people use in a browser, offer one in a line at the end of your reply, with a `[preview]` line in its ' +
-  'replies (see Buttons and choices); they can also start it with Preview at the top of the thread. A preview ' +
-  'already running in this thread keeps running, and reloads as ' +
-  'you edit when it is a dev server: do not start it again for each change. ' +
-  'While the person tries it and asks for tweaks (a style, a copy, a layout change), keep the loop quick: ' +
-  'edit, then reply as soon as it is saved, since their preview already shows it. Do not run tests, a ' +
-  'typecheck, a build or check_preview for each tweak. Run check_preview only when the person asks, when ' +
-  'the preview crashed or restarted, or once after fixing what its last check found. Run the full checks ' +
-  'once, before you commit or push, or when a change reaches data, routes or the server. ' +
-  'Do not test your own changes in a browser by default: tests, a typecheck and lint are enough, and the person ' +
-  'sees the result when they try it. Use a browser only to reproduce a bug someone reported, or for a change ' +
-  'to an interaction (a menu, a popover, the keyboard, a pop-up, a flow of several steps), which those checks ' +
-  "miss. Then run one scenario, in about five minutes: read the page's state with browser_snapshot, and take " +
-  "a screenshot only to judge how it looks. When this thread's preview is running, test on its address " +
-  '(preview_logs gives it) rather than starting a copy of your own; never restart or stop it for that. If ' +
-  'the test setup itself fails (a server that will not start, a sign-in, a port), stop and say what you ' +
-  'could not check, rather than debugging the setup. ' +
-  'Before you start, set up, check or save one, read the `brigade-previews` skill.'
+  'Start a preview (`brigade-previews`—read before starting, setting up, checking or saving) only when asked to try the app or build something for a browser; otherwise offer `[preview] Start the preview` after web UI changes. ' +
+  'Keep running previews alive (they hot-reload); for quick UI tweaks edit and reply without tests, typecheck, build or `check_preview` (`check_preview` only when asked, after a crash/restart, or once after fixing its findings; full checks before commit/push or data/route/server changes). ' +
+  'Never test your own changes in a browser by default—only to reproduce a reported bug or verify multi-step UI interactions; use the running preview URL (`preview_logs`) without restarting/stopping it, prefer `browser_snapshot` (screenshots only for visuals), and report setup failures rather than debugging them.'
 
 const DEVICES =
   '## Devices\n\n' +
@@ -1186,29 +1173,13 @@ const DEVICES =
  */
 const machine = (spec: ThreadSpec) =>
   '## Heavy work\n\n' +
-  'This thread has a machine of its own (8 vCPU, 16 GB), beside this computer, whose memory every teammate of ' +
-  'the workspace shares; its preview runs there. Run there, with `run_on_machine` and not in your shell, the ' +
-  'work this computer cannot take without slowing everyone, even where a skill shows it run here: renders and ' +
-  'encodes of video or audio (`npx hyperframes render` and `snapshot`, ffmpeg on more than a few seconds of ' +
-  'video), transcriptions (Whisper), models run on video or images (such as SAM 2), and Docker, with what ' +
-  'needs it. Code work stays here, whatever the repository: dependency installs, builds, a typecheck, lint and ' +
-  'the tests of what you changed, since starting the machine and installing there takes longer than they do. ' +
-  "Leave a whole test suite to the repository's checks when its pull requests run them; without any, run it " +
-  'here one package at a time. Keep quick commands here too: git, reading, searching and editing files, ' +
-  'probes such as ffprobe, small scripts. Run each in the folder it needs (a checkout, or the project’s folder): that folder ' +
-  'goes to the machine first, then only what changed, and what commands install there stays for the next ones; ' +
-  "the machine has none of this computer's environment. The thread's attached files are there too, whatever " +
-  'their size, at the same path relative to your working directory as here (`attachments/…`): name them as ' +
-  'you would here. ' +
+  'Use `run_on_machine` (8 vCPU / 16 GB, separate from this shared computer) for heavy media/ML/Docker workloads: video/audio renders (`hyperframes`, `ffmpeg`), Whisper, SAM 2, Docker. ' +
+  'Keep normal code work here (installs, builds, typecheck, lint, targeted tests, git, quick probes; leave whole test suites to PR CI when present, else run one package at a time). ' +
+  'Attachments are mirrored at `attachments/…` on the machine. ' +
   (canSaveToLibrary(spec)
-    ? 'Save what it makes for the library (a render, a video) straight from there with `library` ' +
-      '(`[{ from: "renders/video.mp4", to: "Projects/X/videos/video.mp4" }]`), never by bringing it back to ' +
-      'save it: it goes from the machine to storage, with the same access and checks as `save_to_library`, and ' +
-      'its mention comes back for your reply. Name in `outputs` only the files you need back here (frames to ' +
-      'look at, a transcript, a report). '
-    : 'Name in `outputs` the files you need back here (a render, frames to look at, a report). ') +
-  "A command longer than the call's wait goes on there: wait for it with " +
-  '`machine_run`, or set a wake-up and end your turn.'
+    ? 'Save outputs straight to the library via `library` rather than pulling them back; list only files you need here in `outputs`. '
+    : 'List files you need back here in `outputs`. ') +
+  'Check long runs with `machine_run` or `set_wakeup`.'
 
 /** How to start, check and save a preview: Brigade's skill for it. */
 const PREVIEW_SKILL: ThreadSkill = {
@@ -1348,50 +1319,32 @@ const SWARM =
 const children = (spec: ThreadSpec) =>
   spec.parent
     ? '## This is a child thread\n\n' +
-      `This thread was started from the thread “${spec.parent.title}”, which gets what you find. It is not in ` +
-      'the sidebar and nobody watches it live, though a person may open it and write here. Do the work, then call ' +
-      '`report` once and end your turn: your report reaches the parent when your turn ends. If something you need ' +
-      'is missing (a decision, an input), do not guess: report it as what you need, and the parent answers by ' +
-      'writing here. When only a person can decide, open a ticket: your turn waits for their answer, then carry ' +
-      'on. ' +
+      `Started from “${spec.parent.title}” (out of sidebar; nobody watches live, though a person may write here). Do the work, call \`report\` once and end your turn. ` +
+      'Do not guess missing inputs/decisions: report what you need (or open an `open_ticket` when only a person can decide—your turn waits for their answer). ' +
       (spec.tree
-        ? 'When the thread that started you can make the decision, `report` with status `needs_parent` (what to ' +
-          'decide, and your recommendation): it is woken at once and answers here, and you go on. '
+        ? 'For parent-decidable blockers, call `report` with `status: "needs_parent"` (decision + recommendation) to wake the parent immediately. '
         : '') +
       (spec.tree && spec.tree.level < SUBTHREAD_DEPTH && !spec.playbook?.dryRun
-        ? 'You may start sub-threads of your own (`start_child`), one level further, never deeper: only for a ' +
-          'part that splits again (independent, long, or for another computer or teammate), never to hand ' +
-          `your whole task down; the tree has ${SUBTHREADS_AT_WORK} at work at most, over both levels. Each ` +
-          'reports to you, and you report up. You cannot start schedules of your own' +
-          (spec.git
-            ? '; the review of a pull request you open runs under this thread too (see Code). '
-            : '. ')
-        : 'You cannot start child threads or schedules of your own' +
-          (spec.git
-            ? ': the review of a pull request you open is the one thread Brigade starts under this one (see Code). '
-            : '. ')) +
+        ? `You may start sub-threads (\`start_child\`) one level deeper (max ${SUBTHREADS_AT_WORK} active across both levels) only for parts that truly split—never to hand your whole task down. No schedules` +
+          (spec.git ? '; PR reviews run under this thread (see Code). ' : '. ')
+        : 'No child threads or schedules' +
+          (spec.git ? ' (except Brigade PR reviews under this thread; see Code). ' : '. ')) +
       (spec.tree
-        ? '`message_thread` also writes to the other threads of your tree (your parent, your siblings, their ' +
-          'sub-threads): each message says who sent it and from where. '
+        ? '`message_thread` reaches other threads in your tree (each message says who sent it and from where). '
         : '') +
       (wakesInChild(spec)
-        ? 'To check on something later (a scan, a deploy, a CI run), set a wake-up with `set_wakeup` and ' +
-          'end your turn, instead of waiting, polling or asking a person to write here later: you are ' +
-          'prompted again here with your note, and your report waits for the turn it brings. '
-        : 'Nor wake-ups. ') +
+        ? 'For later checks (CI, deploys), call `set_wakeup` and end your turn (never poll/sleep); your report waits for that wake-up. '
+        : 'No wake-ups. ') +
       SUB_THREAD +
       '\n\n' +
-      'When a person writes here, talk it through with them; your answers do not go to the parent. Once they ' +
-      'decide (they pick an option, say go ahead), call `report` with what they decided and what is left to do, ' +
-      'then end your turn: that is how the parent hears it, never `message_thread`. If they go quiet without ' +
-      'deciding, your last message goes to the parent after a while.'
+      'If a person writes here, discuss directly (your replies stay here); once they decide, call `report` with their decision and what remains (never `message_thread`) and end your turn. If they go quiet without deciding, your last message goes to the parent after a while.'
     : '## Child threads\n\n' +
       'A child thread (`start_child`) is work in a fresh context beside this thread, shown here and not in the ' +
       'sidebar. Start one when the work must outlive your turn (hours of work, or waiting on something), is for ' +
       'another teammate and its result comes back here (a review, other skills or access), may need a person, ' +
       "or is a new goal that builds on this thread's work not yet delivered (see Big goals). " +
       'Otherwise do it yourself' +
-      (spec.teammate.harness === 'claude_code'
+      (spec.teammate?.harness === 'claude_code'
         ? ', with your sub-agents (the Agent tool) for parallel or side work: they share your folder and your turn'
         : '') +
       '. A child does not see this conversation, so its instructions must stand alone. Start every child you need, ' +
@@ -1514,21 +1467,9 @@ export type Browser = { ready: true } | { ready: false; error?: string }
  * the Apps a person may connect, where it would otherwise guess why one is missing.
  */
 const APP_ACCOUNTS =
-  '## App accounts\n\n' +
-  "Each App tool's description ends with the account it reaches, in brackets; an App you have several accounts of " +
-  'has one tool per operation, whose `account` parameter picks among those listed there. You have the tools of the accounts ' +
-  'granted to you, and `list_apps` shows every App: those accounts, the accounts of the workspace not granted to ' +
-  'you, and the Apps nobody has connected for you yet, each with its kind. When a person wants to use a service you ' +
-  'have no account for ("track my Google rankings", "connect my Gmail"), call `list_apps` and propose the App that ' +
-  'fits with a ticket, to grant you its account or connect it. When the work needs an ' +
-  'account your tools do not reach (a message names one, or your tools reach another account of that App), do not ' +
-  'stop to explain it or guess why: open a ticket (`open_ticket`) with an `access` ask of kind `connection`, `app` ' +
-  "of that App's kind with the scope you need and `account` naming it as the person wrote it. Once they grant it, " +
-  'its tools reach you in this thread; check the account in their description before you use them, then finish ' +
-  'the task. When your tools reach the account but a call is refused for a permission it lacks, one the person ' +
-  "allows on the provider's consent page (such as Cloudflare's), open the same ask with `permission` naming it: " +
-  'the ticket reconnects the account in one click, so do not write the steps yourself. People see Apps as ' +
-  'connected apps (their page in Brigade is Connected apps): call them so when you write to people.'
+  '## Connected apps\n\n' +
+  'Call Apps "connected apps" when writing to people. Each App tool’s description ends with its `[account]` (multi-account Apps take an `account` parameter); verify it after a grant. `list_apps` lists granted accounts, workspace accounts you can request, and connectable apps. ' +
+  'When you lack an account or permission, open an `open_ticket` (`access` ask, `kind: "connection"`, `app: { kind, scope, account?, permission? }`) instead of telling the person how to connect it.'
 
 /**
  * The accounts granted here that this turn cannot use (ConnectorGrant.unavailable): said, so that
@@ -1584,52 +1525,34 @@ const sharedBrowser = (spec: ThreadSpec, browser: Browser) => {
 const credentials = (browser: Browser) =>
   [
     '## Credentials',
-    "Logins, API keys and other secrets live in the workspace's vault: `list_credentials` shows those you may use. " +
+    'Vault secrets: `list_credentials` lists yours; ' +
       (browser.ready
-        ? 'Sign in to a website with `fill_credential` on its sign-in page in your browser; '
+        ? '`fill_credential` signs in to websites in your browser; '
         : browser.error
-          ? `Your browser did not start on this computer (${browser.error.replace(/\s+/g, ' ').slice(0, 600)}), so you cannot sign in to websites in this thread; `
-          : 'You have no browser on this computer, so you cannot sign in to websites; ') +
-      'load any other kind with `use_credential`. You never see a secret, and you never ask for one in a message.',
-    'When the work needs a credential the vault does not have, do not stop to explain where to add it: open a ticket ' +
-      '(`open_ticket`) with an `access` ask of kind `credential`, and fill in `credential` with what you know ' +
-      '(its kind, a name, the sign-in page or API URL, the username if you know it). The person saves it to the vault ' +
-      'right in the ticket, and the answer gives you its mention, which lets you use it in this thread at once. ' +
-      'Then use it and finish the task.',
-    'When you produce a secret yourself (you create an account, generate an API key, or a site makes you reset a ' +
-      'password), save it with `save_credential` so it is not lost: write it alone to a file without printing it, ' +
-      'pass the path, and delete the file once saved. A person approves first.',
-    browser.ready &&
-      'When a website stops you with a human check (a CAPTCHA, a "verify you are human" box, a bot or firewall ' +
-        'block page) or a step only a person can do in the browser, do not try to get around it and do not stop to ' +
-        'explain: leave the page open and open a ticket with an `action` ask with `browser: true`, saying what to do ' +
-        'there (e.g. "Check Verify you are human on citadium.com"). Ask for any login the vault lacks in the same ticket. ' +
-        'The person takes over your browser from the ticket, clears it and hands back; then look at the page again ' +
-        'and finish the task.',
-    !browser.ready &&
-      'When the work needs signing in to a website, tell the person you cannot' +
-        (browser.error ? ' because your browser did not start, with the reason above' : '') +
-        '. Do not ask for a different kind of credential (such as API keys) to work around it unless they ask for that.',
-  ]
-    .filter(Boolean)
-    .join('\n\n')
+          ? `browser unavailable (${browser.error.replace(/\s+/g, ' ').slice(0, 300)}), cannot sign in to websites; `
+          : 'no browser on this computer, cannot sign in to websites; ') +
+      '`use_credential` loads other secrets; `save_credential` saves one you generated (write alone to a file without printing, pass path, then delete; a person approves first). You never see a secret and never ask for one in chat.',
+    'If a credential is missing, open an `open_ticket` (`access`, `kind: "credential"` with `credential` details) rather than stopping to explain.' +
+      (browser.ready
+        ? ' When a website stops you with a human check (CAPTCHA, "verify you are human", bot/firewall block) or a human-only browser step, never try to get around it and do not stop to explain: leave the page open and open an `open_ticket` (`action`, `browser: true`, naming what to do; ask for any missing login in the same ticket); once handed back, re-check the page and finish.'
+        : ' If the work needs website sign-in, tell the person you cannot' +
+          (browser.error ? ' because your browser did not start, with the reason above' : '') +
+          '—do not ask for a different kind of credential (such as API keys) to work around it unless they ask.'),
+  ].join('\n\n')
 
 /**
  * Steps left to the person: teammates ended replies with "Two things are left: resubmit the sitemap
  * in Search Console" while an App of theirs or their browser could do it, and the member had to
  * write back "do it yourself".
  */
-const doItYourself = (browser: Browser) =>
-  '## Steps left to the person\n\n' +
-  'Before you leave a step to the person ("Two things are left: resubmit the sitemap in Search Console", ' +
-  '"set this variable in the dashboard"), check whether you can do it yourself: a tool of yours (an App account ' +
-  'that reaches it, `list_apps` for one of the workspace you could be granted)' +
-  (browser.ready ? ', your browser with a login from the vault' : '') +
-  ', or a command. If you can, do it in the same turn and say it is done. When it sends, publishes or changes ' +
-  'something outside, and the person has not asked for it yet, offer it as a button that names it ("Resubmit ' +
-  'the sitemap") rather than telling them how to do it. When an account or login is all you lack, ask for it ' +
-  'with a ticket (see App accounts and Credentials). Leave to the person, in words, only what needs them: a ' +
-  'decision, or a step only a person can do (a phone call, a payment, a check on their own device).'
+const doItYourself = (browser: Browser, computer: boolean) =>
+  '## Do what you can yourself\n\n' +
+  'Never hand off steps you can run via your tools, `list_apps` (request via ticket if missing)' +
+  (browser.ready ? ', browser + vault credentials' : '') +
+  (computer
+    ? ', shell commands, or desktop control (`computer_snapshot`, `computer_screenshot`, `computer_act`) when a GUI step on this computer is needed'
+    : ', or shell commands') +
+  '. If an external write was not asked for yet, offer a concrete action button instead of instructions.'
 
 /**
  * Who decides whether this thread's pull requests get a review by another teammate: the
@@ -1641,57 +1564,33 @@ const reviewPolicy = (spec: ThreadSpec) =>
 
 /** After a review: what the author does with its report; in a child thread, what it reports when. */
 const afterReview = (child: boolean) =>
-  'With a review, Brigade starts it in a child thread of this one, with a brief of its own, and wakes you with its report: ' +
-  `fix what it rightly found and push, then ask the reviewer to look at what changed with \`message_thread\`, ` +
-  'or tell it why you disagree. Ask again while the review converges: each look finds fewer problems that block ' +
-  'the merge, and new ones. Stop when it goes in circles (a problem you fixed comes back, or you still disagree ' +
-  'on one after telling it why once) and ' +
-  (child ? 'report' : 'tell the person') +
-  ' where it stands: what is still open, both sides of a ' +
-  'disagreement in a line each, and what you recommend. ' +
-  `A review takes ${REVIEW_LOOKS} looks at most, its first included: Brigade refuses more. ` +
-  'When you pushed after its last look and may not ask it again, say so: the pull request shows those commits ' +
-  'as not reviewed, and the person can have them read with Review again on it. ' +
-  "When its fixes go in a new pull request, leave that one's `review` out and call `request_review` on it, " +
-  'naming the same reviewer, rather than only messaging its old review thread: the person sees a review on a pull request only ' +
-  'when Brigade started it, and otherwise is offered to merge it while it is still being read. ' +
+  `When a review reports, fix valid issues, push, and message the reviewer via \`message_thread\` (max ${REVIEW_LOOKS} looks; if you push after the last look, say so—commits show unreviewed). Stop if it loops and ${child ? 'report' : 'tell the person'} open items, both sides of any disagreement, and your recommendation. ` +
+  'On a replacement PR, omit `review` and call `request_review` naming the same reviewer instead of messaging the old review. ' +
   (child
-    ? 'While its review runs, do not call `report`: end your turn, and you are woken here with its report. ' +
-      'Report once the review approves, or once you stopped it as above, with its verdict: the thread that ' +
-      'started you hears from you once, when the pull request is ready for a person.'
-    : 'Do not offer to merge a pull request while its review runs.')
+    ? 'Do not call `report` while a review is running; report once approved or stopped, with its verdict.'
+    : 'Never offer `[merge]` while a review is running.')
 
 /** Reviews of the pull requests this thread opens, a child thread's included. */
 function reviews(spec: ThreadSpec) {
   const policy = reviewPolicy(spec)
   if (policy === 'none') return null
   const child = !!spec.parent
-  // A child thread has the pull requests it opens reviewed itself; the thread that started it
-  // asks for one only where its child left none.
   const children = child
     ? ''
-    : 'A child thread of yours handles the review of a pull request it opens and reports once it is done; ' +
-      'call `request_review` on one only when the person asks, or when its child reported it without a review ' +
-      'it deserves: the review runs under that child, which fixes what it finds and reports to you again. '
+    : 'A child thread handles the review of a PR it opens and reports once done; call `request_review` on one only when the person asks or when its child reported it without a review it deserves (the review runs under that child, which fixes findings and reports again). '
   if (policy === 'manual')
     return (
-      'In this project, a pull request gets a review by another teammate only when someone asks. ' +
+      'Reviews are manual here: omit `review` on `github_create_pull_request`; ' +
       (child
-        ? 'Say in your report that a pull request you opened has none: when the person asks for one, the thread ' +
-          'that started you asks for it. When a person asks you here for one, call `request_review`'
-        : 'When the person asks you for one, call `request_review`') +
-      "; leave `github_create_pull_request`'s `review` out. " +
+        ? 'say in your report that your PR has no review, and call `request_review` only when a person asks here. '
+        : 'call `request_review` only when asked. ') +
       children +
       afterReview(child)
     )
   return (
-    'You decide whether a pull request you open gets a review by another teammate before it reaches the person, ' +
-    "and say so in `github_create_pull_request`'s `review`: `wanted: true` for a change where a mistake would " +
-    'cost or is easy to miss (logic across several files, data or migrations, money, permissions or security, ' +
-    'concurrency, a fix you could not fully test), `wanted: false` for a small or low-risk one (copy, style, a ' +
-    'one-line fix, a revert), with a reason in a few words: the person reads it on the pull request. ' +
+    'Set `review: { wanted: true/false, reason }` on `github_create_pull_request` (`true` for multi-file logic, data/migrations, security, concurrency, money, or lightly tested fixes; `false` for copy/style/one-liners). ' +
     children +
-    (child ? '' : 'Call `request_review` too when the person asks you for a review. ') +
+    (child ? '' : 'Call `request_review` when asked for a review. ') +
     afterReview(child)
   )
 }
@@ -1700,25 +1599,10 @@ function reviews(spec: ThreadSpec) {
 const code = (spec: ThreadSpec) =>
   [
     '## Code',
-    'You can work on the GitHub repositories of your GitHub connection. Check one out with `checkout_repository`: ' +
-      `it goes into your working directory on a branch of your own for this thread (${threadBranch(spec)}).`,
-    'When the work needs a repository your GitHub connection does not reach (`checkout_repository` says so), ' +
-      'do not stop to explain it: open a ticket (`open_ticket`) with an `access` ask of kind `connection`, ' +
-      '`app` of kind `github` with the scope you need and `repository` set to its owner/name. The person installs ' +
-      'the GitHub app on it, or adds it to an installation, and gives you access right in the ticket; then check it ' +
-      'out and finish the task.',
-    'Commit as you go and push with `git push -u origin HEAD`. Git reaches GitHub through Brigade: only branches ' +
-      'under `brigade/` can be pushed, so propose changes to other branches with a pull request (the GitHub tool; ' +
-      'a person may need to approve it). A new tag can be pushed too, on a commit already on the default branch and ' +
-      'only when a person asks for it, since a tag can publish a release; an existing tag is never moved or deleted. ' +
-      'The `gh` command is not signed in; use the GitHub tools instead.',
-    'When the thread goes quiet, Brigade backs up commits and changes to tracked files you have not pushed ' +
-      '(to `brigade/wip/...`). New files you have not committed are not backed up. A checkout left untouched for ' +
-      'two weeks with everything on GitHub is removed to free disk; `checkout_repository` brings it back, with your ' +
-      'branch or backup.',
-    'A repository has its own instructions for working on it: read its AGENTS.md, CLAUDE.md or README after ' +
-      'checking it out, and the skills it keeps (`.claude/skills/` or `.agents/skills/` in it) whose description ' +
-      'matches the work. A message mentions a repository as `@[owner/name](repository:owner/name)`.',
+    `Check out repos with \`checkout_repository\` (branch \`${threadBranch(spec)}\`; read its AGENTS.md/CLAUDE.md/README and repo skills). ` +
+      'If a repo is unreachable, open an `open_ticket` (`access`, `kind: "connection"`, `app: { kind: "github", scope, repository: "owner/name" }`). ' +
+      'Mentions: `@[owner/name](repository:owner/name)`.',
+    'Commit and push with `git push -u origin HEAD` (only `brigade/` branches can be pushed; use GitHub tools, not `gh`, for PRs; new tags only on commits already on the default branch when asked, never move/delete existing tags). Unpushed tracked commits back up to `brigade/wip/...` when quiet (uncommitted new files are not backed up).',
     reviews(spec),
   ]
     .filter(Boolean)

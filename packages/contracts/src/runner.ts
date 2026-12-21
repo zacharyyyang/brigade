@@ -239,6 +239,11 @@ export const ThreadSpec = z.object({
    */
   model: z.string().nullable().default(null),
   /**
+   * The teammate runs on the thread's pick rather than its own harness and model (threadRun): its
+   * turns say so (turn.started `picked`), and the thread marks its first one. Older APIs leave it out.
+   */
+  picked: z.boolean().default(false),
+  /**
    * After each turn, the harness guesses what the person may write next (message.suggested).
    * Set on Claude Code, in a thread a member started who keeps suggestions on: the guess
    * counts toward their account's usage.
@@ -1181,6 +1186,47 @@ export type TurnPreparing = { teammateId: string; done?: boolean }
 export const TURN_NEXT_SOURCE = 'turn.next'
 export type TurnNext = { teammateIds: string[] }
 
+/**
+ * A failed thread whose runner said it would retry on its own (`error.retrying: true`), sent in
+ * `welcome.retries` (RETRY_RESUME_PROTOCOL) so a restart during backoff, memory wait, or folder
+ * restore resumes the retry instead of stranding the thread in failed.
+ */
+export const RetryToResume = z.object({
+  thread: ThreadSpec,
+  /** The retriable error the thread failed on. */
+  error: z.string(),
+  /** 1-based retry attempt to run next (errors + interrupted restarts since the last boundary). */
+  tries: z.number().int().min(1),
+  /** ISO timestamp of the latest retrying error, used to respect remaining backoff when still due. */
+  failedAt: z.iso.datetime(),
+  /**
+   * Set when the failure happened before `turn.started` (e.g. folder restore): the input the
+   * turn never received, delivered directly on the resumed retry rather than as a crashed turn.
+   */
+  unstarted: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('prompt'), text: z.string().optional() }),
+      z.object({
+        kind: z.literal('approval'),
+        approvalId: z.string(),
+        approved: z.boolean(),
+        reason: z.string().optional(),
+      }),
+      z.object({
+        kind: z.literal('answer'),
+        questionId: z.string(),
+        answer: QuestionAnswer,
+      }),
+      z.object({
+        kind: z.literal('ticket'),
+        requestId: z.string(),
+        answer: TicketAnswer,
+      }),
+    ])
+    .optional(),
+})
+export type RetryToResume = z.infer<typeof RetryToResume>
+
 export const ApiToRunner = z.discriminatedUnion('type', [
   /** The answer to a keepalive (RunnerToApi), from a hub object that did not wake for it. */
   z.object({ type: z.literal('keepalive') }),
@@ -1204,6 +1250,8 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     resume: z.array(ThreadSpec).optional(),
     /** Protocol 16: of the queued messages, those to queue again when lost, in order. The others are cancelled. */
     requeue: z.array(ThreadPrompt).optional(),
+    /** Protocol 70 (RETRY_RESUME_PROTOCOL): failed threads whose automatic retry was cut off by a restart. */
+    retries: z.array(RetryToResume).optional(),
     /**
      * BACKUP_PROTOCOL: this computer replaces another. Before any turn or browser starts, the
      * runner puts back what Brigade backed up there: account logins, then each teammate's crontab,

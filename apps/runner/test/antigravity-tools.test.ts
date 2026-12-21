@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentEvent } from '@brigade/contracts'
+import type { AgentEvent, ThreadSpec } from '@brigade/contracts'
 import { asSchema, jsonSchema, tool, type ToolExecutionOptions } from 'ai'
 import {
   BRIGADE_CALL_TOOL,
@@ -13,6 +13,7 @@ import {
 } from '../src/harness/antigravity-tools.js'
 import { CATALOG_TOOL } from '../src/harness/tools.js'
 import { EventMapper } from '../src/harness/events.js'
+import { laterTools } from '../src/harness/index.js'
 
 const opts = (toolCallId = 'tc-1'): ToolExecutionOptions => ({ toolCallId, messages: [] })
 
@@ -279,7 +280,35 @@ test('antigravityToolsNote lists available tools and proxy usage', () => {
   assert.equal(antigravityToolsNote([]), '')
 })
 
-test('on Pi, App tools go behind the proxy; Brigade tools and App catalogs stay tools of their own', async () => {
+test("antigravityToolsNote steers off Antigravity's own schedule tool, to Brigade's wake-up", () => {
+  // On 2026-12-15 a routine's run waited on Antigravity's own 43-minute timer and was stopped.
+  const note = antigravityToolsNote(['set_wakeup', 'create_schedule', 'open_ticket'])
+  assert.match(note, /Never use Antigravity's own `schedule` tool/)
+  assert.match(note, /brigade_call\(\{ name: "set_wakeup"/)
+  assert.match(note, /`create_schedule`/)
+  // A thread without create_schedule is not pointed to it.
+  assert.doesNotMatch(antigravityToolsNote(['set_wakeup']), /create_schedule/)
+})
+
+test("a schedule's run, which has no wake-up, is told off Antigravity's timer too", () => {
+  // That run was a routine's: its tools, as createAgent makes them, have no wake-up to point to.
+  const spec = {
+    sessionId: 'run',
+    origin: 'schedule',
+    teammate: { id: 'neon', name: 'Neon', harness: 'antigravity', kind: 'teammate' },
+  } as unknown as ThreadSpec
+  const names = ['open_ticket', ...Object.keys(laterTools(spec, async () => ({})))]
+  assert.ok(!names.includes('set_wakeup'), names.join(', '))
+  const note = antigravityToolsNote(names)
+  assert.match(note, /Never use Antigravity's own `schedule` tool/)
+  assert.match(note, /cannot set a wake-up/)
+  assert.doesNotMatch(note, /set_wakeup/)
+  // In a thread a person started, the same teammate is pointed to its wake-up.
+  const asked = Object.keys(laterTools({ ...spec, origin: 'member' }, async () => ({})))
+  assert.match(antigravityToolsNote(['open_ticket', ...asked]), /name: "set_wakeup"/)
+})
+
+test('on Pi, non-core Brigade tools and App tools go behind the proxy; core, waiting tools and App catalogs stay direct', async () => {
   const called: string[] = []
   const make = (name: string) =>
     tool({
@@ -292,16 +321,27 @@ test('on Pi, App tools go behind the proxy; Brigade tools and App catalogs stay 
     })
   const catalog = make('posthog_find')
   ;(catalog as unknown as Record<symbol, boolean>)[CATALOG_TOOL] = true
-  const apps = {
+  // Waiting tool (no execute, e.g. open_ticket on Pi): must stay direct so Pi pauses on it.
+  const waitingTicket = tool({
+    description: 'Open a ticket.',
+    inputSchema: jsonSchema<Record<string, unknown>>({ type: 'object', properties: {} }),
+  })
+  const all = {
     neon_run_sql: make('neon_run_sql'),
     github_create_pull_request: make('github_create_pull_request'),
     posthog_find: catalog,
-    // Replaced by a tool of Brigade's of the same name: that one stays.
-    search_workspace: make('app search_workspace'),
+    create_schedule: make('create_schedule'),
+    theme_set: make('theme_set'),
+    open_ticket: waitingTicket,
+    search_workspace: make('search_workspace'),
   }
-  const own = { open_ticket: make('open_ticket'), search_workspace: make('search_workspace') }
-  const { tools, proxied } = piToolProxy({ ...apps, ...own }, apps)
-  assert.deepEqual(proxied, ['neon_run_sql', 'github_create_pull_request'])
+  const { tools, proxied } = piToolProxy(all)
+  assert.deepEqual(proxied, [
+    'neon_run_sql',
+    'github_create_pull_request',
+    'create_schedule',
+    'theme_set',
+  ])
   assert.deepEqual(Object.keys(tools).sort(), [
     BRIGADE_CALL_TOOL,
     BRIGADE_TOOLS_TOOL,
@@ -309,28 +349,35 @@ test('on Pi, App tools go behind the proxy; Brigade tools and App catalogs stay 
     'posthog_find',
     'search_workspace',
   ])
-  assert.equal(tools.search_workspace, own.search_workspace)
+  assert.equal(tools.open_ticket, waitingTicket)
+  assert.equal(tools.search_workspace, all.search_workspace)
   await tools[BRIGADE_CALL_TOOL]!.execute!({ name: 'neon_run_sql', input: {} }, opts())
-  assert.deepEqual(called, ['neon_run_sql'])
-  // Brigade's own tools are not reachable through the proxy: they are tools of their own.
+  await tools[BRIGADE_CALL_TOOL]!.execute!({ name: 'create_schedule', input: {} }, opts('tc-2'))
+  assert.deepEqual(called, ['neon_run_sql', 'create_schedule'])
+  // Eager core tools are direct, not duplicated behind the proxy.
   await assert.rejects(
     async () =>
-      tools[BRIGADE_CALL_TOOL]!.execute!({ name: 'open_ticket', input: {} }, opts('tc-2')),
+      tools[BRIGADE_CALL_TOOL]!.execute!({ name: 'open_ticket', input: {} }, opts('tc-3')),
     /Unknown Brigade tool/,
   )
   const note = piAppToolsNote(proxied)
-  assert.match(note, /neon_run_sql, github_create_pull_request/)
+  assert.match(note, /neon_run_sql, github_create_pull_request, create_schedule, theme_set/)
   assert.equal(piAppToolsNote([]), '')
 })
 
-test('on Pi with no App tool to proxy, the tools are left as they are', () => {
+test('on Pi when every tool is core or waiting, the tools are left as they are', () => {
   const own = {
     open_ticket: tool({
       description: 'Open a ticket.',
       inputSchema: jsonSchema<Record<string, unknown>>({ type: 'object', properties: {} }),
     }),
+    search_workspace: tool({
+      description: 'Search workspace.',
+      inputSchema: jsonSchema<Record<string, unknown>>({ type: 'object', properties: {} }),
+      execute: async () => 'ok',
+    }),
   }
-  const { tools, proxied } = piToolProxy(own, {})
+  const { tools, proxied } = piToolProxy(own)
   assert.equal(tools, own)
   assert.deepEqual(proxied, [])
 })

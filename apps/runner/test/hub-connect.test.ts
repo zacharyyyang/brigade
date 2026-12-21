@@ -229,3 +229,47 @@ test('a call the API refused, or that never went, says so; one cut by a lost con
     server.close()
   }
 })
+
+test('each dropped connection is reported before the next is tried, so device input sockets close', async () => {
+  // The runner's index.ts passes devices.connectionLost here: the API forgot the device input
+  // streams it relayed when the socket dropped (1006), and cannot ask the runner to close them.
+  const server = new WebSocketServer({ port: 0 })
+  await new Promise((resolve) => server.once('listening', resolve))
+  const sockets: import('ws').WebSocket[] = []
+  server.on('connection', (ws) => {
+    sockets.push(ws)
+    ws.on('message', (raw) => {
+      if ((JSON.parse(String(raw)) as { type: string }).type !== 'hello') return
+      ws.send(JSON.stringify({ type: 'welcome', runnerId: 'r', computerId: 'c' }))
+    })
+  })
+  const port = (server.address() as { port: number }).port
+  let disconnects = 0
+  let connectionsAtDisconnect: number[] = []
+  const connection = new Connection(
+    { apiUrl: `http://127.0.0.1:${port}`, token: 'test', computerId: 'c', workspaceName: 'Test' },
+    new Outbox(join(home, 'outbox-disconnect')),
+    () => undefined,
+    async () => ({}),
+    () => false,
+    undefined,
+    undefined,
+    () => {
+      disconnects += 1
+      connectionsAtDisconnect = [...connectionsAtDisconnect, sockets.length]
+    },
+  )
+  connection.reconnectSpreadMs = 0
+  connection.start()
+  try {
+    await until(() => sockets.length === 1, 'a connection')
+    assert.equal(disconnects, 0)
+    sockets[0]!.terminate()
+    await until(() => sockets.length === 2, 'a new connection')
+    assert.deepEqual(connectionsAtDisconnect, [1], 'reported once, before the next connected')
+  } finally {
+    connection.close()
+    for (const ws of sockets) ws.terminate()
+    server.close()
+  }
+})

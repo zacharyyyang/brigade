@@ -604,6 +604,7 @@ export function NewThread({
   const account = pickAccount(usable, accountId)
   const model: ModelPick = {
     ...modelBase,
+    computerId: computer?.id,
     accountModel: account?.defaultModel ?? null,
     ...(accounts.data && computer
       ? {

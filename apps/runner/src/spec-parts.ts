@@ -95,10 +95,15 @@ export class SpecParts {
       }
       const resume = await kept(message.resume, (s) => this.spec(s))
       const requeue = await kept(message.requeue, (p) => this.fill(p))
+      const retries = await kept(message.retries, async (r) => ({
+        ...r,
+        thread: await this.spec(r.thread),
+      }))
       return {
         ...message,
         ...(resume ? { resume } : {}),
         ...(requeue ? { requeue } : {}),
+        ...(retries ? { retries } : {}),
       }
     }
     if (!('thread' in message)) return message

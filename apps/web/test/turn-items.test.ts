@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TurnTracker } from '../lib/turn-items'
+import { recoveredErrors, TurnTracker } from '../lib/turn-items'
 
 type Assistant = {
   kind: 'assistant'
@@ -223,4 +223,41 @@ test('duplicate tool calls in the same turn stay deduped, while crashed turns en
       { key: 'm4', text: 'Fresh turn' },
     ],
   )
+})
+
+const start = { kind: 'start', teammateId: 'mark', key: 's1' }
+const failed = { kind: 'error', key: 'e2' }
+const retry = { ...start, key: 's3' }
+const done = { kind: 'turn', finishReason: 'stop', key: 'c4' }
+
+test('a successful retry settles earlier failures, including a restore before startup', () => {
+  assert.deepEqual([...recoveredErrors([failed, retry, done])], ['e2'])
+  assert.deepEqual(
+    [
+      ...recoveredErrors([
+        start,
+        failed,
+        { kind: 'note', key: 'n' },
+        retry,
+        { kind: 'error', key: 'again' },
+        { ...start, key: 'next' },
+        done,
+        { kind: 'error', key: 'latest' },
+      ]),
+    ],
+    ['e2', 'again'],
+  )
+})
+
+test('an unfinished retry, interruption or unrelated turn leaves the alert visible', () => {
+  for (const after of [
+    [retry],
+    [done],
+    [retry, { ...done, finishReason: 'interrupted' }],
+    [retry, { ...done, finishReason: 'error' }],
+    [{ ...retry, teammateId: 'sam' }, done],
+    [{ kind: 'gap', key: 'g' }, retry, done],
+    [{ kind: 'user', key: 'u' }, retry, done],
+  ])
+    assert.equal(recoveredErrors([start, failed, ...after]).size, 0)
 })

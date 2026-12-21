@@ -115,7 +115,17 @@ export async function packCommand<T extends ApiToRunner>(
     const requeue =
       message.requeue &&
       (await Promise.all(message.requeue.map((p) => packCommand(workspaceId, p))))
-    return { ...message, ...(resume ? { resume } : {}), ...(requeue ? { requeue } : {}) } as T
+    const retries =
+      message.retries &&
+      (await Promise.all(
+        message.retries.map(async (r) => ({ ...r, thread: await packSpec(workspaceId, r.thread) })),
+      ))
+    return {
+      ...message,
+      ...(resume ? { resume } : {}),
+      ...(requeue ? { requeue } : {}),
+      ...(retries ? { retries } : {}),
+    } as T
   }
   if (!('thread' in message)) return message
   const thread = await packSpec(workspaceId, message.thread)

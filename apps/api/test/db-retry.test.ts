@@ -38,6 +38,10 @@ const skip = (await reachable()) ? false : 'no database to reach (apps/api/.env 
 
 const { isDeadConnection, newPrismaClient, retryReads } = await import('../src/db.js')
 
+const severed58000 = () =>
+  Object.assign(new Error('Egress connection severed outside of Hyperdrive'), { code: '58000' })
+const nodeShutdown58000 = () => Object.assign(new Error('Node shutting down.'), { code: '58000' })
+
 describe('which errors are a closed connection', () => {
   test("node-postgres's, Hyperdrive's and Postgres's own", () => {
     assert.ok(isDeadConnection(new Error('Connection terminated unexpectedly')))
@@ -53,6 +57,21 @@ describe('which errors are a closed connection', () => {
     )
     assert.ok(isDeadConnection(shutdown))
     assert.ok(isDeadConnection(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })))
+  })
+
+  // Hyperdrive's own 58000s (PostHog, Dec 2026: prisma.ticket.findMany, session.findMany).
+  const hyperdrive = (message: string) => Object.assign(new Error(message), { code: '58000' })
+  const severed = severed58000()
+  const nodeShutdown = nodeShutdown58000()
+
+  test("Hyperdrive's dropped links (58000)", () => {
+    assert.ok(isDeadConnection(severed))
+    assert.ok(isDeadConnection(nodeShutdown))
+  })
+
+  test("other 58000s are not, nor Hyperdrive's messages under another code", () => {
+    assert.ok(!isDeadConnection(hyperdrive('could not read block 0 in file "base/1/2"')))
+    assert.ok(!isDeadConnection(Object.assign(new Error('Node shutting down.'), { code: '42P01' })))
   })
 
   test("a query's own errors are not", () => {
@@ -96,6 +115,20 @@ describe('retryReads', () => {
     await assert.rejects(p.query({ text: 'INSERT INTO "X" VALUES (1)' }), /Connection terminated/)
     assert.equal(calls.length, 2)
   })
+
+  for (const [name, error] of [
+    ['Egress connection severed outside of Hyperdrive', severed58000()],
+    ['Node shutting down.', nodeShutdown58000()],
+  ] as const) {
+    test(`a read Hyperdrive cut (58000 "${name}") is run once more, a write is not`, async () => {
+      const read = pool(1, error)
+      assert.deepEqual(await read.pool.query({ text: 'SELECT 1' }), { rows: [[1]] })
+      assert.equal(read.calls.length, 2)
+      const write = pool(1, error)
+      await assert.rejects(write.pool.query({ text: 'UPDATE "X" SET a = 1' }), (e) => e === error)
+      assert.equal(write.calls.length, 1)
+    })
+  }
 
   test("a read's own error is not", async () => {
     const own = Object.assign(new Error('relation "X" does not exist'), { code: '42P01' })

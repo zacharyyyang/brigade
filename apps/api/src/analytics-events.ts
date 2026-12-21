@@ -48,6 +48,8 @@ export const SAFE_KEYS = new Set([
   'plan',
   // Which Cloud plan: cloud, starter or included (src/billing.ts PLANS).
   'tier',
+  // Starter checkout can be a trial or a direct purchase.
+  'trial',
   'os',
   'via',
   'from',
@@ -141,7 +143,7 @@ export const AUDIT_EVENTS: Record<string, Rule> = {
     os: osOf(d.platform),
   })),
   // Monetization
-  // Paying from onboarding is choosing the cloud computer. Its '' drops checkout's `from`
+  // Starting Checkout from onboarding is choosing the cloud computer. Its '' drops checkout's `from`
   // (safeProps keeps no empty value).
   'billing.checkout_started': (_, { track }) => [
     { event: 'checkout_started', feature: 'billing' },
@@ -154,11 +156,6 @@ export const AUDIT_EVENTS: Record<string, Rule> = {
           },
         ]
       : []),
-  ],
-  // The free trial (src/trial.ts), reserved from onboarding: choosing the cloud computer too.
-  'billing.trial_started': () => [
-    { event: 'trial_started', feature: 'billing' },
-    { event: 'computer_chosen', feature: 'onboarding', properties: { kind: 'cloud', from: '' } },
   ],
   // Threads
   'thread.started': (_, { track }) => [

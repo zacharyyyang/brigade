@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { providerFromEnv } from '@brigade/providers'
 import {
   bootstrapScript,
   DESKTOP_WALLPAPER,
@@ -42,6 +43,64 @@ test('the helpers and the setup the computer runs are valid shell', () => {
   parses(startRunnerScript('https://api.example.com', true))
   parses(startRunnerScript('https://api.example.com', false))
   parses(EGRESS_SCRIPT)
+})
+
+test('only new teammate homes on newly provisioned computers get snapshot exclusions', (t) => {
+  const input = { apiUrl: 'https://api.example.com', code: 'abc' }
+  const provider = providerFromEnv({ BOAT_API_KEY: 'test' })!
+  const script = bootstrapScript({ ...input, snapshotIgnoreFile: provider.snapshotIgnoreFile })
+  parses(script)
+  assert.doesNotMatch(bootstrapScript(input), /\.boatignore/)
+  assert.doesNotMatch(setupScript(), /\.boatignore/)
+  assert.throws(() => bootstrapScript({ ...input, snapshotIgnoreFile: '../file' }))
+
+  // Run the bootstrap's skeleton setup and the actual helper in a temporary filesystem.
+  const dir = mkdtempSync(join(tmpdir(), 'teammate-skel-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'etc/skel'), { recursive: true })
+  writeFileSync(join(dir, 'etc/skel/.profile'), 'default')
+  mkdirSync(join(dir, 'home'))
+  const run = (body: string, ...args: string[]) => {
+    const result = spawnSync(
+      'sh',
+      ['-c', body.replaceAll('/etc/', './etc/').replaceAll('/home/', './home/'), 'test', ...args],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+      },
+    )
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const helper = `
+id() { test -d "/home/$1"; }
+runuser() { :; }
+useradd() {
+  skel=/etc/skel
+  while [ "$#" -gt 1 ]; do
+    if [ "$1" = -k ]; then skel=$2; fi
+    shift
+  done
+  cp -a "$skel" "/home/$1"
+}
+${TEAMMATE_HELPER}`
+  const home = (user: string) => join(dir, 'home', user, '.boatignore')
+  run(helper, 'ensure-user', 'bt-old')
+  const setup = /^sudo cp -a \/etc\/skel[\s\S]*?^IGNORE$/m.exec(script)?.[0]
+  assert.ok(setup)
+  run('sudo() { "$@"; }\n' + setup)
+  run(helper, 'ensure-user', 'bt-old')
+  run(helper, 'ensure-profile-user', 'bp-profile')
+  assert.ok(!existsSync(home('bt-old')))
+  assert.ok(!existsSync(home('bp-profile')))
+  run(helper, 'ensure-user', 'bt-new')
+  assert.equal(readFileSync(join(dir, 'home/bt-new/.profile'), 'utf8'), 'default')
+  assert.equal(
+    readFileSync(home('bt-new'), 'utf8'),
+    '/threads/**/node_modules/\n/.local/share/pnpm/store/\n',
+  )
+  writeFileSync(home('bt-new'), 'custom')
+  run(helper, 'ensure-user', 'bt-new')
+  assert.equal(readFileSync(home('bt-new'), 'utf8'), 'custom')
 })
 
 test('the setup sets the egress limits at each boot, and goes on when they fail', () => {

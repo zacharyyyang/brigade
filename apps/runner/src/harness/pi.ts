@@ -1,7 +1,6 @@
-// Pi (@ai-sdk/harness-pi), behind the pi_harness feature (docs/harnesses.md): a harness that runs
-// inside the runner, rather than as a vendor CLI of its own, and calls the model's vendor itself on
-// the login already on the computer: a Claude login for Claude's models, a ChatGPT one for GPT's
-// (loginOf). Its file tools and shell go through the thread's sandbox, as the teammate's own user.
+// Pi runs inside the runner. Production sessions require OpenRouter or an OpenAI-compatible endpoint
+// (requirePiAccount in index.ts). The adapter retains older providers for local fixtures.
+// Its file tools and shell go through the thread's sandbox as the teammate's own user.
 //
 // Logins rotate their refresh token at each refresh, the previous one dying then: if Pi refreshed
 // on its own, Claude Code or Codex on the same login would be signed out, and Brigade's backup of
@@ -40,6 +39,8 @@ import { relayFor, relayPrefix } from '../endpoint-relay.js'
 import { includedEndpoint, isIncluded } from '../included-ai.js'
 import { readKey } from '../openrouter.js'
 import type { PiPackage } from '../pi-package.js'
+import { BRIGADE_CALL_TOOL } from './antigravity-tools.js'
+import { capTextOutput, DEFAULT_TOOL_OUTPUT_MAX_CHARS } from './output-cap.js'
 
 type Credential = NonNullable<Awaited<ReturnType<PiCredentialStore['read']>>>
 
@@ -85,6 +86,7 @@ export async function endpointOf(account: AccountRef): Promise<PiEndpoint | unde
     baseUrl: `${relay.baseUrl}${relayPrefix(endpoint.baseUrl)}`,
     key: relay.token,
     models: endpoint.models,
+    ...(endpoint.limits ? { limits: endpoint.limits } : {}),
     name: new URL(endpoint.baseUrl).host,
   }
 }
@@ -278,22 +280,39 @@ export const piModel = (account: AccountRef, model: string) => {
 }
 
 /**
+ * Conservative default context window when an OpenAI-compatible `/models` response omits it.
+ * Using 64k instead of 128k ensures Pi triggers auto-compaction before smaller/local models
+ * (32k–64k) overflow; endpoints that advertise `context_length` / `max_model_len` use their real
+ * value via `endpoint.limits`.
+ */
+export const DEFAULT_ENDPOINT_CONTEXT_WINDOW = 65_536
+
+/**
  * Pi's provider for an endpoint: its address, OpenAI's chat completions, and the models it listed,
- * of which it says nothing more: Pi's defaults for their context and output, no reasoning, no cost.
+ * using any per-model context/output limits detected from `/models` (or conservative defaults so
+ * Pi's compaction fires on time for smaller models).
  */
 export const endpointProvider = (endpoint: PiEndpoint) => ({
   name: endpoint.name,
   baseUrl: endpoint.baseUrl.replace(/\/+$/, ''),
   api: 'openai-completions' as const,
-  models: endpoint.models.map((id) => ({
-    id,
-    name: id,
-    input: ['text' as const],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    reasoning: false,
-    contextWindow: 128_000,
-    maxTokens: 16_384,
-  })),
+  models: endpoint.models.map((id) => {
+    const reported = endpoint.limits?.[id]
+    const contextWindow = reported?.contextWindow ?? DEFAULT_ENDPOINT_CONTEXT_WINDOW
+    const maxTokens = Math.min(
+      reported?.maxTokens ?? 16_384,
+      Math.max(1_024, Math.floor(contextWindow / 2)),
+    )
+    return {
+      id,
+      name: id,
+      input: ['text' as const],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      reasoning: false,
+      contextWindow,
+      maxTokens,
+    }
+  }),
 })
 
 /** Brigade's skills as Pi lists them: written in the thread's `.agents/skills` (skills.ts). */
@@ -329,6 +348,66 @@ const brigadeIdentity: PiHarnessExtensionFactory = (pi) => {
 }
 
 /**
+ * A Pi extension that guards context against huge single MCP / proxy tool outputs (e.g.
+ * `browser_snapshot` accessibility trees or verbose MCP results) by spooling oversized text blocks
+ * to `.brigade-tool-outputs/` and returning a head+tail preview. Built-in file/shell tools
+ * (`read`, `bash`, `grep`, `find`, etc.) and `brigade_tools` are never capped so teammates can
+ * freely read spooled files and large source files without recursive truncation. Image blocks and
+ * `structuredContent` pass through intact.
+ */
+export function toolOutputGuard(options: {
+  workDir: string
+  runAs?: string
+  maxChars?: number
+}): PiHarnessExtensionFactory {
+  const maxChars = options.maxChars ?? DEFAULT_TOOL_OUTPUT_MAX_CHARS
+  return (pi) => {
+    pi.on('tool_result', async (event) => {
+      if (!event.toolName.startsWith('mcp__') && event.toolName !== BRIGADE_CALL_TOOL) return
+      if (!Array.isArray(event.content) || event.content.length === 0) return
+      let totalText = 0
+      for (const block of event.content) {
+        if (block.type === 'text' && typeof block.text === 'string') totalText += block.text.length
+      }
+      if (totalText <= maxChars) return
+      // Distribute budget across text blocks while keeping all image blocks intact.
+      const textBlocks = event.content.filter((b) => b.type === 'text').length
+      const perBlock = Math.min(
+        maxChars,
+        Math.max(500, Math.floor(maxChars / Math.max(1, textBlocks))),
+      )
+      let changed = false
+      const content = await Promise.all(
+        event.content.map(async (block) => {
+          if (
+            block.type !== 'text' ||
+            typeof block.text !== 'string' ||
+            block.text.length <= perBlock
+          )
+            return block
+          const capped = await capTextOutput(block.text, {
+            workDir: options.workDir,
+            runAs: options.runAs,
+            toolName: event.toolName,
+            maxChars: perBlock,
+          })
+          if (!capped.truncated) return block
+          changed = true
+          return { ...block, text: capped.text }
+        }),
+      )
+      if (!changed) return
+      return {
+        content,
+        ...(event.structuredContent !== undefined
+          ? { structuredContent: event.structuredContent }
+          : {}),
+      }
+    })
+  }
+}
+
+/**
  * The Pi harness for a turn on `account`. Brigade's own tools reach it as the agent's tools, its MCP
  * servers (the teammate's browser) through Pi's own MCP client, which names their tools as Claude
  * Code does (`mcp__browser__browser_click`), and its skills as Pi's resources.
@@ -343,6 +422,8 @@ export function createPiHarness(input: {
   skills: ReturnType<typeof piSkills>
   /** An endpoint account's (endpointOf): Pi gets a provider for it, at the runner's relay. */
   endpoint?: PiEndpoint
+  /** Spool oversized tool outputs (e.g. browser_snapshot) to `.brigade-tool-outputs/` here. */
+  outputGuard?: { workDir: string; runAs?: string; maxChars?: number }
   /** Tests: another store, and providers' addresses (a local server for the vendor's API). */
   credentials?: PiCredentialStore
   providers?: Parameters<PiPackage['createPi']>[0] extends infer S
@@ -356,13 +437,17 @@ export function createPiHarness(input: {
   const included = isIncluded(input.account)
     ? { openrouter: { baseUrl: includedEndpoint().baseUrl } }
     : undefined
+  const extensions: PiHarnessExtensionFactory[] = [
+    brigadeIdentity,
+    ...(input.outputGuard ? [toolOutputGuard(input.outputGuard)] : []),
+  ]
   return input.pi.createPi({
     // An empty record: no key from the runner's own environment, only the login's (credentials).
     auth: {},
     credentials: input.credentials ?? loginCredentials(input.account),
     mcpServers: input.mcpServers,
     resources: { skills: input.skills },
-    extensionFactories: [brigadeIdentity],
+    extensionFactories: extensions,
     ...(input.effort ? { thinkingLevel: input.effort } : {}),
     ...(input.providers || input.endpoint || included
       ? {

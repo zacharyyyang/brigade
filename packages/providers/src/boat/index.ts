@@ -202,6 +202,8 @@ export function createBoatProvider(options: {
   const statusRetryMs = options.statusRetryMs ?? STATUS_RETRY_MS
 
   return {
+    snapshotIgnoreFile: '.boatignore',
+
     async create(spec) {
       // noEnv: the VM receives none of Brigade's own boat account secrets.
       const created = await boat.create({

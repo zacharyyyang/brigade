@@ -8,11 +8,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { AccountRef } from '@brigade/contracts'
 import xterm from '@xterm/headless'
+import { parse } from 'smol-toml'
 import { ACCOUNTS_DIR, CLOUD, HOME as BRIGADE_HOME } from './config.js'
 import {
   cleanRemoved,
@@ -130,6 +131,22 @@ const find = (lines: string[], pattern: RegExp) =>
   lines.map((line) => line.match(pattern)).find(Boolean)
 
 type Prompt = { url: string; userCode?: string; flow: 'paste' | 'device' }
+/**
+ * The CLIs print links and codes on complete lines. A pipe read can end halfway through
+ * either, even after a valid-looking code. Publishing that prefix hides the rest forever.
+ */
+export function loginPrompt(provider: AccountRef['provider'], raw: string): Prompt | undefined {
+  const output = strip(raw.slice(0, raw.lastIndexOf('\n') + 1))
+  if (provider === 'codex') {
+    const url = output.match(/https:\/\/auth\.openai\.com\/\S+/)?.[0]
+    const userCode = output.match(/\b[A-Z0-9]{4,5}-[A-Z0-9]{4,6}\b/)?.[0]
+    if (url && userCode) return { url, userCode, flow: 'device' }
+  } else {
+    const url = output.match(provider === 'antigravity' ? GOOGLE_AUTH_URL : AUTHORIZE_URL)?.[0]
+    if (url) return { url, flow: 'paste' }
+  }
+}
+
 /** Who a login is signed in as (account.identity): never the credential. */
 export type Identity = { email?: string; plan?: string; org?: string }
 type Done = { ok: boolean; error?: string; models?: string[] } & Identity
@@ -240,26 +257,10 @@ class Login {
     }
     this.raw = (this.raw + chunk.toString()).slice(-16000)
     if (this.prompted) return
-    const output = strip(this.raw)
-    if (this.account.provider === 'antigravity') {
-      const url = output.match(GOOGLE_AUTH_URL)?.[0]
-      if (url) {
-        this.prompted = true
-        this.onPrompt({ url, flow: 'paste' })
-      }
-    } else if (this.account.provider === 'codex') {
-      const url = output.match(/https:\/\/auth\.openai\.com\/\S+/)?.[0]
-      const code = output.match(/\b[A-Z0-9]{4,5}-[A-Z0-9]{4,6}\b/)?.[0]
-      if (url && code) {
-        this.prompted = true
-        this.onPrompt({ url, userCode: code, flow: 'device' })
-      }
-    } else {
-      const url = output.match(AUTHORIZE_URL)?.[0]
-      if (url) {
-        this.prompted = true
-        this.onPrompt({ url, flow: 'paste' })
-      }
+    const prompt = loginPrompt(this.account.provider, this.raw)
+    if (prompt) {
+      this.prompted = true
+      this.onPrompt(prompt)
     }
   }
 
@@ -340,7 +341,15 @@ class Login {
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
-    const said = lines.find((l) => /^error\b/i.test(l)) ?? lines.at(-1)
+    const error = lines.find((l) => /^error\b/i.test(l))
+    if (this.account.provider === 'codex') {
+      if (error?.includes('error sending request for url'))
+        return 'Codex lost its connection to OpenAI. Check the connection and sign in again.'
+      // The last line can be the one-time code itself. No part of it belongs in an error.
+      if (!error && (this.prompted || this.raw.includes('https://auth.openai.com/')))
+        return 'Codex sign-in stopped. Sign in again for a new code.'
+    }
+    const said = error ?? lines.at(-1)
     return redact(said ?? 'Sign-in failed').slice(0, 300)
   }
 
@@ -405,14 +414,34 @@ const loginFile = (vendor: Vendor, home = homedir()) =>
  * again. Its CLI says so; on Windows without that CLI (a connection never downloads it), its
  * login file does, and the turn's own copy of the CLI signs in with it.
  */
-export async function machineLogins(home = homedir()): Promise<
+export async function machineLogins(
+  home = homedir(),
+  windows = WINDOWS,
+): Promise<
   ({
     provider: 'claude_code' | 'codex' | 'antigravity'
     loggedIn: boolean
   } & Identity)[]
 > {
-  const fileOnly = async (vendor: Vendor) =>
-    WINDOWS && !(await vendorCli(vendor)) ? existsSync(loginFile(vendor, home)) : undefined
+  const fileOnly = async (vendor: Vendor) => {
+    if (!windows || (await vendorCli(vendor))) return undefined
+    const file = loginFile(vendor, home)
+    if (!existsSync(file)) return false
+    if (vendor === 'claude') return true
+    // Codex login status would reject malformed TOML. Before the CLI is installed,
+    // don't let auth.json alone skip onboarding and send the first turn to a
+    // broken config. A sign-in through Brigade gets its own clean CODEX_HOME.
+    try {
+      // Codex rejects invalid UTF-8 even in comments. A normal utf8 read silently replaces it.
+      const bytes = await readFile(join(dirname(file), 'config.toml'))
+      const config = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      parse(config, { integersAsBigInt: true })
+      return true
+    } catch (error) {
+      // No config is fine. Never log parse errors: they contain lines from the file.
+      return (error as NodeJS.ErrnoException).code === 'ENOENT'
+    }
+  }
   const claudeFile = await fileOnly('claude')
   const claude: ClaudeStatus =
     claudeFile !== undefined

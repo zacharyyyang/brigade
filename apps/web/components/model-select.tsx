@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { api, harnessLabel, teammateModelLabel, type Teammate } from '@/lib/api'
-import { pickableModels, piDefaultOpen, useEndpointModels } from '@/lib/endpoint-models'
+import { pickableModels, useEndpointModels } from '@/lib/pickable-models'
 import { cn } from '@/lib/utils'
 
 type Harness = TeammateHarness
@@ -47,7 +47,6 @@ function choiceOf(value: string): ModelChoice {
 const CAVEATS: Partial<Record<Harness, string>> = {
   codex: 'Runs commands and edits files without asking.',
   antigravity: 'Runs commands and edits files without asking.',
-  pi: 'Claude and ChatGPT may suspend accounts used through Pi (OpenRouter keys are fine).',
 }
 
 /** The Default option's line: Codex's, Pi's and Antigravity's model is Brigade's, Claude Code's the account's. */
@@ -87,6 +86,7 @@ export function ModelSelect({
   // Pi only where it is open (piOpen: pi_harness or pi_api_keys, docs/harnesses.md), or for a
   // teammate already on it.
   const { me } = useDashboard()
+  const endpoints = useEndpointModels()
   // Antigravity likewise, with the antigravity_harness feature.
   const harnesses: Harness[] = [
     ...HARNESSES,
@@ -95,10 +95,10 @@ export function ModelSelect({
       : []),
     ...(piOpen(me.features) || saved?.harness === 'pi' ? (['pi'] as const) : []),
   ]
-  const endpoints = useEndpointModels()
   // A model not in the list (saved before it, or an endpoint since removed) stays until changed.
   const legacy =
     saved?.model &&
+    saved.harness !== 'pi' &&
     !pickableModels(saved.harness, endpoints, me.features).some((m) => m.id === saved.model)
       ? saved
       : null
@@ -111,8 +111,8 @@ export function ModelSelect({
         modelMatches(query, label, line, harnessLabel(h))
       return {
         harness: h,
-        // Pi's Default is a Claude model: offered only where Pi runs on a Claude login.
-        default: (h !== 'pi' || piDefaultOpen(me.features)) && found('Default', defaultLine(h)),
+        // Pi always needs an explicit model.
+        default: h !== 'pi' && found('Default', defaultLine(h)),
         models: pickableModels(h, endpoints, me.features).filter((m) =>
           found(m.label, m.description),
         ),

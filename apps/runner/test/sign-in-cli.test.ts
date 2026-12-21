@@ -2,7 +2,10 @@
 // the PATH: a Mac's Codex from before October 2025 has no `login --device-auth`, and each sign-in
 // on it failed at once, saying only "For more information, try '--help'." (vendor-cli.ts).
 import assert from 'node:assert/strict'
+import childProcess from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -10,9 +13,10 @@ import { test } from 'node:test'
 const home = await mkdtemp(join(tmpdir(), 'brigade-sign-in-cli-'))
 process.env.BRIGADE_ACCOUNTS_DIR = join(home, 'accounts')
 process.env.HOME = home
+process.env.USERPROFILE = home
 test.after(() => rm(home, { recursive: true, force: true, maxRetries: 10 }))
-const { Accounts } = await import('../src/accounts.js')
-const { vendorCli } = await import('../src/vendor-cli.js')
+const { Accounts, loginPrompt } = await import('../src/accounts.js')
+const { bootstrapDir, vendorCli } = await import('../src/vendor-cli.js')
 
 const codex = { id: 'acct-old', provider: 'codex', source: 'brigade' } as never
 const claude = { id: 'acct-claude', provider: 'claude_code', source: 'brigade' } as never
@@ -83,6 +87,43 @@ test('a sign-in that waits for its CLI to install says so before its link, and o
   assert.deepEqual(await run(false), ['prompt', 'done'])
 })
 
+test('a split device code or sign-in link waits for the entire line', () => {
+  const url = 'https://auth.openai.com/codex/device'
+  const head = 'Open this link\r\n  ' + url + '\r\n  \x1b[94mABCD-1234'
+  assert.equal(loginPrompt('codex', head), undefined)
+  assert.deepEqual(loginPrompt('codex', head + '5\x1b[0m\r\n'), {
+    url,
+    userCode: 'ABCD-12345',
+    flow: 'device',
+  })
+  for (const [provider, link] of [
+    ['claude_code', 'https://claude.ai/oauth/authorize?client_id=example'],
+    ['antigravity', 'https://accounts.google.com/o/oauth2/auth?client_id=example'],
+  ] as const) {
+    assert.equal(loginPrompt(provider, 'Open:\n' + link), undefined)
+    assert.deepEqual(loginPrompt(provider, link + '&state=example\nPaste here: '), {
+      url: link + '&state=example',
+      flow: 'paste',
+    })
+  }
+})
+
+test('interrupted device sign-ins never report the code or polling URL as an error', async () => {
+  const prompt = 'https://auth.openai.com/codex/device\nABCD-12345\n'
+  for (const failure of [
+    '',
+    'Error logging in: error sending request for url (https://auth.openai.com/api/accounts/deviceauth/token)',
+  ]) {
+    const { result } = await signIn(async () => [
+      process.execPath,
+      ['-e', `process.stderr.write(${JSON.stringify(prompt + failure)}); process.exitCode = 1`],
+    ])
+    assert.equal(result.ok, false)
+    assert.match(result.error!, failure ? /connection/i : /new code/i)
+    assert.doesNotMatch(result.error!, /ABCD|https:/)
+  }
+})
+
 test('vendorCli waits on an install only when it must install', async () => {
   if (process.platform === 'win32') return
   const bin = join(home, 'path-bin-install')
@@ -140,7 +181,7 @@ test("a Mac without the claude command (only the Claude app) signs in with the h
     'bin',
   )
   await mkdir(cli, { recursive: true })
-  await writeFile(join(cli, 'claude.exe'), '#!/bin/sh\n', { mode: 0o755 })
+  await writeFile(join(cli, 'claude.exe'), Buffer.alloc(8192), { mode: 0o755 })
   assert.deepEqual(await vendorCli('claude', { path: empty }), [join(cli, 'claude.exe'), []])
   // A command of their own on the PATH still comes first.
   await writeFile(join(empty, 'claude'), '#!/bin/sh\n', { mode: 0o755 })
@@ -158,6 +199,40 @@ test('a machine with no claude to ask installs its own copy to read the login', 
   assert.equal(missingCli('claude', empty), true)
   await writeFile(join(empty, 'claude'), '#!/bin/sh\n', { mode: 0o755 })
   assert.equal(missingCli('claude', empty), false, 'one of their own on the PATH')
+})
+
+test('a partial Claude install is repaired once, even when two sign-ins retry together', async (t) => {
+  // The actual wrapper ships a 500-byte shell script named claude.exe. If its optional native
+  // package failed to download, even a successful second install leaves that file in place.
+  const dir = join(bootstrapDir('claude'), 'node_modules', '@anthropic-ai', 'claude-code', 'bin')
+  const cli = join(dir, 'claude.exe')
+  await mkdir(dir, { recursive: true })
+  await writeFile(cli, 'echo "Error: claude native binary not installed." >&2\nexit 1\n')
+  const calls: string[] = []
+  let downloaded = false
+  const mock = t.mock.method(childProcess, 'execFile', (_node, args, _options, done) => {
+    calls.push(args[1])
+    if (args[1] === 'rebuild' && args[2] === '@anthropic-ai/claude-code' && downloaded)
+      writeFileSync(cli, Buffer.alloc(8192), { mode: 0o755 })
+    done(null, '', '')
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  })
+  const read = (install = false) => vendorCli('claude', { own: true, install })
+  assert.equal(await read(), undefined, 'never spawn the placeholder, even to read a machine login')
+  assert.deepEqual(calls, [])
+  await assert.rejects(read(true), /Claude Code.*try again/i)
+  calls.length = 0
+  downloaded = true
+  assert.deepEqual(await Promise.all([read(true), read(true)]), [
+    [cli, []],
+    [cli, []],
+  ])
+  assert.deepEqual(await read(true), [cli, []])
+  assert.deepEqual(calls, ['install', 'rebuild'])
 })
 
 test("a member's machine's own Claude login signs in again with `claude auth login`, in its own place", async () => {

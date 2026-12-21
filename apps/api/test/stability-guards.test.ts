@@ -434,6 +434,26 @@ describe('against the database', { skip: !database && 'no database answers' }, (
     await prisma.ticket.deleteMany({ where: { workspaceId: ids.workspace, type: 'sign_in' } })
   }
 
+  test('late turns using old credentials cannot hide a sign-in under way', async () => {
+    await reset()
+    const session = await thread()
+    await prisma.account.update({ where: { id: ids.account }, data: { status: 'signing_in' } })
+    try {
+      for (let i = 0; i < SIGN_IN_AFTER; i++)
+        await noteAccountState(session, turn(session.id, 1 + 3 * i, ...refused))
+      assert.equal((await account()).status, 'signing_in')
+      assert.equal(await signInTickets(), 0)
+      assert.equal(failuresOf('account-signed-out', 60 * MIN).length, 0)
+      await noteAccountState(
+        session,
+        turn(session.id, 1 + 3 * SIGN_IN_AFTER, { type: 'message.done', id: 'm2', text: 'Done.' }),
+      )
+      assert.equal((await account()).status, 'signing_in')
+    } finally {
+      await reset()
+    }
+  })
+
   test(`${SIGN_IN_AFTER} turns in a row failing signed out mark the account, once`, async () => {
     await reset()
     const session = await thread()

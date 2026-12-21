@@ -265,6 +265,185 @@ test(
   },
 )
 
+test(
+  'retrying a failed sign-in targets its own row and leaves a later success alone',
+  { skip },
+  async () => {
+    const db = scoped({ organizationId: org, workspaceId })
+    const account = await db.account.create({
+      data: {
+        memberId: member('bob'),
+        computerId: cloud,
+        provider: 'codex',
+        source: 'brigade',
+        status: 'needs_sign_in',
+        label: 'retry',
+      } as never,
+    })
+    const retry = (who: Person) =>
+      call(who, `/api/accounts/${account.id}/sign-in?retry=1`, { method: 'POST' })
+    const where = { id: account.id }
+    const status = async () => (await prisma.account.findUniqueOrThrow({ where })).status
+    try {
+      assert.equal((await retry('cat')).status, 403)
+      assert.equal(await status(), 'needs_sign_in')
+      await retry('bob')
+      assert.equal(await status(), 'signing_in')
+      await prisma.account.update({ where, data: { status: 'ready' } })
+      // A tab that still shows "Get a new code" must not start another sign-in.
+      assert.equal((await retry('bob')).status, 200)
+      assert.equal(await status(), 'ready')
+    } finally {
+      await prisma.account.deleteMany({ where })
+    }
+  },
+)
+
+for (const from of ['Settings', 'onboarding'] as const) {
+  for (const stage of ['saving success', 'saving failure', 'auditing failure'] as const) {
+    test(
+      `a retry from ${from} while ${stage} restarts only a saved failure`,
+      { skip },
+      async (t) => {
+        const { fakeRunner } = await import('./in-hub.js')
+        const { localHub } = await import('../src/hub/memory-host.js')
+        const { noteLogin } = await import('../src/hub/runner-messages.js')
+        const { beginLogin, loginForAccount, endLogin } = await import('../src/logins.js')
+        const scope = { organizationId: org, workspaceId }
+        const account = await scoped(scope).account.create({
+          data: {
+            memberId: member('bob'),
+            computerId: cloud,
+            provider: 'codex',
+            source: 'brigade',
+            status: 'signing_in',
+            label: 'retry during sign-in',
+          } as never,
+        })
+        const id = account.id
+        const runner = await fakeRunner(scope, cloud)
+        const hub = localHub(workspaceId)
+        const states: string[] = []
+        t.mock.method(
+          hub,
+          'sendToMember',
+          (_member: string, event: { type: string; state: string }) => {
+            if (event.type === 'account.login') states.push(event.state)
+          },
+        )
+        const first = runner.run(() =>
+          beginLogin({
+            accountId: id,
+            computerId: cloud,
+            memberId: member('bob'),
+            account: { id, provider: 'codex', source: 'brigade' },
+          }),
+        )
+        // Hold the outcome write, or let it commit and hold the following audit write.
+        const success = stage === 'saving success'
+        const saved = stage === 'auditing failure'
+        const writing = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const audit = prisma.auditEntry
+        const rows = prisma.account
+        if (saved)
+          Object.defineProperty(prisma, 'auditEntry', {
+            configurable: true,
+            value: {
+              create: async (args: Parameters<typeof audit.create>[0]) => {
+                writing.resolve()
+                await release.promise
+                return audit.create(args)
+              },
+            },
+          })
+        else
+          Object.defineProperty(prisma, 'account', {
+            configurable: true,
+            value: new Proxy(rows, {
+              get(target, key) {
+                if (key !== 'updateMany') return Reflect.get(target, key)
+                return async (args: Parameters<typeof rows.updateMany>[0]) => {
+                  if (args.data.status === (success ? 'ready' : 'needs_sign_in')) {
+                    writing.resolve()
+                    await release.promise
+                  }
+                  return rows.updateMany(args)
+                }
+              },
+            }),
+          })
+        const finishing = runner.run(() =>
+          noteLogin(hub, hub.runners.get(cloud)!, {
+            type: 'account.login.done',
+            loginId: first.loginId,
+            ok: success,
+            ...(!success && { error: 'Sign-in timed out' }),
+          }),
+        )
+        const retry = () =>
+          from === 'Settings'
+            ? call('bob', `/api/accounts/${id}/sign-in?retry=1`, { method: 'POST' })
+            : call('bob', '/api/accounts', {
+                body: { computerId: cloud, provider: 'codex', retry: true },
+              })
+        try {
+          await Promise.race([
+            writing.promise,
+            finishing.then(() => assert.fail('write was not held')),
+          ])
+          // A late error on a previous turn can write the same status, even on a success.
+          if (!saved) await rows.update({ where: { id }, data: { status: 'needs_sign_in' } })
+          assert.equal(
+            (await prisma.account.findUniqueOrThrow({ where: { id } })).status,
+            'needs_sign_in',
+          )
+          const responses = await Promise.all([retry(), retry()])
+          assert.deepEqual(
+            responses.map((r) => r.status),
+            [200, 200],
+          )
+          release.resolve()
+          await finishing
+          const active = runner.run(() => loginForAccount(id))
+          if (!saved) {
+            assert.equal(runner.sent.filter((m) => m.type === 'account.login.start').length, 0)
+            assert.equal(active, undefined)
+            assert.equal(states.at(-1), success ? 'done' : 'failed')
+            assert.equal(
+              (await rows.findUniqueOrThrow({ where: { id } })).status,
+              success ? 'ready' : 'needs_sign_in',
+            )
+            return
+          }
+          assert.ok(active, 'the retry left a live sign-in')
+          assert.notEqual(active.loginId, first.loginId)
+          assert.deepEqual(
+            runner.sent.filter((m) => m.type === 'account.login.start').map((m) => m.loginId),
+            [active.loginId],
+          )
+          assert.equal(states.at(-1), 'starting', 'the old failure must not cover the new prompt')
+          assert.equal(
+            (await prisma.account.findUniqueOrThrow({ where: { id } })).status,
+            'signing_in',
+          )
+        } finally {
+          release.resolve()
+          Object.defineProperty(prisma, 'auditEntry', { configurable: true, value: audit })
+          Object.defineProperty(prisma, 'account', { configurable: true, value: rows })
+          await finishing
+          runner.run(() => {
+            const active = loginForAccount(id)
+            if (active) endLogin(active.loginId)
+          })
+          runner.close()
+          await prisma.account.deleteMany({ where: { id } })
+        }
+      },
+    )
+  }
+}
+
 test('Change address removes only an endpoint that never worked', { skip }, async () => {
   const db = scoped({ organizationId: org, workspaceId })
   const make = async (status: string, models: string[]) =>

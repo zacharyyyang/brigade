@@ -48,8 +48,8 @@ test('a thread loads the dated core, and its topics as files listed by name and 
       '- PRs are squash-merged. (before 15 Oct)',
       '- Esc never stops a run. (19 Oct, by Ada)',
       '',
-      'Topics, each in its own file: read one before work it bears on.',
-      '- Sidebar: What the sidebar shows and how it behaves (2 lines, newest 2 Dec 2025): `/work/.brigade-memory/project/sidebar.md`',
+      'Topics in `/work/.brigade-memory/project/` (read before work they bear on):',
+      '- Sidebar: What the sidebar shows and how it behaves (2L, 2 Dec 2025): `sidebar.md`',
     ].join('\n'),
   )
   const memory = threadMemory(

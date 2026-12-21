@@ -163,6 +163,11 @@ export class Connection {
     ) => SequencedEvent[],
     /** Commands taken already (OUTBOX_PROTOCOL): acknowledged again and ignored. */
     private readonly seen?: SeenCommands,
+    /**
+     * Each time a connection to the API closes, before the next is tried: what the API forgot
+     * with it (its relayed device input streams) is let go here too.
+     */
+    private readonly onDisconnect?: () => void,
   ) {}
 
   start() {
@@ -288,6 +293,11 @@ export class Connection {
           ),
         )
       this.calls.clear()
+      try {
+        this.onDisconnect?.()
+      } catch (error) {
+        console.warn(`disconnect cleanup failed: ${String(error)}`)
+      }
       if (this.closed) return
       if (code === 4401) {
         console.error(

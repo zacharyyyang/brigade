@@ -6,7 +6,7 @@
 // So an API restart, a cloud computer slow to start, or a connection that died before anyone
 // noticed loses nothing. Nothing is dropped silently either: a command not through in 24 hours
 // opens a ticket. A runner too old to acknowledge takes each command once, as before.
-import { OUTBOX_PROTOCOL, type ApiToRunner } from '@brigade/contracts'
+import { OUTBOX_PROTOCOL, piAccountRuns, PI_KEYS_ONLY, type ApiToRunner } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { chiefGateOf, chiefOpenIn, keepForPass, keepInOrder, passOfCommand } from './chief-order.js'
 import { prisma, scoped } from './db.js'
@@ -173,6 +173,64 @@ export async function isKept(id: string) {
 /** Whether a kept command was dropped as its thread left its computer (asOfNow). */
 export async function commandExpired(id: string) {
   return (await prisma.runnerCommand.count({ where: { id, status: 'expired' } })) > 0
+}
+
+// Stored commands keep their original specs across deployments. A runner that predates
+// the subscription restriction must never see a subscription spec, even as a follow-up.
+export function blockedPiCommand(message: DurableCommand) {
+  if (!('thread' in message)) return false
+  const specs =
+    message.type === 'thread.prompt' ? [message.thread, ...message.then] : [message.thread]
+  return specs.some(
+    (spec) =>
+      spec.teammate?.harness === 'pi' &&
+      [spec.account, ...spec.fallbacks].some(
+        (account) => !piAccountRuns(account, spec.teammate.model),
+      ),
+  )
+}
+
+// Settle once, like giveUp, but immediately. Leave running turns and their replies alone.
+export async function rejectPiCommand(computerId: string, id: string, claimedLegacy = false) {
+  await prisma.$transaction(async (tx) => {
+    const [row] = await tx.runnerCommand.updateManyAndReturn({
+      where: { id, computerId, status: claimedLegacy ? 'acked' : 'pending' },
+      data: { status: 'failed' },
+      select: { sessionId: true, organizationId: true, workspaceId: true },
+    })
+    if (!row?.sessionId) return
+    const session = await tx.session.findFirst({
+      where: { id: row.sessionId, computerId, workspaceId: row.workspaceId },
+      select: { startedByMemberId: true, lastSeq: true },
+    })
+    if (!session) return
+    await tx.session.updateMany({
+      where: { id: row.sessionId, computerId, status: 'starting', lastSeq: session.lastSeq },
+      data: { status: session.lastSeq > 0 ? 'idle' : 'failed' },
+    })
+    const open = await tx.ticket.findFirst({
+      where: {
+        sessionId: row.sessionId,
+        status: 'open',
+        payload: { path: ['blockedPi'], equals: true },
+      },
+      select: { id: true },
+    })
+    if (!open)
+      await tx.ticket.create({
+        data: {
+          ...row,
+          type: 'question',
+          title: 'Queued work could not be delivered. ' + PI_KEYS_ONLY + ' Then send it again.',
+          payload: {
+            undelivered: true,
+            blockedPi: true,
+            memberId: session.startedByMemberId,
+            commandIds: [id],
+          },
+        },
+      })
+  })
 }
 
 /**

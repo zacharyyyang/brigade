@@ -43,6 +43,7 @@ import { attachToThread } from './attachments.js'
 import { audit, type Actor } from './audit.js'
 import { prisma, scoped, Prisma, type Scope, type ScopedDb } from './db.js'
 import { hubs, threadUpdated } from './hub.js'
+import { noteThreadFailed } from './mail/outcomes.js'
 import { markOnChiefsWord } from './chief-answers.js'
 import { looksTaken, REVIEW_THREAD, reviewUnderWay } from './review-state.js'
 import { askedBy, loadThread, noSuchTeammate } from './thread-spec.js'
@@ -1167,6 +1168,7 @@ export async function settleOverdueChildren(workspaceId?: string) {
   await settleStrandedChildren(workspaceId)
   // And followers a report did not reach.
   await wakeWaitingFollowers(workspaceId)
+  await settleObsoleteAlerts(workspaceId)
 }
 
 /** A child's turn ended this long ago, and nothing changed it since: its end was settled by now. */
@@ -1270,10 +1272,79 @@ export async function settleStrandedChildren(workspaceId?: string, now = new Dat
   }
 }
 
+/**
+ * A scheduled retry with nothing new sends no second wake-up. If restoring the
+ * parent for the original alert failed before a turn began, that failure can
+ * outlive the alert forever. Match the fired wake-up by identity, including on
+ * older threads. Keep a real turn, another request or an outstanding retry red.
+ */
+function obsoleteAlerts(workspaceId?: string) {
+  const restore =
+    'Could not put % files for this thread back on this computer, so its turn did not start (Error: tar %'
+  return Prisma.sql`
+    SELECT p.id, p."workspaceId", p."lastSeq"
+    FROM "Session" p
+    JOIN LATERAL (
+      SELECT seq, data, at FROM "SessionEvent"
+      WHERE "sessionId" = p.id AND type = 'message.user' AND seq <= p."lastSeq"
+      ORDER BY seq DESC LIMIT 1
+    ) m ON true
+    JOIN "Wakeup" w ON w."sessionId" = p.id AND w.id = substr(m.data->>'messageId', length('wakeup-') + 1)
+    JOIN "Session" c ON c."parentId" = p.id AND c.id = split_part(w."sourceId", ':', 2)
+    JOIN LATERAL (
+      SELECT seq, type, data, at FROM "SessionEvent"
+      WHERE "sessionId" = p.id AND seq > m.seq AND seq <= p."lastSeq" AND type <> 'raw'
+      ORDER BY seq DESC LIMIT 1
+    ) e ON true
+    WHERE p.status = 'failed' AND p."parentId" IS NULL AND p."archivedAt" IS NULL
+      AND p."controlledByMemberId" IS NULL AND p.move IS NULL
+      ${workspaceId ? Prisma.sql`AND p."workspaceId" = ${workspaceId}` : Prisma.empty}
+      AND p."workspaceId" = c."workspaceId" AND p."workspaceId" = w."workspaceId"
+      AND w.kind = 'report' AND w.status = 'fired' AND w."sourceId" LIKE 'report:%'
+      AND m.data->>'messageId' = 'wakeup-' || w.id AND m.data->>'memberId' IS NULL
+      AND m.data->>'steered' IS DISTINCT FROM 'true' AND m.data->>'text' = w.note
+      AND w.note LIKE E'A run of your schedule % failed:\\n\\n%'
+      AND c.origin = 'schedule' AND c.status IN ('idle', 'done') AND NOT c."wakeEach"
+      AND c."reportDeliveredAt" IS NOT NULL AND c.report->>'status' = 'nothing'
+      -- Reports use Date.toISOString(). Keep malformed legacy JSON out of
+      -- timestamp casts in this workspace-wide job.
+      AND c.report->>'at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$'
+      AND c.report->>'at' > to_char(GREATEST(m.at, e.at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      -- The runner can collect several prompts into one turn. Never clear a
+      -- failure for a person's message collected just before this alert.
+      AND (SELECT type FROM "SessionEvent" WHERE "sessionId" = p.id AND seq < m.seq
+           AND type IN ('message.user', 'turn.completed', 'error')
+           ORDER BY seq DESC LIMIT 1) IS DISTINCT FROM 'message.user'
+      AND e.type = 'error' AND e.data->>'retrying' IS DISTINCT FROM 'true'
+      AND e.data->>'message' LIKE ${restore}
+      AND NOT EXISTS (
+        SELECT FROM "SessionEvent" other WHERE other."sessionId" = p.id
+          AND other.seq > m.seq AND other.seq < e.seq AND other.type <> 'raw'
+          AND NOT (other.type = 'error' AND other.data->>'retrying' IS NOT DISTINCT FROM 'true'
+            AND COALESCE(other.data->>'message', '') LIKE ${restore})
+      )
+      AND NOT EXISTS (SELECT FROM "Ticket" WHERE "sessionId" IN (p.id, c.id) AND status = 'open')
+    LIMIT 100`
+}
+
+async function settleObsoleteAlerts(workspaceId?: string) {
+  // Recheck the event cursor after taking the row lock. Preserve the original
+  // activity time, events and read markers. No prompt is sent.
+  const changed = await prisma.$queryRaw<{ id: string; workspaceId: string }[]>`
+    UPDATE "Session" s SET status = 'idle'
+    FROM (${obsoleteAlerts(workspaceId)}) candidate
+    WHERE s.id = candidate.id AND s.status = 'failed' AND s."lastSeq" = candidate."lastSeq"
+    RETURNING s.id, s."workspaceId"`
+  for (const row of changed) {
+    void hubs.get(row.workspaceId).broadcast(threadUpdated(row.id, 'idle'))
+    void noteThreadFailed(row).catch(console.error)
+  }
+}
+
 /** Workspaces with children or followers due to hear now (src/jobs.ts). */
 export async function dueChildren(now = new Date()) {
   const busy = ['starting', 'running', 'waiting'] as const
-  const [overdue, quiet, followers, stranded, top] = await Promise.all([
+  const [overdue, quiet, followers, stranded, top, alerts] = await Promise.all([
     prisma.session.findMany({
       where: { awaited: true, reportDeliveredAt: null, awaitUntil: { lte: now } },
       distinct: ['workspaceId'],
@@ -1298,8 +1369,11 @@ export async function dueChildren(now = new Date()) {
       select: { workspaceId: true },
     }),
     topFollowsBehind(now, undefined, 1000),
+    prisma.$queryRaw<{ workspaceId: string }[]>(obsoleteAlerts()),
   ])
-  return [...overdue, ...quiet, ...followers, ...stranded, ...top].map((r) => r.workspaceId)
+  return [...overdue, ...quiet, ...followers, ...stranded, ...top, ...alerts].map(
+    (r) => r.workspaceId,
+  )
 }
 
 /** Wait this long for a child: what the teammate asked, else the default. */

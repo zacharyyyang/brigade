@@ -635,6 +635,66 @@ export function sortDevices(
   })
 }
 
+/** Lines of the device hub's stderr the runner's log takes, per minute; past that, one notice. */
+export const HUB_STDERR_LINES_PER_MINUTE = 30
+const HUB_STDERR_MAX_CHARS = 500
+/** A line that may carry a secret the runner cannot recognise as one: left out of the log. */
+const HUB_SECRET_WORDS = /token|credential|password|secret|authori[sz]ation|bearer|api[-_ ]?key/i
+
+/**
+ * A line of expo-device-hub's stderr as the runner's log may show it (errors such as
+ * "[hid] Input setup failed" would be lost otherwise), or undefined to leave it out. The hub's
+ * session token and its TURN credentials never reach the log: a line holding one of the secrets
+ * given, or naming a token, a credential, a password…, is left out whole, and a TURN URL's
+ * user info is masked.
+ */
+export function hubStderrLine(
+  line: string,
+  secrets: Array<string | undefined>,
+): string | undefined {
+  const text = line.trim()
+  if (!text) return undefined
+  if (HUB_TOKEN_PATTERN.test(text) || HUB_SECRET_WORDS.test(text)) return undefined
+  for (const secret of secrets) {
+    // A value this short (a 1-character username) would leave out lines that hold no secret.
+    if (!secret || secret.length < 4) continue
+    if (text.includes(secret)) return undefined
+  }
+  const safe = text.replace(/turns?:[^\s,]*@/gi, 'turn:[redacted]@')
+  return safe.length > HUB_STDERR_MAX_CHARS ? `${safe.slice(0, HUB_STDERR_MAX_CHARS)} [cut]` : safe
+}
+
+/**
+ * Logs expo-device-hub's stderr lines through hubStderrLine, at most
+ * HUB_STDERR_LINES_PER_MINUTE a minute, so a hub stuck in a loop does not flood the runner's log.
+ */
+export function hubStderrLogger(
+  secrets: () => Array<string | undefined>,
+  log: (line: string) => void = (line) => console.warn(line),
+  now: () => number = Date.now,
+): (line: string) => void {
+  let windowStart = now()
+  let count = 0
+  let dropped = 0
+  return (line) => {
+    const safe = hubStderrLine(line, secrets())
+    if (safe === undefined) return
+    const at = now()
+    if (at - windowStart >= 60_000) {
+      if (dropped) log(`[device-hub] ${dropped} more stderr lines not logged`)
+      windowStart = at
+      count = 0
+      dropped = 0
+    }
+    if (count >= HUB_STDERR_LINES_PER_MINUTE) {
+      dropped += 1
+      return
+    }
+    count += 1
+    log(`[device-hub] ${safe}`)
+  }
+}
+
 export function buildHubArgs(options: {
   entryPath: string
   port: number
@@ -1013,15 +1073,23 @@ export class LocalDeviceHost {
       rejectToken = reject
     })
     let tokenFound = false
+    let hubToken: string | undefined
     const onLine = (line: string) => {
       const match = HUB_TOKEN_PATTERN.exec(line)
       if (match?.[1] && !tokenFound) {
         tokenFound = true
+        hubToken = match[1]
         resolveToken(match[1])
       }
     }
+    // Its errors ("[hid] Input setup failed…") go to the runner's log, without its secrets.
+    const logStderr = hubStderrLogger(() => [hubToken, turn?.turnUsername, turn?.turnCredential])
     if (child.stdout) createInterface({ input: child.stdout }).on('line', onLine)
-    if (child.stderr) createInterface({ input: child.stderr }).on('line', onLine)
+    if (child.stderr)
+      createInterface({ input: child.stderr }).on('line', (line) => {
+        onLine(line)
+        logStderr(line)
+      })
 
     child.once('exit', (code) => {
       if (this.hub?.child === child) {

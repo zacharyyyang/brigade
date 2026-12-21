@@ -10,14 +10,10 @@ import {
   piOpen,
   piRunsOn,
   PI_KEYS_ONLY,
+  PI_ENDPOINT_PROTOCOL,
 } from '@brigade/contracts'
 
-// Teammates on Pi (docs/harnesses.md), behind the pi_harness feature: a thread's spec says Pi, and
-// runs on the login of its model's vendor, on the member's accounts as any teammate does (any
-// name, with fallbacks); without the feature it does not run. With pi_api_keys alone, it runs only
-// on API keys (OpenRouter, endpoints), never on a Claude or ChatGPT login. Against the API's
-// development database (apps/api/.env), in an organization of its own removed at the end; skipped
-// when no database answers.
+// Against a local development database.
 const envFile = new URL('../.env', import.meta.url)
 if (!process.env.DATABASE_URL && existsSync(envFile))
   process.env.DATABASE_URL = parseEnv(readFileSync(envFile, 'utf8')).DATABASE_URL
@@ -39,15 +35,17 @@ test('a Pi teammate runs on its model’s login', () => {
   assert.equal(loginOf('codex', null), 'codex')
 })
 
-test('pi_api_keys opens Pi on API keys only, pi_harness on every login', () => {
+test('both Pi flags allow OpenRouter and endpoints without subscriptions', () => {
   const keys = ['pi_api_keys'] as const
   assert.equal(piOpen(keys), true)
   assert.equal(piOpen([]), false)
   assert.equal(piRunsOn(keys, 'openrouter'), true)
   assert.equal(piRunsOn(keys, 'endpoint'), true)
+  assert.equal(piRunsOn(['pi_harness'], 'endpoint'), true)
+  assert.equal(piRunsOn([], 'endpoint'), false)
   assert.equal(piRunsOn(keys, 'claude_code'), false)
   assert.equal(piRunsOn(keys, 'codex'), false)
-  assert.equal(piRunsOn(new Set(['pi_harness']), 'claude_code'), true)
+  assert.equal(piRunsOn(new Set(['pi_harness']), 'claude_code'), false)
   assert.equal(harnessOpen(keys, { harness: 'pi', model: 'openrouter/z-ai/glm-5.3' }), true)
   assert.equal(harnessOpen(keys, { harness: 'pi', model: 'endpoint/acc_1/llama' }), true)
   // Pi's Default is a Claude model.
@@ -151,31 +149,119 @@ describe('a thread with a teammate on Pi', { skip: !database && 'no database ans
     return session.id
   }
 
-  test('runs on the thread’s account, any name, with the others to fall back on', async () => {
+  test('the original Pi feature cannot run saved subscription models', async () => {
     const { specFor, loadThread } = await import('../src/thread-spec.js')
     await open(true)
-    const id = await thread('claude-sonnet-5-5', accounts.main)
-    const spec = await specFor(db, await loadThread(db, id))
-    assert.equal(spec.teammate.harness, 'pi')
-    assert.equal(spec.teammate.model, 'claude-sonnet-5-5')
-    assert.deepEqual(spec.account, {
-      id: accounts.main,
-      provider: 'claude_code',
-      source: 'machine',
-    })
-    assert.deepEqual(
-      spec.fallbacks.map((a) => a.id),
-      [accounts.second],
-    )
+    await openKeys(false)
+    for (const model of ['claude-sonnet-5-5', 'gpt-6.1-sol', null]) {
+      const id = await thread(model, accounts.main)
+      await assert.rejects(specFor(db, await loadThread(db, id)), /Pi runs only OpenRouter/)
+    }
   })
 
-  test('a GPT model runs on a ChatGPT account', async () => {
+  test('reconnecting runners never receive old Pi prompts, follow-ups or retries', async () => {
+    const { WorkspaceHub } = await import('../src/hub/workspace-hub.js')
+    const { keepCommand } = await import('../src/runner-commands.js')
     const { specFor, loadThread } = await import('../src/thread-spec.js')
     await open(true)
-    const id = await thread('gpt-6.1-sol', accounts.main)
+    const id = await thread('openrouter/z-ai/glm-5.3', accounts.openrouter)
     const spec = await specFor(db, await loadThread(db, id))
-    assert.equal(spec.account.id, accounts.codex)
-    assert.equal(spec.account.provider, 'codex')
+    const old = {
+      ...spec,
+      teammate: { ...spec.teammate, model: 'claude-sonnet-5-5' },
+      account: { ...spec.account, id: accounts.main, provider: 'claude_code' as const },
+    }
+    const hub = new WorkspaceHub(workspaceId, { load: () => undefined } as never)
+    const conn = { protocolVersion: 999 } as never
+    hub.runners.set(cloud, conn)
+    const sent: string[] = []
+    hub.send = (_conn, m) => {
+      if ('commandId' in m) sent.push(m.commandId as string)
+    }
+    const base = {
+      type: 'thread.prompt' as const,
+      thread: spec,
+      then: [],
+      text: 'hello',
+      memberId,
+      attachments: [],
+    }
+    const endpoint = {
+      ...spec,
+      teammate: { ...spec.teammate, model: 'endpoint/acc/demo' },
+      account: { ...spec.account, id: 'acc', provider: 'endpoint' as const },
+    }
+    const commands = [
+      { ...base, thread: { ...endpoint, account: { ...endpoint.account, id: 'other' } } },
+      { ...base, thread: { ...endpoint, fallbacks: [spec.account] } },
+
+      { ...base, thread: old },
+      { ...base, then: [old] },
+      { ...base, thread: { ...spec, fallbacks: [old.account] } },
+      { type: 'thread.retry' as const, thread: old, memberId },
+    ]
+    await db.session.updateMany({ where: { id }, data: { status: 'starting' } })
+    for (const command of commands) {
+      const commandId = randomUUID()
+      await keepCommand({ id: cloud }, { ...command, commandId } as never)
+      await hub.flushQueue(cloud, conn)
+      assert.deepEqual(sent, [])
+      assert.equal(
+        (await prisma.runnerCommand.findUniqueOrThrow({ where: { id: commandId } })).status,
+        'failed',
+      )
+    }
+    await hub.flushQueue(cloud, conn)
+    assert.equal(await db.ticket.count({ where: { sessionId: id, status: 'open' } }), 1)
+    assert.notEqual((await db.session.findFirstOrThrow({ where: { id } })).status, 'starting')
+    const previous = { protocolVersion: 68 } as never
+    const updated = { protocolVersion: PI_ENDPOINT_PROTOCOL } as never
+    for (const command of [
+      { ...base, thread: endpoint },
+      { ...base, then: [endpoint] },
+      { type: 'thread.retry', thread: endpoint, memberId },
+    ]) {
+      sent.length = 0
+      const commandId = randomUUID()
+      await keepCommand({ id: cloud }, { ...command, commandId } as never)
+      hub.runners.set(cloud, previous)
+      await hub.flushQueue(cloud, previous)
+      assert.deepEqual(sent, [])
+      const row = await prisma.runnerCommand.findUniqueOrThrow({ where: { id: commandId } })
+      assert.equal(row.status, 'pending')
+      assert.equal(row.sentAt, null)
+      hub.runners.set(cloud, updated)
+      await hub.flushQueue(cloud, updated)
+      assert.deepEqual(sent, [commandId])
+      await prisma.runnerCommand.delete({ where: { id: commandId } })
+    }
+    await prisma.runnerCommand.deleteMany({ where: { sessionId: id } })
+  })
+
+  test('a routine cannot inherit a legacy Pi login or switch back to it', async () => {
+    const { createSchedule, updateSchedule } = await import('../src/schedules.js')
+    await open(true)
+    const id = await thread('gpt-6.1-sol', accounts.codex)
+    const { teammateId } = await db.session.findFirstOrThrow({ where: { id } })
+    const scope = { organizationId: org, workspaceId, memberId, role: 'owner' as const }
+    const input = {
+      teammateId,
+      title: 'Check',
+      instructions: 'Check',
+      cron: '0 9 * * *',
+      timezone: 'UTC',
+    }
+    await assert.rejects(createSchedule(db, scope, input, { memberId }), /Pi runs only OpenRouter/)
+    const saved = await createSchedule(
+      db,
+      scope,
+      { ...input, run: { harness: 'pi', model: 'openrouter/z-ai/glm-5.3' } },
+      { memberId },
+    )
+    await assert.rejects(
+      updateSchedule(db, scope as never, saved.id, { run: null }),
+      /Pi runs only OpenRouter/,
+    )
   })
 
   test('without the feature, it does not run', async () => {
@@ -203,10 +289,7 @@ describe('a thread with a teammate on Pi', { skip: !database && 'no database ans
     await openKeys(true)
     for (const model of ['claude-sonnet-5-5', 'gpt-6.1-sol', null]) {
       const id = await thread(model, accounts.main)
-      await assert.rejects(
-        specFor(db, await loadThread(db, id)),
-        /Pi runs only OpenRouter and OpenAI-compatible endpoint models/,
-      )
+      await assert.rejects(specFor(db, await loadThread(db, id)), /Pi runs only OpenRouter/)
     }
   })
 })

@@ -3,7 +3,7 @@
 import { stat } from 'node:fs/promises'
 import { posix, resolve, win32 } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { jsonSchema, tool, type JSONSchema7, type Tool } from 'ai'
+import { asSchema, jsonSchema, tool, type JSONSchema7, type Tool } from 'ai'
 import {
   ATTACHMENT_MAX,
   CHILD_WAIT_MAX_MINUTES,
@@ -92,10 +92,50 @@ const slug = (text: string) =>
 const NAMESPACE = 'x-codex-namespace'
 
 /**
+ * Tag a set of Brigade tools with a Codex deferred namespace (`x-codex-namespace`) when `defer`
+ * is enabled, except any names listed in `keep` (which stay eagerly loaded). Keeps Codex from
+ * sending ~50 rarely-used Brigade tool schemas on every turn.
+ */
+export function withCodexNamespace(
+  tools: Record<string, Tool>,
+  namespace: { name: string; description: string },
+  defer: boolean,
+  keep: ReadonlySet<string> = new Set(),
+): Record<string, Tool> {
+  if (!defer) return tools
+  const out: Record<string, Tool> = {}
+  for (const [name, t] of Object.entries(tools)) {
+    if (keep.has(name) || t.inputSchema == null) {
+      out[name] = t
+      continue
+    }
+    let raw: unknown
+    try {
+      raw = asSchema(t.inputSchema).jsonSchema
+    } catch {
+      out[name] = t
+      continue
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      out[name] = t
+      continue
+    }
+    out[name] = {
+      ...t,
+      inputSchema: jsonSchema({
+        ...(raw as JSONSchema7),
+        [NAMESPACE]: namespace,
+      } as JSONSchema7),
+    }
+  }
+  return out
+}
+
+/**
  * An App whose operations' schemas weigh more than this goes behind a catalog (catalogTools)
  * rather than a tool per operation: PostHog's 250 operations, 2.6 MB of schemas, held about
  * 100 MB in each Claude Code process and its bridge, and their names alone ~17k tokens of each
- * request. The others stay tools of their own.
+ * request.
  */
 const CATALOG_MIN_CHARS = Number(process.env.BRIGADE_CATALOG_MIN_CHARS) || 300_000
 /** Apps the dashboard shows cards for by tool name (pull requests, emails): never catalogued. */
@@ -104,20 +144,18 @@ const CARD_KINDS = new Set(['github', 'gmail', 'email'])
 export const CATALOG_TOOL = Symbol('catalog tool')
 /**
  * The most a search answers, its operations together, and the start of each one's description
- * it gives. Claude Code moves a tool result past 25,000 tokens into a file, which the teammate
- * must then read in pieces: on Nov 4 a search for a PostHog trend came to 133k characters, its
- * operations' descriptions alone up to 15k each, and the schema of one to 100k.
+ * it gives. Kept compact so a single discovery call does not flood smaller context windows.
  */
-const FOUND_CHARS = 30_000
-const FOUND_DESCRIPTION_CHARS = 600
+const FOUND_CHARS = 16_000
+const FOUND_DESCRIPTION_CHARS = 500
 const FOUND_MAX = 12
 /**
  * The most one operation's description and schema take when described. Past it, the schema
  * keeps its descriptions only near its top (SCHEMA_NOTES_DEPTH), then none: its shape stays
  * whole, and the operation's own description keeps its start (DESCRIBED_DESCRIPTION_CHARS).
  */
-const DESCRIBED_CHARS = 60_000
-const DESCRIBED_DESCRIPTION_CHARS = 4_000
+const DESCRIBED_CHARS = 24_000
+const DESCRIBED_DESCRIPTION_CHARS = 3_000
 const SCHEMA_NOTES_DEPTH = 2
 
 /**
@@ -838,7 +876,7 @@ export const openTicketTool = tool({
             browser: {
               type: 'boolean',
               description:
-                'action: done in your browser on this computer, such as a "verify you are human" check. The person takes over your browser from the ticket',
+                'action: done in your browser on this computer, such as a "verify you are human" check or a sign-in only a person can do. The person takes over your browser from the ticket; leave the page open and omit redundant sign-in URLs from the title and steps',
             },
             secret: {
               type: 'boolean',

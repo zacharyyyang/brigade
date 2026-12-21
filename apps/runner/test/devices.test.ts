@@ -47,6 +47,9 @@ import {
   buildHubArgs,
   buildHubEnv,
   detectAndroidSdk,
+  HUB_STDERR_LINES_PER_MINUTE,
+  hubStderrLine,
+  hubStderrLogger,
   findHeadlessAvdProcesses,
   parseAdbEmulatorPorts,
   parseAdbGetprop,
@@ -2479,3 +2482,169 @@ test(
     }
   },
 )
+
+test('DeviceManager.connectionLost closes the device hub input sockets, those being opened too, and keeps the device and its video', async () => {
+  // The runner's connection to the API dropped (1006): the API forgot its relayed input streams
+  // and cannot send device.input.close, so the runner lets go of their serve-sim sockets itself,
+  // else they pile up to serve-sim's limit of HID clients per simulator.
+  const root = await mkdtemp(join(tmpdir(), 'brigade-mgr-lost-'))
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+  await new Promise<void>((resolve) => wss.once('listening', resolve))
+  const wsAddr = wss.address()
+  assert.ok(wsAddr && typeof wsAddr === 'object')
+  let hubSockets = 0
+  let hubSocketsClosed = 0
+  wss.on('connection', (ws) => {
+    hubSockets += 1
+    ws.on('close', () => (hubSocketsClosed += 1))
+  })
+  const caffeinate = new CaffeinateLock(join(root, 'caffeinate.json'), 'linux')
+  let holdAttach: Promise<void> | undefined
+  const closedPeers: string[] = []
+  const stubHost = {
+    listDevices: async () => ({
+      platforms: [{ platform: 'ios' as const, available: true }],
+      devices: [
+        {
+          id: 'UDID-1',
+          name: 'iPhone 16',
+          platform: 'ios' as const,
+          version: 'iOS 18.2',
+          booted: true,
+          physical: false,
+        },
+      ],
+    }),
+    attachDevice: async () => {
+      await holdAttach
+      return { origin: `http://127.0.0.1:${wsAddr.port}`, token: 'tok' }
+    },
+    webrtcOffer: async () => 'v=0\r\nanswer',
+    webrtcClose: async ({ peerSessionId }: { peerSessionId: string }) => {
+      closedPeers.push(peerSessionId)
+    },
+    releaseAgentSession: async () => {},
+    shutdownDevice: async () => {},
+    stopAll: async () => {},
+  } as unknown as LocalDeviceHost
+  const closedStreams: string[] = []
+  const manager = new DeviceManager({
+    stateRoot: root,
+    cloud: false,
+    host: stubHost,
+    caffeinate,
+    emitChanged: () => {},
+    onScreen: () => {},
+    onInputClosed: (streamId) => closedStreams.push(streamId),
+  })
+  const until = async (check: () => boolean, what: string) => {
+    for (let i = 0; i < 300 && !check(); i++) await new Promise((r) => setTimeout(r, 10))
+    assert.ok(check(), `timed out waiting for ${what}`)
+  }
+  try {
+    await manager.open({ sessionId: 's1', deviceId: 'UDID-1', platform: 'ios', forAgent: false })
+    await manager.webrtcOffer({
+      sessionId: 's1',
+      deviceId: 'UDID-1',
+      platform: 'ios',
+      peerSessionId: '11111111-1111-4111-8111-111111111111',
+      sdp: 'v=0\r\noffer',
+    })
+    for (const streamId of ['stream-1', 'stream-2'])
+      await manager.openInputBridge({
+        streamId,
+        sessionId: 's1',
+        deviceId: 'UDID-1',
+        platform: 'ios',
+      })
+    assert.equal(manager.inputBridge.count, 2)
+    await until(() => hubSockets === 2, 'two sockets at the device hub')
+
+    // One more is being opened (its hub attach under way) as the connection drops.
+    let release!: () => void
+    holdAttach = new Promise<void>((resolve) => (release = resolve))
+    const opening = manager.openInputBridge({
+      streamId: 'stream-3',
+      sessionId: 's1',
+      deviceId: 'UDID-1',
+      platform: 'ios',
+    })
+    await new Promise((r) => setTimeout(r, 20))
+
+    manager.connectionLost()
+    assert.equal(manager.inputBridge.count, 0)
+    await until(() => hubSocketsClosed === 2, 'the sockets closed at the device hub')
+
+    release()
+    await opening
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(manager.inputBridge.count, 0, 'one opened for the lost connection is not')
+    assert.equal(hubSockets, 2)
+    // The API forgot these streams: nothing is sent about them.
+    assert.deepEqual(closedStreams, [])
+    // The device and its video go on.
+    assert.equal(manager.isOpen('s1', 'UDID-1'), true)
+    assert.deepEqual(closedPeers, [])
+
+    // Once back, a dashboard's new stream opens as before.
+    holdAttach = undefined
+    await manager.openInputBridge({
+      streamId: 'stream-4',
+      sessionId: 's1',
+      deviceId: 'UDID-1',
+      platform: 'ios',
+    })
+    assert.equal(manager.inputBridge.count, 1)
+  } finally {
+    manager.inputBridge.closeAll()
+    await new Promise<void>((resolve) => wss.close(() => resolve()))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('hubStderrLine logs the device hub errors and never its session token or TURN credentials', () => {
+  const secrets = ['hub-session-token-123', 'turn-user-42', 'turn-secret-xyz']
+  assert.equal(
+    hubStderrLine('  [hid] Input setup failed: too many clients  ', secrets),
+    '[hid] Input setup failed: too many clients',
+  )
+  assert.equal(hubStderrLine('', secrets), undefined)
+  // The line printing the session token, and any naming a token or a credential.
+  assert.equal(hubStderrLine('Ready at http://127.0.0.1:1234/?token=abc.DEF-1', secrets), undefined)
+  assert.equal(hubStderrLine('session token: hub-session-token-123', secrets), undefined)
+  assert.equal(hubStderrLine('TURN credential rejected', secrets), undefined)
+  assert.equal(hubStderrLine('Authorization: Bearer xyz', secrets), undefined)
+  // A secret in a line that names none.
+  assert.equal(hubStderrLine('ice: turn-secret-xyz@turn.example.com failed', secrets), undefined)
+  assert.equal(hubStderrLine('user turn-user-42 allocated', secrets), undefined)
+  assert.equal(hubStderrLine('peer hub-session-token-123 gone', secrets), undefined)
+  // A TURN URL's user info is masked.
+  assert.equal(
+    hubStderrLine('ice: turns:someone:pw@turn.example.com:5349 unreachable', [undefined]),
+    'ice: turn:[redacted]@turn.example.com:5349 unreachable',
+  )
+  // A secret too short to tell apart does not hide every line.
+  assert.equal(hubStderrLine('[hid] ready', ['a']), '[hid] ready')
+  assert.match(hubStderrLine(`[hid] ${'x'.repeat(2_000)}`, [])!, /^\[hid\] x+ \[cut\]$/)
+  assert.ok(hubStderrLine(`[hid] ${'x'.repeat(2_000)}`, [])!.length < 600)
+
+  // At most HUB_STDERR_LINES_PER_MINUTE lines a minute, then one notice of those left out.
+  const logged: string[] = []
+  let now = 0
+  const log = hubStderrLogger(
+    () => secrets,
+    (line) => logged.push(line),
+    () => now,
+  )
+  log('?token=hub-session-token-123')
+  for (let i = 0; i < HUB_STDERR_LINES_PER_MINUTE + 5; i++) log(`[hid] failure ${i}`)
+  assert.equal(logged.length, HUB_STDERR_LINES_PER_MINUTE)
+  assert.equal(logged[0], '[device-hub] [hid] failure 0')
+  now = 60_000
+  log('[hid] later')
+  assert.deepEqual(logged.slice(-2), [
+    '[device-hub] 5 more stderr lines not logged',
+    '[device-hub] [hid] later',
+  ])
+  assert.ok(logged.every((line) => !secrets.some((secret) => line.includes(secret))))
+})

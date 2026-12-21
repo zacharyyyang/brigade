@@ -114,6 +114,7 @@ import {
 } from '@/components/library-access-ask'
 import { CredentialForm } from '@/components/credential-form'
 import { SignedOutError } from '@/components/thread-sign-in'
+import { recoveredRuns } from '@/lib/recovered-runs'
 import { signInCards } from '@/lib/thread-sign-in'
 import {
   BrigadeNoteLine,
@@ -135,7 +136,14 @@ import { TeammateAvatar, useDashboard } from '@/components/dashboard'
 import { FileLinksProvider, useFileLinks } from '@/components/file-links'
 import { contentUrl } from '@/components/library-browser'
 import { CommandChip, startingCommand, useSkillCommands } from '@/components/composer'
-import { CodeSnippet, CopyableCode, Markdown, MessageWithCode } from '@/components/markdown'
+import {
+  CodeSnippet,
+  CopyableCode,
+  ExternalLinks,
+  Markdown,
+  MessageWithCode,
+  type ExternalLinkOverride,
+} from '@/components/markdown'
 import { credentialHint } from '@/components/mention'
 import { PebbleAvatar, pebbleInk, type PebbleExpression } from '@/components/pebble-avatar'
 import { PreviewElementChips } from '@/components/preview-elements'
@@ -198,7 +206,7 @@ import {
   type ChatEntry,
   type ClosingCall,
 } from '@/lib/chat-turn'
-import { TurnTracker } from '@/lib/turn-items'
+import { recoveredErrors, TurnTracker } from '@/lib/turn-items'
 import { commandSummary } from '@/lib/command-summary'
 import { SideReply, type SideAction, type SideState } from '@/components/side-reply'
 import {
@@ -222,7 +230,7 @@ import { closeOpenMarkdown, useSmoothText } from '@/lib/stream-text'
 import { pauseLabel, pauses } from '@/lib/thread-times'
 import { useMemberNames } from '@/lib/member-names'
 import { cn } from '@/lib/utils'
-import { runChanged, turnModelLabel, type TurnRun } from '@/lib/turn-run'
+import { FirstTurns, runChanged, turnModelLabel, type TurnRun } from '@/lib/turn-run'
 import { HarnessLogo } from '@/components/harness-logo'
 import { EffortBars } from '@/components/effort'
 import { wakeLabel } from '@/lib/snooze'
@@ -325,7 +333,9 @@ export type Item =
   /** Where a teammate's turn begins: what it did until its turn ends folds under one line. */
   /**
    * `run`: what it runs on; `before`: what the teammate's turn before ran on, the two marked
-   * apart above it when they differ (runChanged).
+   * apart above it when they differ (runChanged). `first`: the teammate's first turn in the thread
+   * (every event before it loaded), run on the thread's pick rather than the teammate's own harness
+   * and model (turn.started `picked`, as it was then): marked the same way.
    */
   | {
       kind: 'start'
@@ -334,6 +344,7 @@ export type Item =
       teammateId?: string
       run?: TurnRun
       before?: TurnRun
+      first?: true
     }
   /**
    * The turn only waited on work it left in the background, and a report from that work
@@ -360,7 +371,7 @@ export type Item =
   /** Events not loaded here, after the timeline jumped past them: they load as it comes near. */
   | { kind: 'gap'; key: string; gap: EventGap }
   /** signedOutAccountId: the failed turn's account, whose login is gone (signedOut). */
-  | { kind: 'error'; key: string; message: string; signedOutAccountId?: string }
+  | { kind: 'error'; key: string; at: number; message: string; signedOutAccountId?: string }
   /** Paused because every account for this agent ran out of usage (account.switched without target). */
   | {
       kind: 'usage_paused'
@@ -473,6 +484,7 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
     // ends (Claude Code's suggestions), until the next turn starts.
     const runs = new Map<string, TurnRun>()
     let turnRun: TurnRun | undefined
+    const firsts = new FirstTurns()
     let lastPreview: { previewId: string; status: string } | undefined
     let lastDevice: { deviceId: string; status: string } | undefined
     // The running turn's background work, by task id: Claude Code sends every one still running at each change.
@@ -511,6 +523,7 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
         closing.clear()
       }
       shown = seq >= firstSeq && !inGap(gaps, seq)
+      firsts.see(seq, inGap(gaps, seq))
       switch (e.type) {
         case 'message.user': {
           if (e.messageId) {
@@ -674,6 +687,8 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
           idle = undefined
           // Runners before PI_PROTOCOL name neither harness nor model.
           const before = resumed ? undefined : runs.get(e.teammateId)
+          // On the thread's pick (as it was then), its first turn is marked like a change.
+          const first = !resumed && firsts.start(e.teammateId) && !!e.picked
           turnRun = e.harness
             ? {
                 harness: e.harness,
@@ -690,6 +705,7 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
             teammateId: e.teammateId,
             ...(turnRun ? { run: turnRun } : {}),
             ...(turnRun && before ? { before } : {}),
+            ...(turnRun && first ? { first: true as const } : {}),
           })
           break
         }
@@ -857,6 +873,7 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
         case 'error':
           add({
             kind: 'error',
+            at: Date.parse(e.at),
             key: `e${seq}`,
             message: e.message,
             ...(turnAccount && signedOut(e.message) ? { signedOutAccountId: turnAccount } : {}),
@@ -1723,6 +1740,8 @@ function layoutThread(items: Item[], working: boolean) {
       since.push(i)
       return
     }
+    // A retry starts its own clock. Time waiting after a failure isn't work.
+    if (item.kind === 'error') running = steered = undefined
     // A turn starting again before it ended (resumed) goes on.
     if (item.kind === 'start' && running === undefined) {
       nodes.push(...group(since))
@@ -2982,6 +3001,8 @@ export function ThreadItems({
   // The latest turn failed: nothing came after its error but notes (a try planned on its own, say).
   const retryable = (i: number) =>
     !!onRetry && !working && items.slice(i + 1).every((it) => it.kind === 'note')
+  const recovered = recoveredErrors(items)
+  const { cards: recoveredCards, missedUpdates } = recoveredRuns(items, childThreads)
   const signInAt = signInCards(items)
   const skillNames = useSkillCommands().map((s) => s.name)
   // A card closing the running turn waits for it to end: under a reply still being written it reads too early.
@@ -3045,12 +3066,26 @@ export function ThreadItems({
           // A report: one card per thread it tells about, that opens it.
           const reported = reportNote(item.text)
           if (reported) {
+            const run = recoveredCards.get(item.key)
             return (
               <div key={item.key} data-seq={item.seq} className="flex flex-col gap-2">
                 {reported.head && <p className="text-xs text-muted-foreground">{reported.head}</p>}
-                {reported.threads.map((t) => (
-                  <ReportedThread key={t.id} thread={t} />
-                ))}
+                {run !== undefined ? (
+                  <>
+                    {run && <ReportedThread thread={run} />}
+                    <details className="group/run text-sm text-muted-foreground">
+                      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden">
+                        Scheduled run recovered
+                        <ChevronRight aria-hidden className="size-3.5 group-open/run:rotate-90" />
+                      </summary>
+                      <p className="mt-2 wrap-anywhere whitespace-pre-wrap">
+                        {reported.threads[0]?.summary}
+                      </p>
+                    </details>
+                  </>
+                ) : (
+                  reported.threads.map((t) => <ReportedThread key={t.id} thread={t} />)
+                )}
               </div>
             )
           }
@@ -3495,6 +3530,16 @@ export function ThreadItems({
           </div>
         ) : null
       case 'error':
+        if (recovered.has(item.key))
+          return (
+            <details key={item.key} className="group/recovery text-sm text-muted-foreground">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden">
+                Earlier attempt failed · Recovered
+                <ChevronRight aria-hidden className="size-3.5 group-open/recovery:rotate-90" />
+              </summary>
+              <p className="mt-2 wrap-anywhere whitespace-pre-wrap">{item.message}</p>
+            </details>
+          )
         if (item.signedOutAccountId && signInAt.get(item.signedOutAccountId) === item.key)
           return (
             <SignedOutError
@@ -3516,10 +3561,30 @@ export function ThreadItems({
         return (
           <div
             key={item.key}
-            role="alert"
-            className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-2.5 text-sm text-destructive-text"
+            role={missedUpdates.has(item.key) ? undefined : 'alert'}
+            className={cn(
+              'flex items-start gap-3 text-sm',
+              missedUpdates.has(item.key)
+                ? 'text-muted-foreground'
+                : 'rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-2.5 text-destructive-text',
+            )}
           >
-            <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">{item.message}</span>
+            {missedUpdates.has(item.key) ? (
+              <details className="group/parent min-w-0 flex-1">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  Parent thread couldn’t process the original alert
+                  <ChevronRight
+                    aria-hidden
+                    className="size-3.5 shrink-0 group-open/parent:rotate-90"
+                  />
+                </summary>
+                <p className="mt-2 wrap-anywhere whitespace-pre-wrap">{item.message}</p>
+              </details>
+            ) : (
+              <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
+                {item.message}
+              </span>
+            )}
             {retryable(i) && (
               <Button
                 type="button"
@@ -3639,7 +3704,10 @@ export function ThreadItems({
       case 'gap':
         return <Fragment key={item.key}>{gapLine?.(item.gap)}</Fragment>
       case 'start':
-        return item.run && item.before && runChanged(item.before, item.run) ? (
+        return item.run &&
+          (item.before
+            ? runChanged(item.before, item.run)
+            : !!item.first && !!turnModelLabel(item.run)) ? (
           <RunChanged key={item.key} run={item.run} />
         ) : null
       case 'woke':
@@ -4465,27 +4533,18 @@ export type TicketTakeover = {
 function BrowserAction({
   askerName,
   takeover,
+  busy,
+  error,
+  onOpen,
   onReply,
 }: {
   askerName: string
   takeover: TicketTakeover
+  busy: boolean
+  error: string | undefined
+  onOpen: () => void
   onReply: (reply: AskReply) => void
 }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-
-  async function open() {
-    setBusy(true)
-    setError(undefined)
-    try {
-      await takeover.open()
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">
@@ -4503,14 +4562,14 @@ function BrowserAction({
             >
               Done, hand back
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void open()}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={onOpen}>
               <Monitor aria-hidden />
               Show computer
             </Button>
           </>
         ) : (
           <>
-            <Button size="sm" disabled={busy} onClick={() => void open()}>
+            <Button size="sm" disabled={busy} onClick={onOpen}>
               <Hand aria-hidden />
               Take over {askerName}&apos;s browser
             </Button>
@@ -4765,6 +4824,34 @@ function AskView({
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sendTo, setSendTo] = useState(askerId ?? '')
+  const [browserBusy, setBrowserBusy] = useState(false)
+  const [browserError, setBrowserError] = useState<string>()
+
+  async function openBrowser() {
+    if (!takeover || browserBusy) return
+    setBrowserBusy(true)
+    setBrowserError(undefined)
+    try {
+      await takeover.open()
+    } catch (e) {
+      setBrowserError((e as Error).message)
+    } finally {
+      setBrowserBusy(false)
+    }
+  }
+
+  // Links inside a browser-action ask belong to the teammate's browser, never Brigade.app's
+  // embedded browser or the person's own browser: clicking them takes over the teammate's
+  // computer, or disables link navigation when takeover is unavailable.
+  const isBrowserAsk = ask.type === 'action' && Boolean(ask.browser)
+  const externalLinks: ExternalLinkOverride | undefined = isBrowserAsk
+    ? takeover && !disabled
+      ? {
+          label: takeover.mine ? `Show ${askerName}'s browser` : `Take over ${askerName}'s browser`,
+          open: () => void openBrowser(),
+        }
+      : {}
+    : undefined
 
   const heading =
     ask.type === 'approval' || ask.type === 'action'
@@ -4792,7 +4879,9 @@ function AskView({
         <div className="min-w-0 flex-1 text-muted-foreground">
           {!hideHeading && (
             <>
-              <Markdown text={heading} className="inline [&>p]:inline" />
+              <ExternalLinks value={isBrowserAsk ? {} : undefined}>
+                <Markdown text={heading} className="inline [&>p]:inline" />
+              </ExternalLinks>
               <span aria-hidden> · </span>
             </>
           )}
@@ -4819,9 +4908,11 @@ function AskView({
                 </span>
               </div>
             ) : (
-              <CopyableCode>
-                <Markdown text={heading} className="font-medium" />
-              </CopyableCode>
+              <ExternalLinks value={externalLinks}>
+                <CopyableCode>
+                  <Markdown text={heading} className="font-medium" />
+                </CopyableCode>
+              </ExternalLinks>
             ))}
           {ask.type === 'access' && ask.reason && (
             <p className="text-sm text-muted-foreground">{ask.reason}</p>
@@ -4850,15 +4941,17 @@ function AskView({
 
       {ask.type === 'action' && ask.steps?.length ? (
         // Plain numbers: the text stays selectable and its links open.
-        <CopyableCode>
-          <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm marker:text-muted-foreground">
-            {ask.steps.map((step, i) => (
-              <li key={i} className="pl-1">
-                <Markdown text={step} className="leading-snug" />
-              </li>
-            ))}
-          </ol>
-        </CopyableCode>
+        <ExternalLinks value={externalLinks}>
+          <CopyableCode>
+            <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm marker:text-muted-foreground">
+              {ask.steps.map((step, i) => (
+                <li key={i} className="pl-1">
+                  <Markdown text={step} className="leading-snug" />
+                </li>
+              ))}
+            </ol>
+          </CopyableCode>
+        </ExternalLinks>
       ) : null}
 
       {/* Hidden, not gone, while an answer goes: what was written in it comes back if it fails. */}
@@ -4987,7 +5080,14 @@ function AskView({
             </Button>
           </div>
         ) : ask.type === 'action' && ask.browser && takeover ? (
-          <BrowserAction askerName={askerName} takeover={takeover} onReply={onReply} />
+          <BrowserAction
+            askerName={askerName}
+            takeover={takeover}
+            busy={browserBusy}
+            error={browserError}
+            onOpen={() => void openBrowser()}
+            onReply={onReply}
+          />
         ) : ask.type === 'action' ? (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => onReply({ type: 'action', done: true })}>

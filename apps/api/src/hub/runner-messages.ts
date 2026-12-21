@@ -6,6 +6,8 @@ import {
   DIRECT_UPLOAD_PROTOCOL,
   MIN_PROTOCOL_VERSION,
   RESUME_PROTOCOL,
+  RETRY_RECOVER_WINDOW_MS,
+  RETRY_RESUME_PROTOCOL,
   SIDE_CHAT_PROTOCOL,
   RunnerToApi,
   type AgentEvent,
@@ -23,7 +25,7 @@ import { ensureSetup, giveHomesBackOnceRestored, stopWithoutPlan } from '../clou
 import { onRestored, restoreFor } from '../cloud-replace.js'
 import { handleConnectorCall } from '../connector-calls.js'
 import { handleCredentialRequest } from '../credentials.js'
-import { prisma, type Prisma } from '../db.js'
+import { Prisma, prisma } from '../db.js'
 import { beingDeleted } from '../deletion-fence.js'
 import { noteAbuse } from '../computer-abuse.js'
 import { noteDisk } from '../computer-disk.js'
@@ -53,7 +55,7 @@ import { catchUpMissed } from '../offline-runs.js'
 import { noteFailure } from '../ops/failures.js'
 import { noteDryRunEvents } from '../playbook-dry-runs.js'
 import { handlePreviewMachine } from '../preview-machines.js'
-import { messagesToRequeue, turnsToResume } from '../recovery.js'
+import { messagesToRequeue, retriesToResume, turnsToResume } from '../recovery.js'
 import { runnerBundle } from '../routes/runner-install.js'
 import { handleScheduleCall } from '../schedules.js'
 import { noteAiConnected } from '../trial.js'
@@ -64,9 +66,11 @@ import { noteLoggedResponses, noteTokenUsage, noteUsageRun } from '../usage.js'
 import { handoffThread, titleThread } from '../work.js'
 import type { RunnerConn } from './host.js'
 import {
+  failureCounted,
   NOTE_RETRY_MS,
   noteEvents,
   noteTurnsEnded,
+  pauseCounted,
   queuedMessagesOn,
   statusAfter,
   syncMachineLogins,
@@ -509,6 +513,29 @@ async function hello(
     (q) => !sides?.has(q.sessionId),
   )
   const resumes = message.protocolVersion >= RESUME_PROTOCOL
+  const retryCandidates =
+    !fenced && message.protocolVersion >= RETRY_RESUME_PROTOCOL
+      ? await prisma.session.findMany({
+          where: {
+            computerId: runner.computerId,
+            status: 'failed',
+            archivedAt: null,
+            controlledByMemberId: null,
+            move: { equals: Prisma.DbNull },
+            updatedAt: { gte: new Date(Date.now() - RETRY_RECOVER_WINDOW_MS) },
+          },
+          select: { id: true, side: true },
+        })
+      : []
+  const requeue = resumes && !fenced ? await messagesToRequeue(runner, queuedMessages) : undefined
+  const retries =
+    retryCandidates.length > 0
+      ? await retriesToResume(
+          runner,
+          retryCandidates.filter((s) => !(oldForSides && s.side)).map((s) => s.id),
+          new Set((requeue ?? []).map((p) => p.thread.sessionId)),
+        )
+      : undefined
   // The new VM of a replacement puts back what the old one had, before anything runs.
   const restore =
     computer.kind === 'cloud' && message.protocolVersion >= BACKUP_PROTOCOL
@@ -532,9 +559,10 @@ async function hello(
             runner,
             inProgress.filter((s) => !(oldForSides && s.side)).map((s) => s.id),
           ),
-          requeue: await messagesToRequeue(runner, queuedMessages),
+          requeue,
         }
       : {}),
+    ...(retries?.length ? { retries } : {}),
     ...(restore ? { restore } : {}),
   }
   // Its specs' large parts by hash, for a runner that fetches them.
@@ -619,10 +647,11 @@ export async function noteLogin(
   if (login.finishing) return
   updateLogin(login.loginId, { finishing: true })
   let landed: boolean
+  let current: boolean
   try {
     landed = await finishLogin(hub, conn, login, message)
   } finally {
-    endLogin(login.loginId)
+    current = endLogin(login.loginId)
   }
   // Removed meanwhile: it did not sign in, whatever its computer said.
   const error = landed ? message.error : 'This account was removed.'
@@ -634,6 +663,8 @@ export async function noteLogin(
     )
     trackSignInFailed(login, 'error')
   }
+  // A retry can already be showing its new code while the old failure's audit finishes.
+  if (!current) return
   hub.sendToMember(login.memberId, {
     type: 'account.login',
     accountId: login.accountId,
@@ -689,6 +720,8 @@ export async function finishLogin(
       where: { id: login.accountId, removingAt: null },
       data: { status: 'needs_sign_in' },
     }))
+    // Retries can replace this exact attempt from now on, even if its audit write is slow.
+    if (count) updateLogin(login.loginId, { failureSaved: true })
   }
   if (!count) return false
   if (becameReady) {
@@ -895,11 +928,24 @@ async function advance(hub: WorkspaceHub, conn: RunnerConn, session: Session) {
     void countEvents(session, session.lastSeq, lastSeq).catch((error) =>
       console.warn(`thread ${session.id}: events not counted: ${String(error)}`),
     )
-    if (status === 'failed' && session.status !== 'failed') {
-      const error = fresh.findLast((e) => e.event.type === 'error')?.event
-      noteFailure('turn', error && 'message' in error ? error.message : 'failed', {
-        workspaceId: session.workspaceId,
+    // Counted for operators' alert only once the runner no longer tries it again on its own
+    // (failureCounted): a rate-limited turn whose later try succeeds is not a failure. Its last
+    // try may come with its error in one batch, from a thread still failed from the try before.
+    if (
+      status === 'failed' &&
+      (session.status !== 'failed' || fresh.some((e) => e.event.type === 'error'))
+    ) {
+      const counted = failureCounted(fresh.map((e) => e.event))
+      if (counted) noteFailure('turn', counted, { workspaceId: session.workspaceId })
+    }
+    // Or paused once a rate limit's tries ran out (pauseCounted): counted once too. Counting
+    // never holds the thread back.
+    if (status === 'paused') {
+      const paused = await pauseCounted(session.id, fresh).catch((error: unknown) => {
+        console.warn(`thread ${session.id}: pause not counted: ${String(error)}`)
+        return null
       })
+      if (paused) noteFailure('turn', paused, { workspaceId: session.workspaceId })
     }
     // Failed, or back from it: its mail moves between In progress and To do. Not awaited.
     if ((status === 'failed') !== (session.status === 'failed'))

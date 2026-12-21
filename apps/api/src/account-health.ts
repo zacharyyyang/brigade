@@ -104,9 +104,15 @@ export async function noteOneAccount(
     where: { id: accountId, workspaceId: session.workspaceId },
   })
   if (!before) return
+  // These turns used the previous credentials. Only the sign-in itself can say whether
+  // the new ones work. A late reply or error must not hide its prompt or open a ticket.
+  if (before.status === 'signing_in') {
+    failures.delete(accountId)
+    return
+  }
   if (usage?.event.type === 'usage.updated' || worked)
-    await prisma.account.update({
-      where: { id: accountId },
+    await prisma.account.updateMany({
+      where: { id: accountId, status: { not: 'signing_in' } },
       data: {
         ...(usage?.event.type === 'usage.updated'
           ? { lastUsage: usage.event.limits as Prisma.InputJsonValue, lastUsageAt: new Date() }
@@ -134,7 +140,7 @@ export async function noteOneAccount(
     })
   // Told once, by whoever marks it first.
   const { count } = await prisma.account.updateMany({
-    where: { id: accountId, status: { not: 'needs_sign_in' } },
+    where: { id: accountId, status: { notIn: ['needs_sign_in', 'signing_in'] } },
     data: { status: 'needs_sign_in' },
   })
   if (!count) return

@@ -29,6 +29,7 @@ import {
   parseSideReply,
   RATE_LIMITED,
   RATE_LIMITED_ERROR,
+  RESTART_RETRY_NOTE,
   retriedOnItsOwn,
   retryWaits,
   USAGE_LIMIT_RESUMED,
@@ -38,6 +39,7 @@ import {
   STEER_DELAY_MS,
   withSideContext,
   type AccountRef,
+  type RetryToResume,
   type SideExchange,
   type SideRoute,
   THREAD_NOTE_SOURCE,
@@ -153,7 +155,7 @@ const BACKGROUND_PARK_MS = Number(process.env.BRIGADE_BACKGROUND_PARK_MS) || 10_
 const inBackground = (spec: ThreadSpec) =>
   !!spec.parent || !!spec.playbook || spec.origin === 'schedule' || spec.origin === 'trigger'
 /** How much of what others said a teammate is told at the start of its turn. */
-const CATCH_UP_CHARS = 100_000
+const CATCH_UP_CHARS = 48_000
 /**
  * The most text queued messages read together in one turn have (joinQueued): half of what a
  * turn is told, so what others said since its last turn still fits beside them.
@@ -280,6 +282,9 @@ type Lost = { kind: 'lost'; running: boolean; ended: boolean }
 
 /** A failed turn tried again: the teammate is told the error, and what was said since. */
 type Retry = { kind: 'retry'; error: string; background?: BackgroundWork[] }
+
+/** An unstarted prompt retried after a restart: prefers unseen log entries, falls back to the stored text. */
+type RecoverPrompt = { kind: 'recover-prompt'; text?: string }
 
 type Command = Extract<
   ApiToRunner,
@@ -476,7 +481,7 @@ type Thread = {
      * The turn never started (its files could not be put back): its try is what it was to be
      * given, a person's answer or approval included, not a note that a turn stopped.
      */
-    unstarted?: ThreadInput | 'prompt' | Lost | Retry
+    unstarted?: ThreadInput | 'prompt' | RecoverPrompt | Lost | Retry
   }
   /** The memory guard stopped its running turn, and why (stoppedForMemory). */
   memoryStop?: string
@@ -803,6 +808,93 @@ export class Threads {
   }
 
   /**
+   * The API has these failed threads still waiting on an automatic retry (`error.retrying: true`)
+   * when this runner connected. One this runner neither runs nor already tracks in memory was cut
+   * off by a restart during backoff, memory wait, or folder restore: resume it with its remaining
+   * retry budget so a restart does not strand it in failed, while still stopping if restarts keep
+   * interrupting the same retry.
+   */
+  resumeRetries(retries: RetryToResume[], unacknowledged: (sessionId: string) => AgentEvent[]) {
+    if (this.stopping) return
+    for (const item of retries) {
+      const spec = item.thread
+      const { sessionId } = spec
+      if (!SAFE_ID.test(sessionId) || !SAFE_ID.test(spec.teammate.id)) continue
+      if (this.ownInUse(sessionId)) continue
+      const existing = this.threads.get(sessionId)
+      if (existing?.failed || existing?.takeover || (existing?.messages.size ?? 0) > 0) continue
+
+      const pending = unacknowledged(sessionId)
+      if (
+        pending.some(
+          (e) =>
+            e.type === 'turn.started' ||
+            e.type === 'turn.completed' ||
+            (e.type === 'message.user' && e.side?.route !== 'answer') ||
+            e.type === 'approval.resolved' ||
+            e.type === 'question.answered' ||
+            e.type === 'ticket.answered' ||
+            e.type === 'account.switched' ||
+            e.type === 'control.changed' ||
+            (e.type === 'error' && e.retrying !== true),
+        )
+      )
+        continue
+
+      const waits = retryAfter(item.error)
+      if (item.tries > waits.length) {
+        this.say(
+          sessionId,
+          `${spec.teammate.name}'s retry was interrupted by restarts, so it was not tried again. Send a message to try again.`,
+        )
+        this.options.emit(sessionId, {
+          at: new Date().toISOString(),
+          type: 'error',
+          teammateId: spec.teammate.id,
+          message: `${item.error} Send a message to try again.`,
+        })
+        continue
+      }
+
+      const unstarted: NonNullable<Thread['failed']>['unstarted'] =
+        item.unstarted?.kind === 'prompt'
+          ? {
+              kind: 'recover-prompt',
+              ...(item.unstarted.text ? { text: item.unstarted.text } : {}),
+            }
+          : item.unstarted
+      const thread = this.thread(sessionId)
+      const failed: NonNullable<Thread['failed']> = {
+        spec,
+        error: item.error,
+        tries: item.tries - 1,
+        ...(unstarted ? { unstarted } : {}),
+      }
+      thread.failed = failed
+
+      const wait = waits[item.tries - 1] ?? 0
+      const elapsed = Date.now() - Date.parse(item.failedAt)
+      const delay = Number.isFinite(elapsed) ? Math.max(0, Math.min(wait, wait - elapsed)) : 0
+      const start = () => {
+        if (thread.failed !== failed || this.stopping || thread.takeover) return
+        failed.timer = undefined
+        if (
+          thread.controller ||
+          thread.messages.size > 0 ||
+          [...thread.waiting.values()].some((n) => n > 0)
+        ) {
+          this.settleFailure(thread)
+          return
+        }
+        this.say(sessionId, `${RESTART_RETRY_NOTE} ${spec.teammate.name} tries again.`)
+        void this.tryAgain(thread, item.tries)
+      }
+      if (delay === 0) start()
+      else failed.timer = setTimeout(start, delay)
+    }
+  }
+
+  /**
    * The API has these threads running here and could not say whose turn it
    * was. One with no turn here, and none ended in events still on their way,
    * was lost when this computer stopped or the runner restarted: close it as
@@ -1116,6 +1208,7 @@ export class Threads {
    */
   async stop() {
     this.pauseLimitRetries()
+    this.clearRetryTimers()
     this.stopping = true
     this.stopped.abort()
     await this.parkAll()
@@ -1133,6 +1226,7 @@ export class Threads {
    */
   async handOverTurns(): Promise<HandedOver[]> {
     this.pauseLimitRetries()
+    this.clearRetryTimers()
     this.stopping = true
     this.stopped.abort()
     const handed = await Promise.all(
@@ -1184,6 +1278,15 @@ export class Threads {
     }
   }
 
+  /** Clear pending retry timers on shutdown so they do not fire while stopping or hold the loop open. */
+  private clearRetryTimers() {
+    for (const thread of this.threads.values()) {
+      if (!thread.failed?.timer) continue
+      clearTimeout(thread.failed.timer)
+      thread.failed.timer = undefined
+    }
+  }
+
   /** Wait until no turn is running or queued. */
   private async settle() {
     while (this.pending > 0)
@@ -1225,7 +1328,7 @@ export class Threads {
    */
   private enqueue(
     spec: ThreadSpec,
-    input: ThreadInput | 'prompt' | Lost | Retry,
+    input: ThreadInput | 'prompt' | RecoverPrompt | Lost | Retry,
     prepare?: () => Promise<number | undefined | null | { upTo: number; spec: ThreadSpec }>,
     moot?: () => boolean,
     follows = false,
@@ -1323,15 +1426,22 @@ export class Threads {
           // A frozen preview, and the containers it paused: the turn may use them.
           await this.options.previews.threadBusy(spec.sessionId)
         } catch (error) {
+          // Stopping for a restart or update: do not turn an interrupted prepare into a final
+          // failure. The thread stays running (or failed with retrying: true) for the next runner
+          // to pick up on welcome; a rate-limited retry already paused in pauseLimitRetries().
+          if (this.stopping) return
           // The turn did not start: it fails, so the thread stops showing it running, and on a
           // passing error (the network) it is tried again on its own. Said only as a note, the
           // thread stayed running with nothing from its runner: on 2026-12-03 a scheduled run's
           // restore hit "fetch failed" at 05:01 UTC, and its thread showed running for 4 hours.
+          // Keep this wording in sync with turn-retries.ts, obsoleteAlerts in apps/api/src/children.ts
+          // and recoveredRuns in apps/web/lib/recovered-runs.ts. Older events keep their original text.
           const message = `Could not put ${spec.teammate.name}'s files for this thread back on this computer, so its turn did not start (${String(error)}).`
           const retrying = this.retriesOnItsOwn(thread, message)
           this.options.emit(spec.sessionId, {
             at: new Date().toISOString(),
             type: 'error',
+            teammateId: me,
             message: retrying ? message : `${message} Send a message to try again.`,
             ...(retrying ? { retrying: true } : {}),
           })
@@ -1340,13 +1450,18 @@ export class Threads {
         }
         await this.placeFiles(spec, seat, preparing)
         const turn =
-          input === 'prompt'
+          input === 'prompt' || input.kind === 'recover-prompt'
             ? {
                 kind: 'prompt' as const,
                 text: await (async () => {
                   const note = await this.options.folders.takeNote(name, spec.git)
                   const lost = await this.options.restored?.takeNote(me)
-                  const told = await this.catchUp(spec, upTo)
+                  const told =
+                    input === 'prompt'
+                      ? await this.catchUp(spec, upTo)
+                      : (await this.catchUp(spec, undefined, true)) ||
+                        input.text ||
+                        (await this.catchUp(spec, undefined))
                   return [note, lost, this.memoryNews(spec, seat), told]
                     .filter(Boolean)
                     .join('\n\n')
@@ -1395,6 +1510,8 @@ export class Threads {
           effort: parseEndpointModel(spec.teammate.model)
             ? null
             : modelEffort(spec.teammate.harness, spec.teammate.model, spec.effort),
+          // On the thread's pick: its first turn shows "Now on …" (thread-view.tsx).
+          ...(spec.picked ? { picked: true as const } : {}),
         })
         seat.turn = []
         seat.spec = spec

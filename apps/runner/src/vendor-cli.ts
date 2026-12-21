@@ -10,7 +10,7 @@
 // October 2025 has no `login --device-auth`, and a sign-in on it failed at once with its usage.
 // Turns themselves always run the harnesses' copies (harness/index.ts).
 import { execFile } from 'node:child_process'
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, readFileSync, statSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -55,7 +55,17 @@ export const bootstrapDir = (vendor: Vendor, home = homedir()) =>
 /** The installed CLI, if it is. */
 function installed(vendor: Vendor, home?: string): [string, string[]] | undefined {
   const cli = join(bootstrapDir(vendor, home), ...VENDORS[vendor].cli)
-  if (!existsSync(cli)) return undefined
+  try {
+    const file = statSync(cli)
+    if (!file.isFile()) return undefined
+    // The Claude package ships a 500-byte shell script as bin/claude.exe. If its optional
+    // native download failed, postinstall still succeeds and Windows gets "spawn UNKNOWN".
+    // The real executable is hundreds of MB on every platform.
+    if (vendor === 'claude' && file.size < 4096) return undefined
+  } catch {
+    // Reading machine logins at connect must also work without access to the install.
+    return undefined
+  }
   return VENDORS[vendor].node ? [process.execPath, [cli]] : [cli, []]
 }
 
@@ -68,21 +78,32 @@ async function install(vendor: Vendor) {
   for (const file of VENDORS[vendor].files)
     await writeFile(join(dir, file), readFileSync(asset(VENDORS[vendor].harness, file)))
   const pnpm = join(dirname(require.resolve('pnpm')), 'bin', 'pnpm.cjs')
-  await new Promise<void>((resolve, reject) =>
-    execFile(
-      process.execPath,
-      [pnpm, 'install', '--frozen-lockfile', '--store-dir', '.pnpm-store'],
-      { cwd: dir, env: harnessEnv(), windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
-      (error, _stdout, stderr) =>
-        error
-          ? reject(
-              new Error(
-                `Could not install ${vendor}: ${stderr.trim().slice(-300) || error.message}`,
-              ),
-            )
-          : resolve(),
-    ),
-  )
+  const run = (...args: string[]) =>
+    new Promise<void>((resolve, reject) =>
+      execFile(
+        process.execPath,
+        [pnpm, ...args, '--store-dir', '.pnpm-store'],
+        { cwd: dir, env: harnessEnv(), windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+        (error, _stdout, stderr) =>
+          error
+            ? reject(
+                new Error(
+                  `Could not install ${vendor}: ${stderr.trim().slice(-300) || error.message}`,
+                ),
+              )
+            : resolve(),
+      ),
+    )
+  await run('install', '--frozen-lockfile')
+  if (vendor === 'claude' && !installed(vendor)) {
+    // A retry can fetch the missing package without re-running the wrapper's postinstall.
+    // Let the vendor place the correct binary for this machine.
+    await run('rebuild', '@anthropic-ai/claude-code')
+    if (!installed(vendor))
+      throw new Error(
+        'Claude Code could not finish installing. Check your connection and try again.',
+      )
+  }
 }
 
 /** Whether a command of that name is on the PATH (the person's, harness/env.ts usePersonPath). */
@@ -117,10 +138,11 @@ export async function vendorCli(
   } = {},
 ): Promise<[string, string[]] | undefined> {
   if (!WINDOWS && !options.own && onPath(vendor, options.path)) return [vendor, []]
-  const found = installed(vendor)
+  let pending = installing.get(vendor)
+  // A concurrent install can still be writing the binary. Never run it halfway through.
+  const found = pending ? undefined : installed(vendor)
   if (found || !options.install) return found
   options.onInstall?.()
-  let pending = installing.get(vendor)
   if (!pending) {
     pending = install(vendor).finally(() => installing.delete(vendor))
     installing.set(vendor, pending)
