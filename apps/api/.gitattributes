@@ -1,0 +1,6 @@
+# The local Windows release embeds these Markdown bytes in generated strings.
+playbooks/**/*.md text eol=crlf
+playbooks/**/*.yaml text eol=crlf
+# Prisma and the API generators emit LF, even with core.autocrlf=true.
+src/generated/**/*.ts text eol=lf
+src/generated/**/*.js text eol=lf
