@@ -1,4 +1,5 @@
 import { threadToolsEnv } from './thread-tools.js'
+import { claudeWriteHooks } from './write-hook.js'
 
 // What Brigade turns off in Claude Code. Claude Code ships its own ways of doing
 // what Brigade does (schedules, memory, other sessions, cloud routines),
@@ -99,6 +100,7 @@ const CLAUDE_ENV = { CLAUDE_CODE_FORK_SUBAGENT: '0' }
 export const claudeSettingsEnv = (options?: {
   readOnly?: boolean
   protectConfig?: boolean
+  protectWrites?: boolean
 }): Record<string, string> => {
   const extraDeny = [
     ...(options?.protectConfig ? PROTECTED_CONFIG_DENY_RULES : []),
@@ -115,7 +117,10 @@ export const claudeSettingsEnv = (options?: {
     : CLAUDE_SETTINGS
   return {
     ...CLAUDE_ENV,
-    BRIGADE_CLAUDE_SETTINGS: JSON.stringify(settings),
+    BRIGADE_CLAUDE_SETTINGS: JSON.stringify({
+      ...settings,
+      ...(options?.protectWrites && !options.readOnly ? { hooks: claudeWriteHooks() } : {}),
+    }),
     ...threadToolsEnv(),
   }
 }

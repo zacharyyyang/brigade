@@ -22,7 +22,9 @@ import { dueChildren, outlastWakeup, reportHeld, settleOverdueChildren } from '.
 import { CHIEF_SOURCE, wakeupCommandId } from './chief-order.js'
 import { dueDryRuns, settleOverdueDryRuns } from './playbook-dry-runs.js'
 import { promptThread } from './work.js'
+import { turnCapReached } from './caps.js'
 import { GOAL_SOURCE, goalOpenIn } from './goals.js'
+import { DECISION_PREFIX, decisionMayGo } from './parent-decision.js'
 
 type WakeupOperation = Extract<
   ScheduleOperation,
@@ -118,7 +120,15 @@ export async function firedInARow(db: ScopedDb, sessionId: string) {
       sessionId,
       status: 'fired',
       firedAt: { gt: last?.at ?? new Date(0) },
-      OR: [{ sourceId: null }, { NOT: { sourceId: { startsWith: ACTION_SOURCE } } }],
+      OR: [
+        { sourceId: null },
+        {
+          NOT: [
+            { sourceId: { startsWith: ACTION_SOURCE } },
+            { sourceId: { startsWith: DECISION_PREFIX } },
+          ],
+        },
+      ],
     },
   })
 }
@@ -283,6 +293,8 @@ async function fire(wakeup: {
     })
     return count === 1
   }
+  const decisionCheck = wakeup.id.startsWith(DECISION_PREFIX)
+  if (decisionCheck && !(await decisionMayGo(prisma, thread.id, wakeup.id))) return
   // A person has the computer: it waits until they hand back, as the teammate does.
   if (thread.controlledByMemberId) return
   // The teammate left the thread or was archived: nobody to wake. Children's reports and
@@ -312,7 +324,20 @@ async function fire(wakeup: {
   // Settled only once its prompt is kept (src/runner-commands.ts): a restart in between fires it
   // again, and the prompt's id, the wake-up's own, keeps it from reaching the thread twice.
   // Archived meanwhile, the thread comes back with the reports and replies, as with a new message.
-  if (wakeup.kind !== 'wakeup' && thread.archivedAt)
+  if (decisionCheck && (thread.archivedAt || !seat || seat.teammate.archivedAt)) {
+    await settle('missed')
+    return changed(scope, thread)
+  }
+  // Follow-ups never request more budget on their own.
+  if (
+    decisionCheck &&
+    seat &&
+    (await turnCapReached(db, seat.teammate, { id: thread.id, isNew: false }))
+  ) {
+    if (await settle('missed')) console.warn('Parent decision check held at the existing turn cap')
+    return changed(scope, thread)
+  }
+  if (!decisionCheck && wakeup.kind !== 'wakeup' && thread.archivedAt)
     await db.session.updateMany({ where: { id: thread.id }, data: { archivedAt: null } })
   const outcome = await promptThread(
     db,

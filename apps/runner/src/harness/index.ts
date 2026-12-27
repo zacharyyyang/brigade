@@ -66,7 +66,8 @@ import {
 import { browserMcpHub, type BrowserMcpRegistration } from '../browser-mcp-hub.js'
 import { ensureAgentDesktop } from '../agent-desktop.js'
 import { ComputerUseError, computerUseApp, computerUseClient } from '../computer-use.js'
-import { CLOUD } from '../config.js'
+import { CLOUD, HOME } from '../config.js'
+import { localEngineeringTools } from './local-engineering.js'
 import { teammateDesktopExec, teammateKeyboard } from '../desktop.js'
 import { ThreadCredentials, type CredentialRequester } from '../credentials.js'
 import {
@@ -130,6 +131,7 @@ import {
 import { claudeSettingsEnv, isReadOnlyRole } from './claude-settings.js'
 import { autoCompactWindow, claudeProjectDir, TRANSCRIPT_ROTATE_BYTES } from './context-window.js'
 import { CODEX_SETTINGS } from './codex-settings.js'
+import { backgroundTools, localMcp } from './local-mcp.js'
 import { harnessEnv } from './env.js'
 import { useSharedBridge } from '../shared-bridges.js'
 import { includedNativeModel, isIncluded, relayedHarness } from '../included-ai.js'
@@ -562,6 +564,7 @@ function createAgent(
   pi?: PiSetup,
   /** The App kinds closed to the starter, from the thread's latest spec (spec.closedApps). */
   closedApps: () => readonly string[] = () => spec.closedApps,
+  localCwd?: string,
 ) {
   // auth {}: the adapter adds no credential of its own. The vendor CLI uses the
   // account's token from the environment if it has one, else the login in its
@@ -612,6 +615,10 @@ function createAgent(
               toolHints: Object.fromEntries(
                 [
                   ...ALWAYS_LOADED,
+                  ...(localCwd && !spec.pass && !spec.playbook && !spec.side &&
+                  !isReadOnlyRole(spec.teammate.instructions)
+                    ? ['local_write_baseline']
+                    : []),
                   ...machineToolsInView(spec, machine),
                   ...(chief ? [PROPOSE_TEAM_TOOL] : []),
                   // A pass's ways out, loaded with no tool search before them.
@@ -666,6 +673,7 @@ function createAgent(
           SEARCH_ONLY,
         ),
         ...(spec.git ? repoTools(checkoutRepo) : {}),
+        ...(localCwd ? localEngineeringTools(spec, HOME, localCwd) : {}),
         // Threads it starts at the top, and writes in later; a playbook's run starts none outside it
         // and writes only in its children (the API refuses them too). The chief starts none at the
         // top either: what it hands over goes in a child thread, which reports back when done.
@@ -974,6 +982,12 @@ export const agentKey = (spec: ThreadSpec) =>
     ...(spec.devices ? ['devices'] : []),
     // Its harness: a teammate moved to another one gets a new agent. Left out for Claude Code.
     ...harnessKey(spec),
+    // These bindings are captured by localEngineeringTools. Rebuild on a move or a role change.
+    ...(WINDOWS && !CLOUD && (spec.tree || spec.project || spec.private ||
+      spec.side || spec.pass || spec.playbook || isReadOnlyRole(spec.teammate?.instructions))
+      ? [{ localBinding: [spec.project?.id, spec.tree?.rootId, !!spec.private,
+          !!spec.side, !!spec.pass, !!spec.playbook, isReadOnlyRole(spec.teammate?.instructions)] }]
+      : []),
     // The thread's own model (picked in its composer), from the next turn on. Left out when none.
     ...(spec.model ? [{ model: spec.model }] : []),
     // Shared browser profile (BROWSER_PROFILE_PROTOCOL): switching profiles recreates the browser relay.
@@ -2058,14 +2072,22 @@ export class HarnessThread {
       ...SIDE_REPLY_ENV,
       ...(codex ? {} : claudeSettingsEnv()),
     }
+    const sideMcp = localMcp({
+      harness: spec.teammate.harness,
+      source: live.account.source,
+      env,
+      runAs: this.runAs,
+      noTools: true,
+    })
     const agent = new HarnessAgent({
       harness: codex
         ? createCodex({
             auth: {},
+            ...sideMcp,
             codexConfig: { ...CODEX_SETTINGS, project_doc_max_bytes: INSTRUCTIONS_MAX_BYTES },
             reasoningEffort: 'low',
           })
-        : createClaudeCode({ auth: {}, effort: 'low' }),
+        : createClaudeCode({ auth: {}, effort: 'low', ...sideMcp }),
       tools: {},
       // Codex reads through its shell, which the bridge keeps read-only.
       ...(codex ? {} : { activeTools: ['read', 'glob', 'grep'] as never }),
@@ -3513,7 +3535,15 @@ export class HarnessThread {
       this.spec,
       (call) => this.callWithFiles(call),
       credentials,
-      browserMcpConfig ? { browser: browserMcpConfig } : {},
+      {
+        ...localMcp({
+          harness: this.spec.teammate.harness,
+          source: account.source,
+          env,
+          runAs: this.runAs,
+        }).mcpServers,
+        ...(browserMcpConfig ? { browser: browserMcpConfig } : {}),
+      },
       {
         access: this.spec.library,
         folders: this.spec.libraryFolders,
@@ -3621,6 +3651,7 @@ export class HarnessThread {
         : undefined,
       // Its latest spec's: an agent kept across turns sees a flag changed since it was made.
       () => this.spec.closedApps,
+      WINDOWS && !CLOUD && !this.runAs ? this.workDir : undefined,
     )
     const adopt = await this.takeHandedOver(account, browserMcpReg?.url)
     const sandbox = createLocalSandboxSession({
@@ -3642,6 +3673,7 @@ export class HarnessThread {
               // guardrails for [role:read-only] governance roles (supervisor / reviewer).
               ...claudeSettingsEnv({
                 protectConfig: !CLOUD,
+                protectWrites: !CLOUD,
                 readOnly: isReadOnlyRole(this.spec.teammate.instructions),
               }),
               // A shell model's window is Claude Code's to learn here (context-window.ts): without
@@ -4355,7 +4387,15 @@ async function runHolding(input: Parameters<typeof runOnce>[0], signal: AbortSig
   }
   const teammate = spec.teammate
   const codex = teammate.harness === 'codex'
-  const settings = { auth: {} }
+  const { activeTools, mcp } = backgroundTools({
+    kind: input.usage.kind,
+    harness: teammate.harness,
+    source: spec.account.source,
+    env,
+    runAs,
+    noTools: input.noTools,
+  })
+  const settings = { auth: {}, ...mcp }
   const agent = new HarnessAgent({
     harness:
       teammate.harness === 'pi'
@@ -4375,7 +4415,7 @@ async function runHolding(input: Parameters<typeof runOnce>[0], signal: AbortSig
             ? createCodex({ ...settings, codexConfig: CODEX_SETTINGS })
             : createClaudeCode(settings),
     tools: {},
-    ...(input.noTools ? { activeTools: [] } : {}),
+    activeTools,
     // AI included under Claude Code or Codex runs its one model whatever the run asks (withModel).
     ...(input.model && !relayedHarness(spec.account, teammate.harness)
       ? { model: teammate.harness === 'pi' ? piModel(spec.account, input.model) : input.model }
@@ -4454,7 +4494,11 @@ export async function generateImage(input: {
   const dir = join(input.workDir, '.codex-image')
   const env = await prepare(dir, account, input.sessionId, runAs)
   const agent = new HarnessAgent({
-    harness: createCodex({ auth: {}, codexConfig: CODEX_SETTINGS }),
+    harness: createCodex({
+      auth: {},
+      codexConfig: CODEX_SETTINGS,
+      ...localMcp({ harness: 'codex', source: account.source, env, runAs, noTools: true }),
+    }),
     model: codexDefaultFor(account.id),
     tools: {},
     permissionMode: 'allow-all',

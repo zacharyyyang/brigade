@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupWith, holds, subThreadRows, withoutReviews } from '../lib/sub-threads'
+import type { SidebarChild, ThreadSummary } from '../lib/api'
+import { groupByList } from '../lib/list-groups'
+import { groupWith, holds, subThreadRows, withAsks, withoutReviews } from '../lib/sub-threads'
 
 const child = (id: string, status = 'idle') => ({
   id,
@@ -111,4 +113,74 @@ test("a pull request's review leaves the sidebar, unless it needs the member or 
   // A thread with no child threads is left as it is.
   const lone = { id: 'q', children: undefined }
   assert.equal(withoutReviews(lone, {}, null), lone)
+})
+
+const thread = (props: Partial<ThreadSummary>): ThreadSummary => ({
+  ...child('root'),
+  teammate: { id: 'chief', name: 'Chief' },
+  teammates: [],
+  startedBy: { id: 'member', user: { name: 'Member' } },
+  computer: { kind: 'workspace', name: 'Workspace' },
+  projectId: null,
+  createdAt: '2026-10-29T00:00:00.000Z',
+  replies: 0,
+  lastReplyAt: null,
+  childrenWorking: 0,
+  ...props,
+})
+
+test('the parent follows every active child independently of the number being waited for', () => {
+  const first = child('batch', 'running')
+  const second = child('each', 'running')
+  const parent = (children: SidebarChild[], childrenWorking: number) =>
+    withAsks([thread({ children, childrenWorking })], {}, null).all[0]!.status
+  assert.equal(parent([first, second], 1), 'running')
+  assert.equal(parent([child('batch'), second], 0), 'running')
+  assert.equal(parent([child('batch'), child('each')], 0), 'idle')
+  assert.equal(parent([child('each', 'starting')], 0), 'running')
+  assert.equal(parent([], 1), 'running')
+})
+
+test('a running grandchild survives folding, list grouping and a hidden review row', () => {
+  for (const review of [false, true]) {
+    const grandchild = { ...child('grandchild', 'running'), review }
+    const root = thread({
+      children: [{ ...child('builder'), children: [grandchild] }],
+      list: { documentId: 'list', title: 'Tasks' },
+    })
+    for (const openId of [null, 'grandchild']) {
+      const { all } = withAsks([root], {}, openId)
+      assert.equal(all[0]!.status, 'running')
+      assert.equal(groupByList(all)[0]!.status, 'running')
+      const { shown } = subThreadRows(all[0]!.children!, {
+        needsYou: {},
+        activeId: openId,
+        all: true,
+        cap: 1,
+      })
+      assert.equal(shown[0]!.status, 'running')
+      assert.equal(shown[0]!.children!.length, review && !openId ? 0 : 1)
+    }
+    assert.equal(root.status, 'idle')
+    assert.equal(root.children![0]!.children!.length, 1)
+    grandchild.status = 'idle'
+    assert.equal(withAsks([root], {}, null).all[0]!.status, 'idle')
+  }
+})
+
+test('work never hides a waiting sibling, a ticket, a paused parent or a failed parent', () => {
+  const children = [child('worker', 'running'), child('other')]
+  const root = thread({ children })
+  const waiting = withAsks([root], { other: 'approve' }, null)
+  assert.equal(waiting.all[0]!.status, 'waiting')
+  assert.equal(waiting.asks.get(root.id), 'approve')
+  assert.equal(withAsks([root], { [root.id]: 'answer' }, null).all[0]!.status, 'waiting')
+  assert.equal(withAsks([{ ...root, pullsWaiting: 1 }], {}, null).all[0]!.status, 'waiting')
+  children[1]!.status = 'waiting'
+  assert.equal(withAsks([root], {}, null).all[0]!.status, 'waiting')
+  children[1]!.status = 'idle'
+  for (const status of ['paused', 'waiting', 'failed']) {
+    const parent = { ...root, status, childrenWorking: 1 }
+    assert.equal(withAsks([parent], {}, null).all[0]!.status, status)
+  }
 })

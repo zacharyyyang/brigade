@@ -254,16 +254,13 @@ function useExpression(expression: PebbleExpression | undefined) {
   const on = expression !== undefined
   useEffect(() => {
     const el = node.current
-    if (!on || !el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!on || !el) return
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
     const face = el.querySelector<HTMLElement>('.pebble-face')
     const eyes = [...el.querySelectorAll<HTMLElement>('.pebble-eye')]
     let queue: Move[] = []
     let timer: ReturnType<typeof setTimeout>
     const next = () => {
-      if (el.hasAttribute('data-still')) {
-        timer = setTimeout(next, 1_000)
-        return
-      }
       if (!queue.length) queue = [...EXPRESSIONS[current.current ?? 'think']]
       const [p, ms, hold, ease = SPRING] = queue.shift()!
       const transition = `transform ${ms}ms ${ease}`
@@ -278,8 +275,24 @@ function useExpression(expression: PebbleExpression | undefined) {
       })
       timer = setTimeout(next, ms + hold)
     }
-    next()
-    return () => clearTimeout(timer)
+    // Only an expressive face needs a timer. Wake it on a visibility change
+    // instead of polling every offscreen face once a second.
+    const root = document.documentElement
+    const sync = () => {
+      clearTimeout(timer)
+      if (reduced.matches || el.hasAttribute('data-still')) return
+      if (root.dataset.desktopMotion !== 'background') next()
+    }
+    const watcher = new MutationObserver(sync)
+    watcher.observe(el, { attributeFilter: ['data-still'] })
+    watcher.observe(root, { attributeFilter: ['data-desktop-motion'] })
+    reduced.addEventListener('change', sync)
+    sync()
+    return () => {
+      watcher.disconnect()
+      reduced.removeEventListener('change', sync)
+      clearTimeout(timer)
+    }
   }, [on])
   return node
 }

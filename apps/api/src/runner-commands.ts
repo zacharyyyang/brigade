@@ -1,3 +1,4 @@
+import { requireDispatchOpen } from './local-maintenance.js'
 // The API's outbox to runners: each command with a commandId (a message, a person's answer, a
 // retry…) is a row before it is sent (RunnerCommand), mirroring the runner's own outbox of events
 // (apps/runner/src/outbox.ts). It is still sent at once; the row is the safety net. The runner
@@ -11,6 +12,7 @@ import { HTTPException } from 'hono/http-exception'
 import { chiefGateOf, chiefOpenIn, keepForPass, keepInOrder, passOfCommand } from './chief-order.js'
 import { prisma, scoped } from './db.js'
 import { goalOpenIn } from './goals.js'
+import { DECISION_PREFIX, decisionMayGo } from './parent-decision.js'
 import { noteFailure } from './ops/failures.js'
 import { movedOf } from './thread-spec.js'
 
@@ -87,6 +89,7 @@ export async function keepCommand(
   const sessionId = sessionOf(message)
   if (await prisma.runnerCommand.count({ where: { id: message.commandId } })) return 'exists'
   // A decision already taken, one per ticket and no turn: never refused, or it would be lost.
+  requireDispatchOpen(message.type)
   if (message.type !== 'thread.settle') await checkCaps(computer.id, sessionId, message)
   const row = {
     id: message.commandId,
@@ -106,6 +109,18 @@ export async function keepCommand(
       sessionId &&
       ('answer' in gate ||
         'goal' in gate ||
+        'parentDecision' in gate ||
+        (await prisma.wakeup.count({
+          where: { sessionId, id: { startsWith: DECISION_PREFIX }, status: 'pending' },
+        })) ||
+        (await prisma.runnerCommand.count({
+          where: {
+            sessionId,
+            status: 'pending',
+            sentAt: null,
+            id: { startsWith: 'wakeup:' + DECISION_PREFIX },
+          },
+        })) ||
         (await chiefOpenIn(sessionId)) ||
         (await goalOpenIn(sessionId)))
     )
@@ -301,6 +316,21 @@ export async function asOfNow(computerId: string, message: DurableCommand) {
       await movesOn(computerId, session.parentId).catch(console.error)
     }
     return null
+  }
+  // A previously offline runner can reconnect after a member has put the
+  // child on hold. Re-evaluate the delivery before it leaves the outbox.
+  if (
+    message.type === 'thread.prompt' &&
+    message.commandId.startsWith('wakeup:' + DECISION_PREFIX)
+  ) {
+    const id = message.commandId.slice('wakeup:'.length)
+    if (!(await decisionMayGo(prisma, message.thread.sessionId, id, true))) {
+      await prisma.runnerCommand.updateMany({
+        where: { id: message.commandId, status: 'pending' },
+        data: { status: 'expired' },
+      })
+      return null
+    }
   }
   const moved = movedOf(session)
   if (!('thread' in message)) {

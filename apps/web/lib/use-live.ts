@@ -5,13 +5,14 @@ import { desktopBridge } from './desktop-bridge'
 import { keepAlive, liveSocket, reconnectDelay } from './live-socket'
 
 type Listener = (message: ApiToBrowser) => void
+type Reconnect = (event: symbol) => void
 
 // One dashboard socket for every listener on the page: each list that stays live adds a
 // listener, not a connection.
 const listeners = new Set<Listener>()
 // Called when the socket is back after it dropped: what it would have said meanwhile is lost,
 // so lists fetch again.
-const reconnects = new Set<() => void>()
+const reconnects = new Set<Reconnect>()
 let stop: (() => void) | undefined
 let closing: ReturnType<typeof setTimeout> | undefined
 
@@ -42,7 +43,9 @@ function open() {
       presence()
       if (!dropped) return
       dropped = false
-      for (const reconnected of [...reconnects]) reconnected()
+      // All listeners catching up from this one outage share the same event.
+      const event = Symbol()
+      for (const reconnected of [...reconnects]) reconnected(event)
     }
     socket.onmessage = (event) => {
       const parsed = ApiToBrowser.safeParse(JSON.parse(String(event.data)))
@@ -78,7 +81,7 @@ function open() {
  * Hear every message of the dashboard socket until the returned function is called, and
  * `onReconnect` each time it is back after dropping (messages may have been missed).
  */
-export function listen(listener: Listener, onReconnect?: () => void) {
+export function listen(listener: Listener, onReconnect?: Reconnect) {
   listeners.add(listener)
   if (onReconnect) reconnects.add(onReconnect)
   clearTimeout(closing)
@@ -100,7 +103,7 @@ export function listen(listener: Listener, onReconnect?: () => void) {
  * Listen to the dashboard socket for workspace and member updates, and `onReconnect` once it
  * is back after dropping.
  */
-export function useLive(onMessage: Listener, onReconnect?: () => void) {
+export function useLive(onMessage: Listener, onReconnect?: Reconnect) {
   const handler = useRef(onMessage)
   handler.current = onMessage
   const reconnected = useRef(onReconnect)
@@ -109,7 +112,7 @@ export function useLive(onMessage: Listener, onReconnect?: () => void) {
     () =>
       listen(
         (message) => handler.current(message),
-        () => reconnected.current?.(),
+        (event) => reconnected.current?.(event),
       ),
     [],
   )

@@ -35,6 +35,13 @@ async function asPng(blob: Blob) {
   }
 }
 
+export async function copyImage(src: string) {
+  // Keep the clipboard operation within the user's gesture while the image loads.
+  if (!canCopy()) throw new Error('Image clipboard access is unavailable.')
+  const png = fetchImage(src).then(asPng)
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+}
+
 export async function downloadImage(src: string, name: string) {
   const url = URL.createObjectURL(await fetchImage(src))
   try {
@@ -135,11 +142,7 @@ function Actions({ src, name, header }: { src: string; name: string; header?: bo
           doneLabel="Copied"
           icon={Copy}
           header={header}
-          run={async () => {
-            // A promise in the ClipboardItem keeps Safari's user gesture while the image loads.
-            const png = fetchImage(src).then(asPng)
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-          }}
+          run={() => copyImage(src)}
         />
       )}
     </>

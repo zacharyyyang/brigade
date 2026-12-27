@@ -39,6 +39,7 @@ import type {
 } from '@brigade/contracts'
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 import { API_URL } from './config'
+import { isThreadList, readThreadList, type ListRefresh } from './thread-list-requests'
 import { listen } from './use-live'
 
 export type { AttachmentInfo } from '@brigade/contracts'
@@ -317,6 +318,29 @@ export const storedFileUrl = (threadId: string, name: string) =>
 /** GET requests sent ahead, by path: see `preload`. */
 const ahead = new Map<string, Promise<unknown>>()
 
+// The complete query, the member/workspace generation and any app window pin belong
+// to a list read. A speculative read and an ordinary reader use the same flight.
+function readKey(path: string) {
+  return isThreadList(path) ? JSON.stringify([answersGeneration, pinnedWorkspace(), path]) : path
+}
+
+function readPath<T>(path: string, refresh: ListRefresh) {
+  if (!isThreadList(path)) return api<T>(path)
+  const key = readKey(path)
+  if (refresh) ahead.delete(key)
+  return readThreadList(
+    key,
+    async () => {
+      // A queued read must never run with another workspace's session.
+      if (key !== readKey(path)) throw new DOMException('Thread list scope changed', 'AbortError')
+      const value = await api<T>(path)
+      if (key !== readKey(path)) throw new DOMException('Thread list scope changed', 'AbortError')
+      return value
+    },
+    refresh,
+  )
+}
+
 /**
  * Send a GET request ahead of what will ask for it. The dashboard waits for the member
  * before it shows a page, and a page's requests would then be a second trip to the API:
@@ -324,25 +348,27 @@ const ahead = new Map<string, Promise<unknown>>()
  * takes it (`preloaded`); one left untaken goes after a few seconds, as it gets stale.
  */
 export function preload(path: string) {
-  if (ahead.has(path)) return
-  const request = api(path)
+  const key = readKey(path)
+  if (ahead.has(key)) return
+  const request = readPath(path, false)
   // Its error goes to what takes it.
   request.catch(() => undefined)
-  ahead.set(path, request)
-  setTimeout(() => ahead.get(path) === request && ahead.delete(path), 10_000)
+  ahead.set(key, request)
+  setTimeout(() => ahead.get(key) === request && ahead.delete(key), 10_000)
 }
 
 /** Settles once the request `preload` sent for this path has, leaving it for what takes it. */
 export const preloadSettled = (path: string) =>
-  ahead.get(path)?.then(
+  ahead.get(readKey(path))?.then(
     () => undefined,
     () => undefined,
   ) ?? Promise.resolve()
 
 /** The request `preload` sent for this path, once: undefined when there is none. */
 export function preloaded<T>(path: string) {
-  const request = ahead.get(path)
-  ahead.delete(path)
+  const key = readKey(path)
+  const request = ahead.get(key)
+  ahead.delete(key)
   return request as Promise<T> | undefined
 }
 
@@ -401,9 +427,14 @@ export function setAnswersScope(scope: string | undefined) {
  */
 export async function answerOf<T>(
   path: string,
-  { opening = false, accept }: { opening?: boolean; accept?: (value: unknown) => boolean } = {},
+  {
+    opening = false,
+    refresh = false,
+    accept,
+  }: { opening?: boolean; refresh?: ListRefresh; accept?: (value: unknown) => boolean } = {},
 ): Promise<T> {
-  const value = await ((opening ? preloaded<T>(path) : undefined) ?? api<T>(path))
+  const value = await ((opening && !refresh ? preloaded<T>(path) : undefined) ??
+    readPath<T>(path, refresh))
   if (accept && !accept(value)) throw new ApiError('The reply is not what was asked for', 200)
   return value
 }
@@ -450,24 +481,30 @@ export function useApi<T>(
     })
   }, [])
   const load = useCallback(
-    async (opening: boolean) => {
+    async (refresh: ListRefresh) => {
       if (!path) return
       // Asked for one person in one workspace: kept and shown only if still theirs once it is in.
       const keep = askingNow()
+      const key = readKey(path)
       try {
-        const value = await answerOf<T>(path, { opening, accept: acceptRef.current })
+        const value = await answerOf<T>(path, {
+          opening: !refresh,
+          refresh,
+          accept: acceptRef.current,
+        })
         if (!keep(path, value)) return
         if (pathRef.current === path) setState(value)
         setError(undefined)
       } catch (e) {
+        if (key !== readKey(path)) return
         setError(e instanceof ApiError ? e : new ApiError(String(e), 0))
       }
     },
     [path],
   )
-  const reload = useCallback(() => load(false), [load])
+  const reload = useCallback(() => load(true), [load])
   useEffect(() => {
-    void load(true)
+    void load(false)
   }, [load])
   const types = live?.join(' ') ?? ''
   useEffect(() => {
@@ -475,9 +512,9 @@ export function useApi<T>(
     const heard = types.split(' ')
     return listen(
       (message) => {
-        if (heard.includes(message.type)) void load(false)
+        if (heard.includes(message.type)) void load(message)
       },
-      () => void load(false),
+      (event) => void load(event),
     )
   }, [path, types, load])
   return { data, error, reload, setData }

@@ -1,0 +1,611 @@
+// Local projects are opt-in. The caller supplies the trusted project policy and
+// the root task identity, never a model-provided checkout or cleanup target.
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
+import { z } from 'zod'
+
+export type LocalWorktreePolicy = {
+  repo: string
+  baseBranch: string
+  paths: readonly string[]
+  allowCommit: boolean
+}
+export type LocalWorktreeContext = { home: string; rootTaskId: string; policy: LocalWorktreePolicy }
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/)
+const repository = z
+  .object({
+    name: z.string().min(1),
+    repo: z.string().refine((p) => isAbsolute(p)),
+    baseBranch: z.string().min(1),
+    project: digest,
+    existingRoots: z.array(digest),
+    commitRoots: z.array(digest),
+  })
+  .strict()
+export const localRepositoryCatalog = z
+  .object({ version: z.literal(1), repositories: z.array(repository) })
+  .strict()
+
+const exec = promisify(execFile)
+const canonical = (p: string) =>
+  process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p)
+const same = (a: string, b: string) => canonical(a) === canonical(b)
+const within = (path: string, roots: readonly string[]) =>
+  roots.some((r) => path === r || path.startsWith(r + '/'))
+const fields = (s: string) => s.split('\0').filter(Boolean)
+
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new Error('Local worktree: ' + message)
+}
+
+function scope(paths: readonly string[]) {
+  check(Array.isArray(paths) && paths.length > 0, 'an explicit sparse path list is required')
+  for (const p of paths) {
+    check(
+      typeof p === 'string' &&
+        !/[\\:*?"<>|!#\[\]\x00-\x1f]/.test(p) &&
+        p
+          .split('/')
+          .every(
+            (s) =>
+              s &&
+              s.trim() === s &&
+              !s.endsWith('.') &&
+              !/^(?:\.git|git~1|(?:aux|prn|con|nul|com[1-9]|lpt[1-9])(?:\..*)?)$/i.test(s),
+          ),
+      'unsafe relative path or sparse pattern',
+    )
+  }
+  return [...new Set(paths)].sort()
+}
+
+// Do not inherit a calling shell's GIT_DIR, index, replacement refs or transport
+// configuration. Keep the user's local Git identity and normal commit hooks.
+const git = (cwd: string, ...args: string[]) => runGit(cwd, args)
+async function runGit(cwd: string, args: string[], input?: string) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)))
+  const job = exec(
+    'git',
+    [
+      '--no-optional-locks',
+      '--literal-pathspecs',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'submodule.recurse=false',
+      '-c',
+      'maintenance.auto=false',
+      '-c',
+      'gc.auto=0',
+      ...args,
+    ],
+    {
+      cwd,
+      windowsHide: true,
+      encoding: 'buffer',
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 120000,
+      env: {
+        ...env,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_NO_LAZY_FETCH: '1',
+        GIT_NO_REPLACE_OBJECTS: '1',
+        GIT_ALLOW_PROTOCOL: '',
+      },
+    },
+  )
+  const [{ stdout }] = await Promise.all([
+    job,
+    input === undefined ? undefined : pipeline([input], job.child.stdin!),
+  ])
+  return new TextDecoder('utf-8', { fatal: true }).decode(stdout)
+}
+
+async function plain(p: string, kind: 'directory' | 'file') {
+  const s = await lstat(p)
+  check(
+    !s.isSymbolicLink() && (kind === 'directory' ? s.isDirectory() : s.isFile() && s.nlink === 1),
+    'unsafe link or unexpected file type',
+  )
+  return s
+}
+
+function localPath(p: string) {
+  check(
+    isAbsolute(p) && !/^(?:\\\\|\/\/)/.test(p) && !p.split(/[\\/]/).includes('..'),
+    'expected an absolute local directory',
+  )
+}
+async function trustedRoot(p: string) {
+  localPath(p)
+  await plain(p, 'directory')
+  const actual = await realpath(p)
+  check(same(p, actual), 'redirected directory')
+  return actual
+}
+
+async function exists(p: string) {
+  try {
+    await lstat(p)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+// Do not execute hooks or skip mandatory checks. Repositories with active
+// hooks, signed commits or applicable external filters need a separate workflow.
+async function checkHooks(cwd: string) {
+  const hooks = (
+    await git(cwd, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks')
+  ).trimEnd()
+  if (await exists(hooks)) {
+    await plain(hooks, 'directory')
+    check(
+      (await readdir(hooks)).every((name) => name.endsWith('.sample')),
+      'active Git hooks',
+    )
+  }
+}
+
+async function checkFilters(cwd: string, names: string[], ...options: string[]) {
+  if (!names.length) return
+  const attrs = fields(
+    await runGit(
+      cwd,
+      ['check-attr', ...options, '--stdin', '-z', 'filter'],
+      names.join('\0') + '\0',
+    ),
+  )
+  check(
+    attrs.length === 3 * names.length &&
+      attrs.every((x, i) => i % 3 !== 2 || x === 'unspecified' || x === 'unset'),
+    'external Git filter',
+  )
+}
+
+function registrationKey(repo: string, rootTaskId: string) {
+  return createHash('sha256')
+    .update(canonical(repo) + '\0' + rootTaskId)
+    .digest('hex')
+    .slice(0, 24)
+}
+function registrationRecord(repo: string, id: string, base: string, paths: readonly string[]) {
+  return JSON.stringify({
+    v: 1,
+    repo: canonical(repo),
+    id,
+    branch: 'brigade/local-' + id,
+    base,
+    paths,
+  })
+}
+
+async function identify({ home, rootTaskId, policy }: LocalWorktreeContext) {
+  check(
+    rootTaskId?.trim() && typeof policy?.allowCommit === 'boolean',
+    'missing root task or project policy',
+  )
+  const paths = scope(policy.paths)
+  const repo = await trustedRoot(policy.repo)
+  const root = join(await trustedRoot(home), 'local-worktrees')
+  const base = policy.baseBranch
+  check(base?.trim() && !base.startsWith('-') && !base.includes('@{'), 'invalid base branch')
+  await plain(join(repo, '.git'), 'directory')
+  for (const rel of [relative(repo, root), relative(root, repo)])
+    check(
+      isAbsolute(rel) || rel.startsWith('..' + sep),
+      'managed directory overlaps source repository',
+    )
+  await checkHooks(repo)
+  const baseRef = 'refs/heads/' + base
+  await git(repo, 'check-ref-format', baseRef)
+  const top = await git(
+    repo,
+    'rev-parse',
+    '--show-toplevel',
+    '--path-format=absolute',
+    '--git-common-dir',
+  )
+  const [tree, common] = top.trimEnd().split(/\r?\n/)
+  check(
+    tree && common && same(tree, repo) && same(common, join(repo, '.git')),
+    'not a primary local repository',
+  )
+  const id = registrationKey(repo, rootTaskId)
+  const path = join(root, id)
+  const branch = 'brigade/local-' + id
+  const registry = join(root, id + '.json')
+  const admin = join(repo, '.git', 'worktrees', id)
+  const record = registrationRecord(repo, id, base, paths)
+  return { repo, root, path, branch, registry, admin, baseRef, paths, record }
+}
+type Entry = Awaited<ReturnType<typeof identify>>
+
+// Serialize concurrent siblings in this runner. The exclusive on-disk lock also
+// fences other processes. A stale lock is evidence, never automatically broken.
+const active = new Map<string, Promise<void>>()
+async function locked<T>(ctx: LocalWorktreeContext, create: boolean, fn: (e: Entry) => Promise<T>) {
+  const e = await identify(ctx)
+  if (create) await mkdir(e.root, { recursive: true, mode: 0o700 })
+  await plain(e.root, 'directory')
+  const lock = e.registry + '.lock'
+  const prior = active.get(lock)
+  const pending = Promise.withResolvers<void>()
+  active.set(lock, pending.promise)
+  try {
+    await prior
+    const file = await open(lock, 'wx', 0o600)
+    try {
+      return await fn(e)
+    } finally {
+      await file.close()
+      await unlink(lock)
+    }
+  } finally {
+    pending.resolve()
+    if (active.get(lock) === pending.promise) active.delete(lock)
+  }
+}
+
+async function verifyAdmin(e: Entry) {
+  const { repo, admin, path, branch } = e
+  await plain(path, 'directory')
+  await plain(join(repo, '.git', 'worktrees'), 'directory')
+  await plain(admin, 'directory')
+  for (const file of [
+    join(path, '.git'),
+    join(admin, 'gitdir'),
+    join(admin, 'commondir'),
+    join(admin, 'HEAD'),
+  ])
+    await plain(file, 'file')
+  const pointer = (await readFile(join(path, '.git'), 'utf8')).trimEnd()
+  check(
+    pointer.startsWith('gitdir: ') &&
+      same(resolve(path, pointer.slice(8)), admin) &&
+      same(
+        resolve(admin, (await readFile(join(admin, 'gitdir'), 'utf8')).trimEnd()),
+        join(path, '.git'),
+      ) &&
+      same(
+        resolve(admin, (await readFile(join(admin, 'commondir'), 'utf8')).trimEnd()),
+        join(repo, '.git'),
+      ),
+    'Git registration mismatch',
+  )
+  const rows = (await git(repo, 'worktree', 'list', '--porcelain', '-z'))
+    .split('\0\0')
+    .filter(Boolean)
+  let head: string | undefined
+  for (const row of rows) {
+    const [first, ...data] = fields(row)
+    check(first && first.startsWith('worktree '), 'invalid worktree registry')
+    const candidate = first.slice(9)
+    const ownsBranch = data.includes('branch refs/heads/' + branch)
+    if (!same(candidate, path)) {
+      check(
+        !ownsBranch && !canonical(candidate).startsWith(canonical(path) + sep),
+        'conflicting worktree reference',
+      )
+      continue
+    }
+    check(
+      !head && ownsBranch && !data.some((x) => /^(locked|prunable)\b/.test(x)),
+      'unexpected, locked or stale worktree',
+    )
+    head = data.find((x) => x.startsWith('HEAD '))?.slice(5)
+  }
+  check(head && /^[a-f0-9]{40,64}$/.test(head), 'missing Git registration')
+  return head
+}
+
+async function verified(e: Entry) {
+  await plain(e.registry, 'file')
+  check((await readFile(e.registry, 'utf8')) === e.record, 'policy or ownership changed')
+  const head = await verifyAdmin(e)
+  await plain(join(e.admin, 'index'), 'file')
+  await plain(join(e.admin, 'config.worktree'), 'file')
+  await plain(join(e.admin, 'info'), 'directory')
+  await plain(join(e.admin, 'info', 'sparse-checkout'), 'file')
+  await checkHooks(e.path)
+  const patterns = (await git(e.path, 'sparse-checkout', 'list')).replaceAll('\r\n', '\n')
+  check(patterns === e.paths.map((p) => '/' + p + '\n').join(''), 'sparse paths changed')
+  for (const p of e.paths) await checkCommitPath(e, p, false)
+  const names = fields(
+    await git(
+      e.path,
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '--',
+      ...e.paths,
+    ),
+  )
+  await checkFilters(e.path, names)
+  await checkFilters(e.path, names, '--cached')
+  return { path: e.path, branch: e.branch, head }
+}
+
+// Read all registration headers, but touch only repositories belonging to this
+// root task. The root ID and authority to commit are never stored on disk.
+export async function listOwnedLocalWorktrees(
+  home: string,
+  rootTaskId: string,
+): Promise<LocalWorktreeContext[]> {
+  check(rootTaskId?.trim(), 'missing root task')
+  localPath(home)
+  if (!(await exists(home))) return []
+  const root = join(await trustedRoot(home), 'local-worktrees')
+  if (!(await exists(root))) return []
+  await plain(root, 'directory')
+  const found: LocalWorktreeContext[] = []
+  for (const name of (await readdir(root)).sort()) {
+    if (!/\.json$/i.test(name)) continue
+    check(/^[a-f0-9]{24}\.json$/.test(name), 'invalid registration filename')
+    const file = join(root, name)
+    await plain(file, 'file')
+    const body = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(file))
+    const { repo, base, paths } = z
+      .object({ repo: z.string(), base: z.string().min(1), paths: z.array(z.string()) })
+      .parse(JSON.parse(body))
+    localPath(repo)
+    const id = name.slice(0, 24)
+    check(
+      body === registrationRecord(repo, id, base, scope(paths)),
+      'invalid worktree registration',
+    )
+    if (registrationKey(repo, rootTaskId) !== id) continue
+    const policy = { repo, baseBranch: base, paths, allowCommit: false }
+    const e = await identify({ home, rootTaskId, policy })
+    await verified(e)
+    found.push({ home, rootTaskId, policy: { ...policy, repo: e.repo } })
+  }
+  return found
+}
+
+async function checkTree(e: Entry, rev: string) {
+  const entries = fields(await git(e.repo, 'ls-tree', '-rz', '--full-tree', rev))
+  const names: string[] = []
+  const folded = e.paths.map((p) => p.toLowerCase())
+  for (const item of entries) {
+    const name = item.slice(item.indexOf('\t') + 1)
+    if (!within(name, e.paths) && !e.paths.some((p) => p.startsWith(name + '/'))) {
+      check(
+        !within(name.toLowerCase(), folded) &&
+          !folded.some((p) => p.startsWith(name.toLowerCase() + '/')),
+        'ambiguous path case',
+      )
+      continue
+    }
+    check(/^100(?:644|755) /.test(item), 'symlink or submodule in requested checkout')
+    scope([name])
+    names.push(name)
+  }
+  await checkFilters(e.repo, names, '--source=' + rev)
+}
+
+// Fail before materializing a symlink, a gitlink or a file outside the allowlist.
+// A failed creation is left visible and unregistered; never adopt a directory.
+export async function ensureLocalWorktree(ctx: LocalWorktreeContext) {
+  return locked(ctx, true, async (e) => {
+    if (await exists(e.registry)) return { ...(await verified(e)), reused: true }
+    check(
+      !(await exists(e.path)) && !(await exists(e.admin)),
+      'unregistered worktree already exists',
+    )
+    const worktrees = join(e.repo, '.git', 'worktrees')
+    if (await exists(worktrees)) await plain(worktrees, 'directory')
+    const rev = (await git(e.repo, 'rev-parse', '--verify', e.baseRef + '^{commit}')).trim()
+    await checkTree(e, rev)
+    await git(e.repo, 'worktree', 'add', '--no-checkout', '-b', e.branch, e.path, rev)
+    check((await verifyAdmin(e)) === rev, 'branch moved during creation')
+    await checkHooks(e.path)
+    await git(
+      e.path,
+      'sparse-checkout',
+      'set',
+      '--no-cone',
+      '--no-sparse-index',
+      '--',
+      ...e.paths.map((p) => '/' + p),
+    )
+    await git(e.path, 'read-tree', '-mu', 'HEAD')
+    await writeFile(e.registry, e.record, { flag: 'wx', mode: 0o600 })
+    return { ...(await verified(e)), reused: false }
+  })
+}
+
+async function changes(e: Entry, ignore: boolean) {
+  return fields(
+    await git(
+      e.path,
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--no-renames',
+      '--untracked-files=all',
+      '--ignore-submodules=none',
+      ...(ignore ? ['--ignored=matching'] : ['--', ...e.paths]),
+    ),
+  )
+}
+
+export async function statusLocalWorktree(ctx: LocalWorktreeContext) {
+  const e = await identify(ctx)
+  await plain(e.root, 'directory')
+  const info = await verified(e)
+  return { ...info, changes: await changes(e, false) }
+}
+
+async function inspectFiles(root: string, files?: Set<string>, rel = '') {
+  for (const item of await readdir(join(root, rel), { withFileTypes: true })) {
+    const path = rel ? rel + '/' + item.name : item.name
+    if (path === '.git') continue // link file validated separately
+    check(
+      !item.isSymbolicLink() && item.name.toLowerCase() !== '.git',
+      'unsafe link or nested repository',
+    )
+    if (item.isDirectory()) {
+      if (files) check(files.has(path + '/'), 'untracked directory')
+      await inspectFiles(root, files, path)
+    } else {
+      await plain(join(root, path), 'file')
+      if (files) check(files.has(path), 'untracked, ignored or sparse file')
+    }
+  }
+}
+
+async function checkCommitPath(e: Entry, p: string, walk = true) {
+  let dir = e.path
+  for (const part of p.split('/')) {
+    dir = join(dir, part)
+    if (!(await exists(dir))) return // a tracked deletion
+    const st = await lstat(dir)
+    if (st.isDirectory()) {
+      await plain(dir, 'directory')
+      check(!(await exists(join(dir, '.git'))), 'nested repository')
+    } else await plain(dir, 'file')
+  }
+  if (walk && (await lstat(dir)).isDirectory()) await inspectFiles(e.path, undefined, p)
+}
+
+async function idle(e: Entry) {
+  for (const name of [
+    'locked',
+    'index.lock',
+    'HEAD.lock',
+    'BISECT_LOG',
+    'CHERRY_PICK_HEAD',
+    'MERGE_HEAD',
+    'REVERT_HEAD',
+    'REBASE_HEAD',
+    'rebase-apply',
+    'rebase-merge',
+    'sequencer',
+  ])
+    check(!(await exists(join(e.admin, name))), 'locked or in-progress Git operation')
+}
+
+export async function commitLocalWorktree(
+  ctx: LocalWorktreeContext,
+  request: { paths: readonly string[]; message: string },
+) {
+  check(ctx.policy.allowCommit === true, 'local commit not authorized')
+  const paths = scope(request.paths)
+  check(request.message?.trim() && !request.message.includes('\0'), 'commit message required')
+  return locked(ctx, false, async (e) => {
+    const before = await verified(e)
+    await idle(e)
+    for (const path of paths) {
+      check(within(path, e.paths), 'outside authorized scope')
+      await checkCommitPath(e, path)
+    }
+    check(
+      (
+        await git(e.path, 'config', '--bool', '--default=false', '--get', 'commit.gpgsign')
+      ).trim() === 'false',
+      'signed commits require explicit handling',
+    )
+    check(
+      !(await git(e.path, 'diff', '--cached', '--name-only', '-z')),
+      'pre-existing staged changes',
+    )
+    await git(e.path, 'add', '--all', '--', ...paths)
+    const staged = fields(
+      await git(e.path, 'diff', '--cached', '--no-renames', '--name-only', '-z'),
+    )
+    check(
+      staged.length && staged.every((p) => within(p, paths)),
+      'no changes or unexpected staged paths',
+    )
+    check((await verifyAdmin(e)) === before.head, 'branch moved during staging')
+    await git(e.path, 'commit', '--only', '-m', request.message, '--', ...paths)
+    const { head } = await verified(e)
+    const committed = fields(
+      await git(e.path, 'diff', '--name-only', '--no-renames', '-z', before.head, head),
+    )
+    check(
+      committed.length && committed.every((p) => within(p, paths)),
+      'unexpected committed paths',
+    )
+    return { head }
+  })
+}
+
+// A clean status alone is insufficient: Git can hide ignored, assume-unchanged
+// and skip-worktree files, and does not report empty untracked directories.
+async function removable(e: Entry) {
+  await idle(e)
+  const files = new Set<string>()
+  for (const item of fields(await git(e.path, 'ls-files', '-v', '--stage', '-z'))) {
+    const name = item.slice(item.indexOf('\t') + 1)
+    if (item.startsWith('S ') && !within(name, e.paths)) continue
+    check(
+      /^H 100(?:644|755) [a-f0-9]+ 0\t/.test(item) && within(name, e.paths),
+      'unexpected index state',
+    )
+    files.add(name)
+    for (let i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1))
+      files.add(name.slice(0, i + 1))
+  }
+  await inspectFiles(e.path, files)
+  check(!(await changes(e, true)).length, 'dirty or ignored files')
+  for (const item of await readdir(e.admin, { recursive: true, withFileTypes: true })) {
+    check(!item.isSymbolicLink() && !item.name.endsWith('.lock'), 'unsafe admin link or lock')
+    if (item.isDirectory()) continue
+    const p = join(item.parentPath, item.name)
+    await plain(p, 'file')
+    check(!relative(e.admin, p).split(sep).includes('refs'), 'worktree has private refs')
+  }
+}
+
+async function verifyRemoval(e: Entry) {
+  const info = await verified(e)
+  await removable(e)
+  await git(e.repo, 'merge-base', '--is-ancestor', info.head, e.baseRef)
+  check((await verifyAdmin(e)) === info.head, 'branch moved during cleanup')
+}
+
+// Preflight a multi-repository retirement before removing its first checkout.
+// The actual mutation repeats these checks inside the per-checkout lock.
+export async function checkLocalWorktreeRemoval(ctx: LocalWorktreeContext) {
+  const e = await identify(ctx)
+  await plain(e.root, 'directory')
+  check(!(await exists(e.registry + '.lock')), 'active worktree operation')
+  await verifyRemoval(e)
+}
+
+export async function removeLocalWorktree(
+  ctx: LocalWorktreeContext,
+  confirmation: { finished: boolean; referenced: boolean },
+) {
+  check(
+    confirmation.finished === true && confirmation.referenced === false,
+    'unfinished or referenced task',
+  )
+  return locked(ctx, false, async (e) => {
+    await verifyRemoval(e)
+    await git(e.repo, 'worktree', 'remove', '--', e.path)
+    check(!(await exists(e.path)) && !(await exists(e.admin)), 'Git did not finish removal')
+    await unlink(e.registry)
+    return { removed: true as const, branch: e.branch }
+  })
+}

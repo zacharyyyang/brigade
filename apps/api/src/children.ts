@@ -28,7 +28,6 @@ import {
   type ScheduleOperation,
   singleNote,
   verdictLine,
-  WAKEUPS_IN_A_ROW,
   wakesParent,
   loginOf,
   type StoredHarness,
@@ -45,9 +44,11 @@ import { prisma, scoped, Prisma, type Scope, type ScopedDb } from './db.js'
 import { hubs, threadUpdated } from './hub.js'
 import { noteThreadFailed } from './mail/outcomes.js'
 import { markOnChiefsWord } from './chief-answers.js'
+import { childReviewText } from './review-scope.js'
 import { looksTaken, REVIEW_THREAD, reviewUnderWay } from './review-state.js'
 import { askedBy, loadThread, noSuchTeammate } from './thread-spec.js'
-import { fireNow, firedInARow, wakeupHold, wakeupMessageId } from './wakeups.js'
+import { fireNow, wakeupHold, wakeupMessageId } from './wakeups.js'
+import { dispatchChild } from './dispatch-rework.js'
 import { promptThread, startThread } from './work.js'
 import { usableAccounts } from './routes/accounts.js'
 import { peopleMayWrite, writableThread } from './started-threads.js'
@@ -1672,6 +1673,15 @@ export async function messageChild(
         error: `${thread.computer.name} is offline: that sub-thread cannot be told more now.`,
       }
   }
+  const instructions = await childReviewText(
+    db,
+    thread,
+    thread.teammate,
+    thread.title,
+    text,
+    true,
+    !!reviewed,
+  )
   const until = waitUntil(undefined)
   // The report it has now: cleared only once the message is taken in, and only if it is still that
   // one (a new report, or its own message clearing it first, is left alone). A message that does
@@ -1685,12 +1695,17 @@ export async function messageChild(
   // Work handed on Chief's word goes on it there too; a review stays the review it is.
   if (!reviewed) await markOnChiefsWord(db, child.id, { chiefWordSeq: parent.chiefWordSeq ?? null })
   const outcome = await promptThread(db, scope, thread, {
-    text: parentMessage({ from: teammate.name, parentTitle: parent.title, text }),
+    text: parentMessage({ from: teammate.name, parentTitle: parent.title, text: instructions }),
     memberId: null,
     // Whoever asked for it in the parent asks in the child too.
     onBehalfOf: await askedBy(db, parent.id),
   })
   if (outcome === 'offline') return { error: "That child thread's computer is offline." }
+  if (outcome === 'paused')
+    return {
+      error:
+        '[REWORK_HELD] This child reached its cap. The queued message awaits the existing cap decision. Do not resend it.',
+    }
   // Taken in: it works again, and its parent waits for it again. The tree's cap is on new
   // sub-threads only (start_child), never on one that goes on with its work (docs/sub-threads.md).
   await db.session.updateMany({
@@ -1927,12 +1942,6 @@ export async function handleChildCall(
         `This sub-thread is ${level} levels deep, the most Brigade allows: do the work here, or say ` +
         'in your report what else is needed.',
     }
-  if ((await firedInARow(db, session.id)) >= WAKEUPS_IN_A_ROW)
-    return {
-      error:
-        `You were woken ${WAKEUPS_IN_A_ROW} times in a row in this thread with no word from a person. ` +
-        'Start no more work: tell the person where things stand, or open a ticket if you need them.',
-    }
   const ref = op.teammate?.trim()
   // In a playbook's run, work goes to one of its teammates, by its setting's key (developer):
   // the child has that teammate's Apps alone.
@@ -1964,77 +1973,105 @@ export async function handleChildCall(
   const each = op.wake === 'each'
   const awaited = op.wait && !each
   const rootId = session.rootId ?? (session.parentId ? await treeRoot(db, session) : session.id)
-  // One start at a time in a tree, counted and started under its lock: two at once never both
-  // take the last place.
-  // The tree's cap is checked with the sub-thread's row, under the tree's lock, in one short
-  // transaction (startThread's guard): two starts at once never both take the last place.
-  let working = 0
-  try {
-    const { thread, outcome } = await startThread(db, scope, {
-      teammate: assignee,
-      computer: target.computer,
-      memberId: session.startedByMemberId,
-      // Its parent's account when it runs where its parent does, with the same login.
-      accountId:
-        target.computer.id === parent.computer.id &&
-        login === loginOf(parent.teammate.harness, parent.teammate.model)
-          ? session.accountId
-          : null,
+  return dispatchChild(
+    db,
+    {
+      parent: session.id,
+      actor: teammate.id,
+      assignee: assignee.id,
+      computer: target.computer.id,
+      text: op.instructions,
       title: op.title,
-      text: childPrompt({
-        from: teammate.name,
-        parentTitle: session.title,
-        instructions: op.instructions,
-        inputs: {
-          ...(op.repos?.length ? { repos: op.repos } : {}),
-          ...(target.computer.id !== parent.computer.id ? { computer: target.computer.name } : {}),
-        },
-      }),
-      ...(files.length ? { attachmentIds: files } : {}),
-      origin: {
-        kind: 'child',
-        parent: { ...session, rootId },
-        byTeammateId: teammate.id,
-        awaited,
-        ...(awaited ? { awaitUntil: waitUntil(op.timeoutMinutes) } : {}),
-        ...(each ? { wakeEach: true } : {}),
-        ...(handoff.key !== undefined ? { playbookTeammate: handoff.key } : {}),
-      },
-      projectId: session.projectId,
-      effort: (parent.effort as never) ?? null,
-      // Started on Chief's word: the child's work goes on it too (src/chief-answers.ts).
-      chiefWord: session.chiefWordSeq != null,
-      guard: {
-        lock: `tree:${rootId}`,
-        check: async (tx) => {
-          working = await treeAtWork(tx, rootId)
-          return working >= SUBTHREADS_AT_WORK ? treeFull(working) : null
-        },
-      },
-    })
-    if (outcome === 'offline')
-      return {
-        error: `${target.computer.id === parent.computer.id ? 'This computer' : target.computer.name} is offline; the sub-thread could not start.`,
+      files,
+      repos: op.repos,
+      plan: op.rework,
+    },
+    async () => {
+      // One start at a time in a tree, counted and started under its lock: two at once never both
+      // take the last place.
+      // The tree's cap is checked with the sub-thread's row, under the tree's lock, in one short
+      // transaction (startThread's guard): two starts at once never both take the last place.
+      let working = 0
+      try {
+        const { thread, outcome } = await startThread(db, scope, {
+          teammate: assignee,
+          computer: target.computer,
+          memberId: session.startedByMemberId,
+          // Its parent's account when it runs where its parent does, with the same login.
+          accountId:
+            target.computer.id === parent.computer.id &&
+            login === loginOf(parent.teammate.harness, parent.teammate.model)
+              ? session.accountId
+              : null,
+          title: op.title,
+          text: childPrompt({
+            from: teammate.name,
+            parentTitle: session.title,
+            instructions: await childReviewText(
+              db,
+              parent,
+              assignee,
+              op.title,
+              op.instructions,
+              false,
+            ),
+            inputs: {
+              ...(op.repos?.length ? { repos: op.repos } : {}),
+              ...(target.computer.id !== parent.computer.id
+                ? { computer: target.computer.name }
+                : {}),
+            },
+          }),
+          ...(files.length ? { attachmentIds: files } : {}),
+          origin: {
+            kind: 'child',
+            parent: { ...session, rootId },
+            byTeammateId: teammate.id,
+            awaited,
+            ...(awaited ? { awaitUntil: waitUntil(op.timeoutMinutes) } : {}),
+            ...(each ? { wakeEach: true } : {}),
+            ...(handoff.key !== undefined ? { playbookTeammate: handoff.key } : {}),
+          },
+          projectId: session.projectId,
+          effort: (parent.effort as never) ?? null,
+          // Started on Chief's word: the child's work goes on it too (src/chief-answers.ts).
+          chiefWord: session.chiefWordSeq != null,
+          guard: {
+            lock: `tree:${rootId}`,
+            check: async (tx) => {
+              working = await treeAtWork(tx, rootId)
+              return working >= SUBTHREADS_AT_WORK ? treeFull(working) : null
+            },
+          },
+        })
+        if (outcome === 'offline')
+          return {
+            error: `${target.computer.id === parent.computer.id ? 'This computer' : target.computer.name} is offline; the sub-thread could not start.`,
+          }
+        await parentChanged(scope, session.id)
+        return {
+          threadId: thread.id,
+          title: thread.title,
+          teammate: assignee.name,
+          level: level + 1,
+          computer: target.computer.name,
+          atWorkInTree: working + 1,
+          note:
+            outcome === 'paused'
+              ? '[REWORK_HELD] This child reached its cap. It has not run. Wait for the existing cap decision and do not create another child.'
+              : each
+                ? 'Started. Each of its reports wakes you here, as it comes. Go on with your work, then end your turn: do not wait or poll.'
+                : op.wait
+                  ? 'Started. When every child you wait for has reported, you are woken here with one note for all of them. ' +
+                    'Start the others you need now, then end your turn: do not wait or poll.'
+                  : 'Started. You are woken here only if it reports something, needs you, or fails.',
+        }
+      } catch (error) {
+        if (error instanceof HTTPException) return { error: error.message }
+        throw error
       }
-    await parentChanged(scope, session.id)
-    return {
-      threadId: thread.id,
-      title: thread.title,
-      teammate: assignee.name,
-      level: level + 1,
-      computer: target.computer.name,
-      atWorkInTree: working + 1,
-      note: each
-        ? 'Started. Each of its reports wakes you here, as it comes. Go on with your work, then end your turn: do not wait or poll.'
-        : op.wait
-          ? 'Started. When every child you wait for has reported, you are woken here with one note for all of them. ' +
-            'Start the others you need now, then end your turn: do not wait or poll.'
-          : 'Started. You are woken here only if it reports something, needs you, or fails.',
-    }
-  } catch (error) {
-    if (error instanceof HTTPException) return { error: error.message }
-    throw error
-  }
+    },
+  )
 }
 
 /**

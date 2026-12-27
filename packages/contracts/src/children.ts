@@ -102,12 +102,23 @@ export const SUBTHREAD_REPOS_MAX = 5
 export const SubthreadWake = z.enum(['all', 'each'])
 export type SubthreadWake = z.infer<typeof SubthreadWake>
 
+/** The parent's evidence for a handoff, also carried when it continues an existing child. */
+export const ReworkPlan = z.strictObject({
+  issue: Text.max(200),
+  method: Text.max(500),
+  basis: Text.max(1_000),
+  previous: Text.max(2_000),
+  check: Text.max(1_000),
+})
+export type ReworkPlan = z.infer<typeof ReworkPlan>
+
 /** The child operations of a teammate's schedule tools, sent by the runner and checked by the API. */
 export const ChildOperations = [
   z.object({
     name: z.literal('start_child'),
     title: Text.max(120),
     instructions: Text.max(20_000),
+    rework: ReworkPlan.optional(),
     /** A teammate's id or name; unset: the teammate calling. */
     teammate: z.string().max(200).optional(),
     /** Wait for its report with the others: woken once they all reported. */

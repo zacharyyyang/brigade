@@ -47,6 +47,7 @@ import {
   type GhPull,
   type GitHub,
 } from './pull-requests.js'
+import { reviewScope } from './review-scope.js'
 import { looksTaken, reviewUnderWay } from './review-state.js'
 import { usableAccounts } from './routes/accounts.js'
 import type { WorkspaceScope } from './scope.js'
@@ -272,6 +273,7 @@ export function reviewBrief(input: {
   author: string | null
   self: boolean
   asked: string
+  scope?: string
   checks: string[]
   child: boolean
 }) {
@@ -283,6 +285,7 @@ export function reviewBrief(input: {
       (input.self
         ? '. You wrote it in another thread: read it as if someone else had, from its diff and the code around it.'
         : ''),
+    input.scope,
     input.asked &&
       `The thread that wrote it started with this request:\n\n${input.asked
         .split('\n')
@@ -525,9 +528,11 @@ async function startClaimed(
     memberId,
     computerId: computer.id,
   })
-  const [checks, asked] = await Promise.all([
+  const local = process.platform === 'win32'
+  const [checks, asked, scopeText] = await Promise.all([
     checksRun(gh, input.repo, p).catch(() => []),
-    parent ? firstAsk(db, parent.id) : '',
+    !local && parent ? firstAsk(db, parent.id) : '',
+    local ? reviewScope(db, parent) : undefined,
   ])
   const instructions = reviewBrief({
     repo: input.repo,
@@ -535,6 +540,7 @@ async function startClaimed(
     author: author?.name ?? null,
     self: reviewer.id === author?.id,
     asked,
+    scope: scopeText,
     checks,
     child: !!parent,
   })

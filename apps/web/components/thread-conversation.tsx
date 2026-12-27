@@ -145,9 +145,8 @@ import {
   QueuedReports,
 } from '@/components/thread-children'
 import { TicketRow } from '@/components/ticket-row'
-import { useThreadOutputs } from '@/components/thread-outputs'
 import { ChangesPanel } from '@/components/changes-panel'
-import { useThreadPanel } from '@/components/thread-panel'
+import { useThreadNavigation } from '@/components/thread-panel'
 import { ThreadLoaded, ThreadSkeleton } from '@/components/thread-skeleton'
 import { ThreadTimeline, useThreadPrompts } from '@/components/thread-timeline'
 import {
@@ -199,8 +198,11 @@ import { changeControl, inControlOrder, useControlled, useControlPending } from 
 import { useChangesCount } from '@/lib/code-changes'
 import { openCodeTab, setCodePanel } from '@/lib/code-tabs'
 import { MessageSelection } from '@/components/message-selection'
+import { ChatCopyMenu } from '@/components/chat-copy-menu'
 import {
+  replyDraft,
   useReplyDraft,
+  useReplyText,
   addExcerpt,
   setExcerpts,
   takeExcerpts,
@@ -342,6 +344,19 @@ export function preloadOnPoint(id: string, open = false): ComponentProps<'a'> {
   }
 }
 
+// Keep the conversation, its history and kept side panels out of per-key renders.
+function ReplyComposer(
+  props: Omit<ComponentProps<typeof Composer>, 'value'> & { threadId: string },
+) {
+  const text = useReplyText(props.threadId)
+  return <Composer {...props} value={text} />
+}
+
+function ReplyDocument({ id }: { id: string }) {
+  const text = useReplyText(id)
+  return <AskedDocument text={text} />
+}
+
 export function ThreadConversation({
   id,
   expanded,
@@ -446,7 +461,6 @@ export function ThreadConversation({
   useEffect(() => {
     if (opened && delivered) pendingThreads.delivered(id)
   }, [opened, delivered, id])
-  const outputs = useThreadOutputs(events)
   const preview = useCheckedPreview(id, useThreadPreview(events))
   // Simulators only run on the member's own computer: on a cloud computer there is no Device tab.
   const devicesEnabled =
@@ -470,24 +484,24 @@ export function ThreadConversation({
   const [stopping, setStopping] = useState<string>()
   // Text added from elsewhere (a document's Ask) lands here with the cursor after it.
   const excerpts = useExcerpts(id)
-  const [text, setText] = useReplyDraft(id, () => focusComposer())
+  const [draftStatus, setText] = useReplyDraft(id, () => focusComposer())
+  const hasText = draftStatus === 'ready'
   // Once the message wraps, it takes the box's whole width, its controls on a line below.
-  const row = useStackedRow(text)
+  const row = useStackedRow(hasText)
   // Dictation: its words go in the box; with send pressed while recording, they go at once.
   const dictationStatus = useDictationStatus()
-  const sendDictated = useRef(false)
+  const [sendDictated, setSendDictated] = useState(false)
   const dictation = useDictation((words, sendNow) => {
-    sendDictated.current = sendNow
-    setText(withDictated(text, words))
+    setText((current) => withDictated(current, words))
+    setSendDictated(sendNow)
     if (!sendNow) focusComposer()
   })
   useEffect(() => {
-    dictation.clearError()
-    if (!sendDictated.current || !text.trim()) return
-    sendDictated.current = false
-    void send().catch(() => undefined)
+    if (!sendDictated) return
+    setSendDictated(false)
+    if (hasText) void send().catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sends once, as the words land
-  }, [text])
+  }, [sendDictated, hasText])
   // The teammate's guess at this member's next message, while it stands (suggestionFor).
   const guess = useMemo(
     () =>
@@ -501,8 +515,8 @@ export function ThreadConversation({
   // Typing writes over it for good, even once the box is empty again; so does taking it.
   const [dismissed, setDismissed] = useState<number>()
   useEffect(() => {
-    if (guessSeq !== undefined && text !== '') setDismissed(guessSeq)
-  }, [guessSeq, text])
+    if (guessSeq !== undefined && draftStatus !== 'empty') setDismissed(guessSeq)
+  }, [guessSeq, draftStatus])
   // The message the next one replies to, quoted above the composer.
   const [replyTo, setReplyTo] = useState<ReplyTo>()
   useEffect(() => setReplyTo(undefined), [id])
@@ -663,7 +677,7 @@ export function ThreadConversation({
     takePreviewRequest,
     computerRequest,
     takeComputerRequest,
-  } = useThreadPanel()
+  } = useThreadNavigation()
   // What shows beside the thread, as tabs (lib/thread-side.ts): as it was left in this browser,
   // back from another thread, a reload or another day.
   const [side, setSide] = useState<ThreadSide>(() => readThreadSide(id) ?? EMPTY_SIDE)
@@ -897,14 +911,18 @@ export function ThreadConversation({
   useEffect(() => {
     if (previewStart.error) setError(previewStart.error)
   }, [previewStart.error])
-  const focusComposer = () =>
-    requestAnimationFrame(() =>
-      root.current
-        ?.querySelector<HTMLElement>(
-          '[data-composer-frame] [contenteditable="true"], [data-composer-frame] textarea',
-        )
-        ?.focus(),
-    )
+  const composerBox = row.box
+  const focusComposer = useCallback(() => {
+    const before = document.activeElement
+    requestAnimationFrame(() => {
+      // A pending edit may have a textarea of its own. Target only this reply row.
+      const active = document.activeElement
+      if (active !== before && active !== document.body) return
+      composerBox.current
+        ?.querySelector<HTMLElement>('[data-composer] [contenteditable="true"]')
+        ?.focus()
+    })
+  }, [composerBox])
   /** A message for the teammate, in the composer for the person to send. */
   const askInComposer = (message: string) => {
     setText(message)
@@ -1157,7 +1175,7 @@ export function ThreadConversation({
   const focusExcerpt = !!thread.data && !!embedded && excerpts.length > 0
   useEffect(() => {
     if (focusExcerpt) focusComposer()
-  }, [focusExcerpt])
+  }, [focusExcerpt, focusComposer])
   if (!thread.data)
     return thread.error ? (
       <p className={cn(column, 'pt-6 text-sm text-destructive-text')}>{thread.error.message}</p>
@@ -1478,7 +1496,7 @@ export function ThreadConversation({
   }
 
   const ready =
-    (text.trim() ||
+    (hasText ||
       excerpts.length > 0 ||
       files.ids.length > 0 ||
       elements.length > 0 ||
@@ -1496,6 +1514,7 @@ export function ThreadConversation({
   async function send(e?: React.FormEvent) {
     e?.preventDefault()
     if (!ready || deciding) return
+    const submitted = replyDraft(id)
     // A model just picked: the message goes once it is saved, to run on it, and stays in the box
     // with why when it was refused.
     // Another pick while it waits: the message waits for that one too, and goes on the last.
@@ -1515,11 +1534,15 @@ export function ThreadConversation({
       modelSaving.current = undefined
       if (!saved) return
     }
+    if (replyDraft(id) !== submitted) {
+      setError('The message changed. Review it and send again.')
+      return
+    }
     if (!takeExcerpts(id, excerpts)) {
       setError('The selection changed. Review your message and send again.')
       return
     }
-    const written = text.trim()
+    const written = submitted.trim()
     const replying = replyTo
     const moving = moveTo
     const picked = elements
@@ -2248,7 +2271,7 @@ export function ThreadConversation({
                     // Expanded where it is: the thread stays the page.
                     onOpenComputer={() => setComputerOpen(true)}
                     onClose={hidePanel}
-                    outputs={outputs}
+                    events={events}
                     onOpenFile={openFile}
                     changes={changes}
                     details={details}
@@ -2340,6 +2363,7 @@ export function ThreadConversation({
         {...(t.mayPrompt && !t.controlledByMemberId ? drop.props : {})}
       >
         {drop.dragging && <DropOverlay />}
+        <ChatCopyMenu view={scroller} />
         {t.mayPrompt && !t.controlledByMemberId && (
           <MessageSelection
             view={scroller}
@@ -2469,7 +2493,7 @@ export function ThreadConversation({
                     startSeq={startSeq}
                     teammate={t.teammate}
                     teammates={people}
-                    drafting={text.trim() !== ''}
+                    drafting={hasText}
                     canApprove={t.mayPrompt}
                     admin={isAdmin(me)}
                     working={busy}
@@ -2745,7 +2769,7 @@ export function ThreadConversation({
                       </span>
                     </div>
                   )}
-                  <AskedDocument text={text} />
+                  <ReplyDocument id={id} />
                   <PendingEdits rows={editRows} focus={focusEdit} onDone={focusComposer} />
                   <UploadList
                     uploads={files.uploads.filter((u) => !pictureKeys.has(u.key))}
@@ -2792,11 +2816,13 @@ export function ThreadConversation({
                       ref={row.ref}
                       className={cn('min-w-0 flex-1', row.stacked && 'order-first basis-full')}
                     >
-                      <Composer
+                      <ReplyComposer
                         bare
                         threadId={id}
-                        value={text}
-                        onChange={setText}
+                        onChange={(next) => {
+                          if (dictation.error) dictation.clearError()
+                          setText(next)
+                        }}
                         onSubmit={() => void send().catch(() => undefined)}
                         rows={1}
                         typeToFocus
@@ -2855,7 +2881,7 @@ export function ThreadConversation({
                     )}
                     {/* No Tab key on a touch screen: Use puts the suggestion in the box, the
                         keyboard staying down, and the send button takes its place. */}
-                    {suggestion && touch && !text && (
+                    {suggestion && touch && draftStatus === 'empty' && (
                       <Button
                         type="button"
                         variant="outline"
@@ -2867,7 +2893,7 @@ export function ThreadConversation({
                         Use
                       </Button>
                     )}
-                    {(text.trim() ||
+                    {(hasText ||
                       excerpts.length > 0 ||
                       files.uploads.length > 0 ||
                       editRows.length > 0 ||

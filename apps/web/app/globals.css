@@ -1650,6 +1650,54 @@ html[data-sidebar-resizing] [data-slot='sidebar-container'] {
   transition: none;
 }
 
+/* The desktop dashboard can stay visible beside another app for hours. Keep the
+ * status colours and the live working face, without repainting every row each frame.
+ * The native focus signal covers Windows as well as Mac (lib/desktop-motion.ts). */
+html[data-desktop-motion] {
+  .pebble:not([data-expressive], :hover)
+    :is(.pebble-body, .pebble-face, .pebble-pill, .pebble-smile),
+  .pebble[data-expressive] .pebble-body,
+  .effort-bars:not(:hover) i {
+    animation: none;
+  }
+
+  /* One sweep when a title starts working or the current step changes. */
+  .text-shimmer,
+  .text-shimmer-dim {
+    animation-iteration-count: 1;
+  }
+}
+
+html[data-desktop-motion='background'] {
+  .pebble :is(.pebble-body, .pebble-face, .pebble-pill, .pebble-smile),
+  .effort-bars i,
+  .animate-pulse,
+  .stream-piece,
+  .stream-word,
+  .step-in {
+    animation: none;
+  }
+  .step-out {
+    display: none;
+  }
+  .text-shimmer {
+    animation: none;
+    background: none;
+    color: var(--muted-foreground);
+  }
+  .text-shimmer-dim {
+    animation: none;
+    background: none;
+    color: var(--shimmer-text, var(--sidebar-foreground));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-desktop-motion] .animate-pulse {
+    animation: none;
+  }
+}
+
 /* Brigade.app's dashboard window on macOS, without a title bar (lib/desktop-frame.ts). What
  * moves the window is marked data-window-drag; every control on the page is carved out of it,
  * wherever it sits (a thread's pills over the band at the top, a menu opened over it), so only

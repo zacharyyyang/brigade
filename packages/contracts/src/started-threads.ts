@@ -4,6 +4,7 @@
 // (message_thread), as in its own children. They replaced the Tasks board's create_task
 // (docs/hand-offs.md).
 import { z } from 'zod'
+import { ReworkPlan } from './children.js'
 
 const Text = z.string().trim().min(1)
 const Ref = z.string().trim().min(1).max(2_000)
@@ -29,6 +30,7 @@ export const StartedThreadOperations = [
     name: z.literal('message_thread'),
     threadId: Text.max(64),
     text: Text.max(20_000),
+    rework: ReworkPlan.optional(),
   }),
 ] as const
 

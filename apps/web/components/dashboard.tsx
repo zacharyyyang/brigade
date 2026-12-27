@@ -34,8 +34,10 @@ import { useTheme } from 'next-themes'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   createContext,
+  memo,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -66,6 +68,7 @@ import {
   preloadThreadPanel,
   ThreadPanel,
   ThreadPanelProvider,
+  useThreadNavigation,
   useThreadPanel,
 } from '@/components/thread-panel'
 import { TopBar } from '@/components/top-bar'
@@ -127,6 +130,7 @@ import { setThreadsShownScope } from '@/lib/use-thread-events'
 import { APP_WINDOW, DESKTOP_SIGN_IN, inCaptureWindow } from '@/lib/brigade-app'
 import { appWindowBridge } from '@/lib/desktop-bridge'
 import { useDesktopFrame } from '@/lib/desktop-frame'
+import { followDesktopMotion } from '@/lib/desktop-motion'
 import { WorkspaceMark, WorkspaceMenuContent } from '@/components/workspace-switcher'
 import { DEMO, signUp } from '@/lib/demo/flag'
 import { setDocumentScope } from '@/lib/prepare-document'
@@ -257,6 +261,7 @@ function keepShownFor(scope: string | undefined) {
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const router = useRouter()
+  useEffect(followDesktopMotion, [])
   const pathname = usePathname()
   // The member first: no page shows before it. What the pages ask for as they open is sent
   // with it, so as not to wait for it (a trip each to the API): the lists below, and the
@@ -457,6 +462,33 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     if (pathname === '/app' && inCaptureWindow()) router.replace('/app/capture')
   }, [pathname, router])
 
+  // Ticket, pull and failure counts change independently of the open conversation.
+  const dashboard = useMemo<Dashboard | null>(
+    () =>
+      me.data
+        ? {
+            me: me.data,
+            reloadMe,
+            teammates: teammates.data ?? [],
+            reloadTeammates: teammates.reload,
+            projects: projects.data ?? [],
+            reloadProjects,
+            reloadInboxCount,
+            inboxWaiting,
+          }
+        : null,
+    [
+      me.data,
+      reloadMe,
+      teammates.data,
+      teammates.reload,
+      projects.data,
+      reloadProjects,
+      reloadInboxCount,
+      inboxWaiting,
+    ],
+  )
+
   if (revoked) return <RevokedAppWindow />
   // The page that signs Brigade.app in needs only who is signed in, onboarded or not; an
   // installed app's window, its workspace.
@@ -532,16 +564,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     location.replace('/sign-in')
   }
 
-  const dashboard = {
-    me: data,
-    reloadMe: me.reload,
-    teammates: teammates.data ?? [],
-    reloadTeammates: teammates.reload,
-    projects: projects.data ?? [],
-    reloadProjects,
-    reloadInboxCount,
-    inboxWaiting,
-  }
   // The member's own look (docs/themes.md), while they have the themes feature.
   const themes = <ThemeRuntime enabled={data.features?.includes('themes') ?? false} />
   if (alone)
@@ -1151,8 +1173,8 @@ function TeammatesRailMenu({ teammates, admin }: { teammates: Teammate[]; admin:
  * Beside the sidebar: the top bar and the page, the threads panel and a document beside
  * it. The threads panel expanded is the page (a thread's own address): it takes its place.
  */
-function Inset({ children }: { children: ReactNode }) {
-  const { expanded, computerPage } = useThreadPanel()
+const Inset = memo(function Inset({ children }: { children: ReactNode }) {
+  const { expanded, computerPage } = useThreadNavigation()
   const frame = useDesktopFrame()
   const { state } = useSidebar()
   // The Inbox lays out its own columns, edge to edge, each the window's height.
@@ -1192,7 +1214,7 @@ function Inset({ children }: { children: ReactNode }) {
       </div>
     </SidebarInset>
   )
-}
+})
 
 /**
  * Brigade.app on macOS with the sidebar folded to its rail: the traffic lights (drawn by macOS

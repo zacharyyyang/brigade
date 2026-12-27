@@ -141,6 +141,21 @@ function turn(setup: Awaited<ReturnType<typeof setUp>>, env: Record<string, stri
     },
     /** Whether the relay runs a server now (a process of its own). */
     serving: () => {
+      if (process.platform === 'win32') {
+        assert.ok(relay.pid)
+        const count = execFileSync(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${relay.pid} AND Name='node.exe'" -ErrorAction Stop).Count`,
+          ],
+          { windowsHide: true, encoding: 'utf8' },
+        ).trim()
+        assert.match(count, /^\d+$/)
+        return Number(count) > 0
+      }
       try {
         return (
           execFileSync('pgrep', ['-P', String(relay.pid)])

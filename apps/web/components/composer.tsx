@@ -365,6 +365,7 @@ function renderMenu<T, P extends object>(
       component?.updateProps(menuProps())
     },
     onKeyDown({ event }: { event: KeyboardEvent }) {
+      if (event.isComposing || event.keyCode === 229 || current.editor.view.composing) return false
       const n = current.items.length
       if (!n) return false
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -615,6 +616,12 @@ function toDoc(text: string, skills: readonly string[]): JSONContent {
       ...lines[0]!.content,
     ]
   return { type: 'doc', content: lines }
+}
+
+function focusEnd(editor: Editor) {
+  const { state, view } = editor
+  view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)))
+  view.focus()
 }
 
 /** A phone or tablet: its keyboard's return key adds a line, and the button sends. */
@@ -886,8 +893,8 @@ export function Composer({
 
   const editor = useEditor({
     immediatelyRender: false,
-    // The editor is built after mount, so a focus from outside can miss it; it focuses itself.
-    autofocus: autoFocus || (typeToFocus && !touchScreen()) ? 'end' : false,
+    // Check who owns focus at the moment we take it, without TipTap's delayed second focus.
+    autofocus: false,
     extensions,
     content,
     editorProps,
@@ -913,21 +920,39 @@ export function Composer({
   }, [editor, disabled])
 
   useEffect(() => {
+    if (!editor || (!autoFocus && (!typeToFocus || touchScreen()))) return
+    const frame = requestAnimationFrame(() => {
+      if (editor.isDestroyed || !editor.isEditable || editor.view.composing) return
+      const active = document.activeElement
+      if (active && (editable(active) || active.closest('[data-keyboard]'))) return
+      // A side chat can mount while the main conversation is already in use.
+      if (
+        !autoFocus &&
+        (active !== document.body || document.querySelector(`${OPEN_LAYER}, [data-overlay]`))
+      )
+        return
+      if (!editor.view.dom.getClientRects().length) return
+      focusEnd(editor)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [editor, autoFocus, typeToFocus])
+
+  useEffect(() => {
     if (!editor || !typeToFocus) return
     const onKeyDown = (e: KeyboardEvent) => {
       // A character only: shortcuts, Space and the arrows (scrolling), Tab and Escape stay the page's.
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key.length !== 1 || e.key === ' ') return
-      if (!editor.isEditable || !editor.view.dom.getClientRects().length) return
-      // Not while typing elsewhere, nor into a remote screen or terminal (`data-keyboard`).
+      // While editing, skip layout reads in every mounted composer.
+      if (e.keyCode === 229 || editor.isDestroyed) return
       const focus = document.activeElement
       if (focus && (editable(focus) || focus.closest('[data-keyboard]'))) return
       // Nor under a menu, a dialog or a view laid over the window (`data-overlay`).
       if (document.querySelector(`${OPEN_LAYER}, [data-overlay]`)) return
+      if (!editor.isEditable || editor.view.composing || !editor.view.dom.getClientRects().length)
+        return
       // Focused now, as the key goes down, so the character it types lands here.
-      const { state, view } = editor
-      view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)))
-      view.focus()
+      focusEnd(editor)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

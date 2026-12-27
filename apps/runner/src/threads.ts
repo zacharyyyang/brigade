@@ -2440,6 +2440,7 @@ export class Threads {
           if (this.stopping) return
           const speakers = spec.teammates.filter((t) => fresh.some((e) => e.by === t.id))
           const run = memoryRun({
+            workspaceManaged: !CLOUD && process.platform === 'win32',
             spec,
             entries: fresh,
             summary: log.summary,

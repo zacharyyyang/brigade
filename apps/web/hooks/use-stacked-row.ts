@@ -8,16 +8,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * forth as the wider message fits on one line again. `ref` goes on the message's box: a callback,
  * since the box may come after the first render (a thread still loading).
  */
-export function useStackedRow(text: string) {
+export function useStackedRow(hasText: boolean) {
   const [stacked, setStacked] = useState(false)
   const observer = useRef<ResizeObserver>(undefined)
   // The box's height on one line: the lowest it has been.
   const line = useRef<number>(undefined)
-  const empty = !text.trim()
+  const element = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (empty) setStacked(false)
-  }, [empty])
+    if (!hasText) setStacked(false)
+  }, [hasText])
   const ref = useCallback((box: HTMLDivElement | null) => {
+    element.current = box
     observer.current?.disconnect()
     observer.current = undefined
     if (!box || typeof ResizeObserver === 'undefined') return
@@ -30,5 +31,5 @@ export function useStackedRow(text: string) {
     })
     observer.current.observe(box)
   }, [])
-  return { ref, stacked: stacked && !empty }
+  return { ref, box: element, stacked: stacked && hasText }
 }

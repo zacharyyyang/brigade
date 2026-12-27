@@ -19,7 +19,10 @@ export function wordCut(text: string, chars: number) {
   if (chars >= text.length) return text.length
   if (chars <= 0) return 0
   // Up to the last space within reach, with that space: the next word shows whole, later.
-  const space = text.slice(0, chars + 1).search(/\s\S*$/)
+  // Only the last LONGEST_WORD characters can affect the cut, even in a long reply.
+  const start = Math.max(0, chars - LONGEST_WORD)
+  const boundary = text.slice(start, chars + 1).search(/\s\S*$/)
+  const space = boundary < 0 ? -1 : start + boundary
   // Text without spaces (Chinese, Japanese, a long address) goes character by character: a
   // word that never ends would never show.
   if (
@@ -43,6 +46,13 @@ const LONGEST_WORD = 16
 export function revealStep(waiting: number, dt: number) {
   const rate = Math.min(MAX_RATE, Math.max(MIN_RATE, waiting / CATCH_UP_S))
   return rate * dt
+}
+
+// Each visible change parses the streaming Markdown again. Group display work even on
+// high-refresh monitors. Model deltas and the completed response are never delayed by this.
+export function revealElapsed(last: number, now: number) {
+  const elapsed = now - last
+  return elapsed < 50 ? 0 : Math.min(100, elapsed) / 1000
 }
 
 /** How much of `a` and `b` is the same from their start. */
@@ -70,7 +80,7 @@ export function isPageActive(
  * - When the page leaves active view or returns to active view, any buffered backlog snaps
  *   immediately to what is already generated; only chunks arriving after returning stream live.
  */
-export function useSmoothText(text: string, fresh: boolean) {
+export function useSmoothText(text: string, fresh: boolean, done: boolean) {
   const startFull = !fresh || !isPageActive()
   const [shown, setShown] = useState(startFull ? text.length : 0)
   const target = useRef(text)
@@ -90,6 +100,7 @@ export function useSmoothText(text: string, fresh: boolean) {
   }
 
   useEffect(() => {
+    if (done) return
     const before = target.current
     target.current = text
     if (!text.startsWith(before.slice(0, Math.floor(at.current))))
@@ -106,7 +117,11 @@ export function useSmoothText(text: string, fresh: boolean) {
         snapToFull()
         return
       }
-      const dt = Math.min(0.1, (now - last.current) / 1000)
+      const dt = revealElapsed(last.current, now)
+      if (dt === 0) {
+        frame.current = requestAnimationFrame(tick)
+        return
+      }
       last.current = now
       const full = target.current
       at.current = Math.min(full.length, at.current + revealStep(full.length - at.current, dt))
@@ -114,12 +129,12 @@ export function useSmoothText(text: string, fresh: boolean) {
       frame.current = at.current < full.length ? requestAnimationFrame(tick) : undefined
     }
     frame.current = requestAnimationFrame(tick)
-  }, [text])
+  }, [text, done])
 
   // Whenever the page leaves active view or comes back into view, flush everything already
   // generated so returning to a backgrounded tab never replays stale text.
   useEffect(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined') return
+    if (done || typeof document === 'undefined' || typeof window === 'undefined') return
     const flush = () => {
       if (at.current < target.current.length) snapToFull()
     }
@@ -130,18 +145,12 @@ export function useSmoothText(text: string, fresh: boolean) {
       document.removeEventListener('visibilitychange', flush)
       window.removeEventListener('blur', flush)
       window.removeEventListener('focus', flush)
-    }
-  }, [])
-
-  useEffect(
-    () => () => {
       if (frame.current !== undefined) cancelAnimationFrame(frame.current)
       frame.current = undefined
-    },
-    [],
-  )
+    }
+  }, [done])
 
-  return text.slice(0, Math.min(shown, text.length))
+  return done ? text : text.slice(0, Math.min(shown, text.length))
 }
 
 /** Whether `text` ends inside a fenced code block (``` or ~~~ opened and not closed yet). */

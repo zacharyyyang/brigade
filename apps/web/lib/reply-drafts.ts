@@ -2,7 +2,29 @@
 // Replies being written, per thread: closing the panel or opening another thread
 // keeps them. Other places add to one (a document's Ask, with the file and a
 // passage), and the thread shows it in its box, focused, whether open already or next.
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore, type SetStateAction } from 'react'
+
+// Owned by the panel so inline and quick compose share a message. Only the boxes
+// subscribe to keystrokes. Publishing text through panel context refreshes the whole app.
+export function createMessageDraft() {
+  let text = ''
+  const subscribers = new Set<() => void>()
+  return {
+    get: () => text,
+    set(update: SetStateAction<string>) {
+      const next = typeof update === 'function' ? update(text) : update
+      if (text === next) return
+      text = next
+      for (const notify of subscribers) notify()
+    },
+    subscribe(notify: () => void) {
+      subscribers.add(notify)
+      return () => {
+        subscribers.delete(notify)
+      }
+    },
+  }
+}
 
 const drafts = new Map<string, string>()
 const listeners = new Set<(threadId: string) => void>()
@@ -20,17 +42,56 @@ export function addToReply(threadId: string, text: string) {
 /** What the thread's reply holds now, e.g. to leave out what it has already. */
 export const replyDraft = (threadId: string) => drafts.get(threadId) ?? ''
 
-/** The reply being written in a thread; `onAdded` when text is added to it from elsewhere. */
+function useReplySubscription(id: string) {
+  return useCallback(
+    (notify: () => void) => {
+      const listener = (changed: string) => {
+        if (changed === id) notify()
+      }
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    [id],
+  )
+}
+
+/** Only the editor and its document chip need the actual text on each key. */
+export function useReplyText(id: string) {
+  return useSyncExternalStore(
+    useReplySubscription(id),
+    () => replyDraft(id),
+    () => '',
+  )
+}
+
+function replyStatus(id: string) {
+  const text = replyDraft(id)
+  return text === '' ? 'empty' : text.trim() ? 'ready' : 'blank'
+}
+
+/** The conversation needs only send eligibility and whether a suggestion still fits. */
 export function useReplyDraft(id: string, onAdded?: () => void) {
-  const [text, setText] = useState(() => drafts.get(id) ?? '')
-  useEffect(() => {
-    if (text) drafts.set(id, text)
-    else drafts.delete(id)
-  }, [id, text])
+  const status = useSyncExternalStore(
+    useReplySubscription(id),
+    () => replyStatus(id),
+    () => 'empty' as const,
+  )
+  const setText = useCallback(
+    (update: SetStateAction<string>) => {
+      const current = replyDraft(id)
+      const next = typeof update === 'function' ? update(current) : update
+      if (current === next) return
+      if (next) drafts.set(id, next)
+      else drafts.delete(id)
+      for (const listener of listeners) listener(id)
+    },
+    [id],
+  )
   useEffect(() => {
     const take = (threadId: string) => {
       if (threadId !== id || !pendingFocus.delete(id)) return
-      setText(drafts.get(id) ?? '')
       onAdded?.()
     }
     // Added just before this thread opened.
@@ -41,7 +102,7 @@ export function useReplyDraft(id: string, onAdded?: () => void) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback as it was first given
   }, [id])
-  return [text, setText] as const
+  return [status, setText] as const
 }
 
 // A side chat has its own event sequence, so carry excerpts as text, without a reply link.

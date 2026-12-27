@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeOpenMarkdown, isPageActive, revealStep, wordCut } from '../lib/stream-text'
+import {
+  closeOpenMarkdown,
+  isPageActive,
+  revealElapsed,
+  revealStep,
+  wordCut,
+} from '../lib/stream-text'
 
 test('a cut ends with a word, never inside one', () => {
   const text = 'Je te conseille une adresse'
@@ -98,4 +104,32 @@ test('isPageActive is true only when visible and focused', () => {
   assert.equal(isPageActive({ visibilityState: 'hidden', hasFocus: () => true }), false)
   assert.equal(isPageActive({ visibilityState: 'visible', hasFocus: () => false }), false)
   assert.equal(isPageActive(undefined), true)
+})
+
+test('the Markdown reveal budget is independent of the display refresh rate', () => {
+  for (const hz of [60, 120, 144]) {
+    let last = 0
+    let paints = 0
+    let progress = 0
+    for (let i = 1; i <= hz; i++) {
+      const now = (1000 * i) / hz
+      const dt = revealElapsed(last, now)
+      if (!dt) continue
+      last = now
+      paints++
+      progress += revealStep(5000 - progress, dt)
+    }
+    assert.ok(paints <= 20 && paints >= 15)
+    assert.ok(progress >= 1400 && progress <= 1501)
+  }
+  assert.equal(revealElapsed(100, 1000), 0.1)
+})
+
+test('a cut searches just the end of long lines without changing word boundaries', () => {
+  const prefix = 'word '.repeat(2000)
+  const line = prefix + 'x'.repeat(40)
+  assert.equal(wordCut(line, prefix.length + 15), prefix.length)
+  assert.equal(wordCut(line, prefix.length + 16), prefix.length + 16)
+  assert.equal(wordCut(line, prefix.length + 30), prefix.length + 30)
+  assert.equal(wordCut(prefix + 'abcdef', prefix.length + 3), prefix.length)
 })

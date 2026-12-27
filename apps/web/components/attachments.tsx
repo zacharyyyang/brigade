@@ -649,7 +649,7 @@ export function Thumbnail({
     )
   if (kind === 'image')
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" className="size-full object-cover" />
+    return <img data-chat-image src={src} alt="" className="size-full object-cover" />
   return (
     <>
       {/* #t=0.1 makes Safari draw a frame instead of a blank box. */}
@@ -831,7 +831,7 @@ export function MessageAttachments({
           const chip =
             'flex max-w-64 items-center gap-2 rounded-lg border bg-card py-1.5 pr-3 pl-2 text-xs'
           return (
-            <li key={a.id}>
+            <li key={a.id} data-chat-path={a.status === 'ready' ? a.path : undefined}>
               {a.status !== 'ready' ? (
                 <Hint label={a.note}>
                   <span className={cn(chip, 'opacity-70')}>{body}</span>

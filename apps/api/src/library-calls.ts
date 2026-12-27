@@ -28,6 +28,7 @@ import {
   StaleMemory,
   tidyMemory,
 } from './library.js'
+import { scopeMemory } from './memory-scope.js'
 import { proposeSkill } from './skills.js'
 import { actingTeammate, shownAccounts } from './thread-spec.js'
 import { toolStateFor } from './tools.js'
@@ -342,16 +343,17 @@ export async function handleMemoryUpdate(
   if (!session) return
   const actor = { type: 'teammate' as const, id: session.teammateId }
 
-  const summary = await saveSummary(db, scope, session, update.summary)
+  const plan = scopeMemory(session, update)
+  const summary = await saveSummary(db, scope, session, plan.summary)
   await audit({
     ...scope,
     actor,
     action: 'memory.summary_saved',
     target: { type: 'document', id: summary.id },
-    data: { sessionId: session.id },
+    data: { sessionId: session.id, ...(plan.audit ? { workspaceScope: plan.audit } : {}) },
   })
-  if (!session.private)
-    await editMemory(db, scope, actor, { kind: 'workspace_memory' }, update.workspace, session.id)
+  if (plan.workspace)
+    await editMemory(db, scope, actor, { kind: 'workspace_memory' }, plan.workspace, session.id)
   // Into the project the thread is in now, if it still is in one. A private thread leaves it alone.
   const project = session.projectId
     ? await db.project.findFirst({
@@ -359,13 +361,13 @@ export async function handleMemoryUpdate(
         select: { id: true, name: true },
       })
     : null
-  if (project && update.project && !session.private)
+  if (project && plan.project)
     await editMemory(
       db,
       scope,
       actor,
       { kind: 'project_memory', projectId: project.id, name: project.name },
-      update.project,
+      plan.project,
       session.id,
     )
   for (const { teammateId, edit } of update.teammates) {
@@ -404,6 +406,16 @@ export async function handleMemoryTidy(
   const input = { sessionId: session.id, lastTidied: tidy.lastTidied }
   if (file.kind === 'workspace') {
     if (session.private) return
+    // An older runner may still send a workspace layout after an automatic
+    // update. Merges and moves in that layout could promote a case to core.
+    if (process.platform === 'win32')
+      return audit({
+        ...scope,
+        actor: { type: 'teammate', id: session.teammateId },
+        action: 'memory.workspace_tidy_skipped',
+        target: { type: 'thread', id: session.id },
+        data: { reason: 'member_managed' },
+      })
     await tidyMemory(
       scope,
       { type: 'teammate', id: session.teammateId },

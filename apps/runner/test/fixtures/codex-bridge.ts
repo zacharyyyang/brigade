@@ -90,6 +90,8 @@ export async function fakeInstall(dir: string) {
 /** One turn through the Codex bridge: its text, and the requests the stand-in got, in order. */
 export async function codexBridgeTurn(options: {
   env: Record<string, string>
+  mcpServers?: Record<string, unknown>
+  activeTools?: never[]
   /** The session it resumes, as the harness saved it. */
   resumeFrom?: unknown
 }): Promise<{
@@ -130,7 +132,8 @@ export async function codexBridgeTurn(options: {
   const restricted = { ...sandbox.restricted(), run: bootstrapRun }
   const session = { ...sandbox, run: bootstrapRun, restricted: () => restricted }
   const agent = new HarnessAgent({
-    harness: createCodex({ auth: {} }),
+    harness: createCodex({ auth: {}, mcpServers: options.mcpServers }),
+    activeTools: options.activeTools,
     permissionMode: 'allow-all',
     sandboxConfig: { workDir: '.' },
   })

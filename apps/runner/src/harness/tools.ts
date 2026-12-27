@@ -39,6 +39,7 @@ import {
   PROPOSE_SKILL_TOOL,
   REPORT_FILES_MAX,
   REPORT_MAX,
+  type ReworkPlan,
   SKILL_ENTRY,
   SKILL_FILE_MAX,
   SKILL_TOTAL_MAX,
@@ -2003,6 +2004,52 @@ export function libraryTools(options: {
   return tools
 }
 
+// Same evidence on a new assignment and a continuation. The child still needs a complete brief.
+const reworkSchema: JSONSchema7 = {
+  type: 'object',
+  description:
+    'Include for child assignments from the first attempt. Omit for ordinary messages. No secrets. ' +
+    'Compare history and reports, including A-B-A. A failed dispatch is no trial. If repeating ' +
+    'ineffective work, rethink it yourself. Change the method or show a real change in inputs or ' +
+    'evidence. Rewording or switching assignees alone changes nothing. If still stuck, pause only ' +
+    'this issue and report attempts, evidence, blocker and recommendation.',
+  properties: {
+    issue: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 200,
+      description: 'Stable task or defect key',
+    },
+    method: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 500,
+      description: 'Stable action or hypothesis. Reuse for the same approach.',
+    },
+    basis: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 1000,
+      description:
+        'Actual input, artifact revision or relevant evidence. No timestamps or round numbers.',
+    },
+    previous: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 2000,
+      description: 'What ran, its result and why it failed, or first attempt',
+    },
+    check: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 1000,
+      description: 'What distinguishes this attempt and how to test it',
+    },
+  },
+  required: ['issue', 'method', 'basis', 'previous', 'check'],
+  additionalProperties: false,
+}
+
 /**
  * Threads it starts at the top, and writes in later (docs/hand-offs.md): start_thread hands a goal
  * of its own, or work another teammate carries through, to a thread in the sidebar; message_thread
@@ -2017,17 +2064,23 @@ export function startedThreadTools(
   const message = (description: string, threadId: string) =>
     tool({
       description,
-      inputSchema: jsonSchema<{ threadId: string; text: string }>({
+      inputSchema: jsonSchema<{ threadId: string; text: string; rework?: ReworkPlan }>({
         type: 'object',
         properties: {
           threadId: { type: 'string', description: threadId },
           text: { type: 'string', description: 'The message, in Markdown' },
+          rework: reworkSchema,
         },
         required: ['threadId', 'text'],
       }),
       execute: (input, { toolCallId }) =>
         call({
-          operation: { name: 'message_thread', threadId: input.threadId, text: input.text },
+          operation: {
+            name: 'message_thread',
+            threadId: input.threadId,
+            text: input.text,
+            ...(input.rework !== undefined ? { rework: input.rework } : {}),
+          },
           toolCallId,
           toolName: 'message_thread',
           input,
@@ -3333,6 +3386,7 @@ export function childTools(
   type StartInput = {
     title: string
     instructions: string
+    rework?: ReworkPlan
     teammate?: string
     wait?: boolean
     timeoutMinutes?: number
@@ -3365,6 +3419,7 @@ export function childTools(
       properties: {
         title: { type: 'string', description: 'Short, e.g. "Bisect the Next 16.3 regression"' },
         instructions: { type: 'string', description: 'The work, standing alone' },
+        rework: reworkSchema,
         teammate: {
           type: 'string',
           description:
@@ -3427,6 +3482,7 @@ export function childTools(
           name: 'start_child',
           title: input.title,
           instructions: input.instructions,
+          ...(input.rework !== undefined ? { rework: input.rework } : {}),
           ...(input.teammate ? { teammate: input.teammate } : {}),
           wait: input.wait ?? true,
           ...(input.timeoutMinutes ? { timeoutMinutes: Math.round(input.timeoutMinutes) } : {}),

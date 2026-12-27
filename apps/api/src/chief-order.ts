@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { chiefAnswerNote, goalNote, type ApiToRunner, type GoalNoteKind } from '@brigade/contracts'
 import { prisma, type Prisma, type ScopedDb } from './db.js'
+import { DECISION_PREFIX, decisionMayGo } from './parent-decision.js'
 
 type Tx = Prisma.TransactionClient
 /** A client, or a transaction's, scoped to a workspace (src/db.ts) or not: these filter by thread. */
@@ -53,6 +54,7 @@ export async function questionClosed(
  */
 export type ChiefGate =
   | { person: true }
+  | { parentDecision: string }
   | { answer: string }
   /** A goal's note (src/goals.ts): its start, a relaunch, a drift wake-up or its end. */
   | { goal: string; kind: GoalNoteKind }
@@ -63,6 +65,8 @@ export function chiefGateOf(message: ApiToRunner): ChiefGate | null {
   if (message.type !== 'thread.prompt') return null
   if (message.memberId) return { person: true }
   if (!message.commandId.startsWith(WAKEUP_COMMAND)) return null
+  if (message.commandId.startsWith(WAKEUP_COMMAND + DECISION_PREFIX))
+    return { parentDecision: message.commandId.slice(WAKEUP_COMMAND.length) }
   const goal = goalNote(message.text)
   if (goal) return { goal: goal.goalId, kind: goal.kind }
   const note = chiefAnswerNote(message.text)
@@ -337,7 +341,10 @@ export async function keepInOrder(
     if (await tx.runnerCommand.count({ where: { id: command.id } }))
       return { outcome: 'exists' as const, settled: 0 }
     let settled = 0
-    if ('goal' in gate) {
+    if ('parentDecision' in gate) {
+      if (!(await decisionMayGo(tx, sessionId, gate.parentDecision)))
+        return { outcome: 'moot' as const, settled: 1 }
+    } else if ('goal' in gate) {
       if (!(await goalNoteMayGo(tx, computerId, sessionId, gate, command.id)))
         return { outcome: 'moot' as const, settled: 1 }
     } else if ('answer' in gate) {
@@ -348,8 +355,23 @@ export async function keepInOrder(
         where: { sessionId, status: 'pending' },
         data: { status: 'superseded' },
       })
+      const cancelled = await tx.wakeup.updateMany({
+        where: { sessionId, status: 'pending', id: { startsWith: DECISION_PREFIX } },
+        data: { status: 'cancelled' },
+      })
+      const expired = await tx.runnerCommand.updateMany({
+        where: {
+          sessionId,
+          status: 'pending',
+          sentAt: null,
+          id: { startsWith: WAKEUP_COMMAND + DECISION_PREFIX },
+        },
+        data: { status: 'expired' },
+      })
       settled =
         count +
+        cancelled.count +
+        expired.count +
         (await withdrawAnswers(tx, sessionId, null)) +
         (await withdrawGoalNotes(tx, sessionId))
     }

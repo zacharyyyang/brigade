@@ -61,6 +61,7 @@ export async function bridgeTurn(
     prompts?: string[]
     /** MCP servers the harness gives Claude Code besides the host's tools. */
     mcpServers?: Record<string, unknown>
+    strictMcpConfig?: boolean
   },
 ): Promise<{
   parts: { type: string; [key: string]: unknown }[]
@@ -105,6 +106,7 @@ export async function bridgeTurn(
     harness: createClaudeCode({
       auth: {},
       ...(options.mcpServers ? { mcpServers: options.mcpServers as never } : {}),
+      strictMcpConfig: options.strictMcpConfig,
       ...(options.toolHints ? { toolHints: options.toolHints } : {}),
     }),
     permissionMode: options.permissionMode,

@@ -191,7 +191,7 @@ export function instructions(
 
 /**
  * Workspace-wide governance guardrails distilled from ThinCoder supervisor & controlled experiments:
- * no silent fallbacks, no global CLI config drift, real clock timestamps, bounded rework loops,
+ * no silent fallbacks, no global CLI config drift, real clock timestamps, evidence-based rework,
  * and strict no-authoring enforcement for [role:read-only] teammates.
  */
 function governanceGuardrails(spec: ThreadSpec) {
@@ -202,9 +202,13 @@ function governanceGuardrails(spec: ThreadSpec) {
     '- **No silent fallbacks or swallowed errors.** Never add unrequested fallback values, silent degradation, `except: return 0/None`, or guessed completions. When an assertion fails, a command/field is missing, or data shape is unexpected, stop and report the exact failure.',
     '- **Never modify global tool configs.** Never edit or overwrite `~/.claude/`, `~/.brigade/`, `~/.thincoder/`, `~/.codex/`, or global settings files.',
     '- **Read the real system clock before writing timestamps.** Never estimate times from conversation clues; run `date "+%Y-%m-%d %H:%M"` (or PowerShell `Get-Date`) before logging timestamps.',
-    '- **Bound every rework loop.** Never exceed 2 rework rounds on the same defect; if still unresolved after round 2, stop and escalate to the person via `choices` / `replies` (which surface in Needs you).',
+    '- **Rework.** Compare all attempts and `read_child` before reassigning. Include `rework` on child work. A new approach can proceed despite flat results. Respect stops, limits, privacy and refusals. [REWORK_ACTIVE] leave it running. [REWORK_REPLAN] rethink. [REWORK_PAUSE] pause this item and report evidence and advice.',
     '- **Scope searches to source directories.** Never run recursive grep/find across large artifact, `node_modules`, `.next`, `dist`, or multi-GB output folders.',
   ]
+  if (WINDOWS && !CLOUD) {
+    lines.push("本机工程规则（适用于所有项目和无项目线程）：先核对原始目标、成员批准的变更与真实权限。普通业务不建 Git 仓库。工程优先查原仓、原分支与已登记工作树，返修沿用原候选；仅独立并行开发需要隔离时，使用 local_git_workspace 的受管稀疏检出。检查点只允许已授权路径，不全量暂存，不自行推送、合并、发布、删除目录。每次复审聚焦原标准，超范围发现列作建议。历史临时停点和经验不增加审批门槛。")
+    if (!readOnly && !spec.side && !spec.playbook && !spec.pass) lines.push("写前版本保护由系统统一处理。普通新文件没有历史可备，不为临时脚本、验收副本建立首版或多级备份链。修改现有文件，尤其用 Shell、脚本或补丁写入时，先调用 local_write_baseline，传入实际受影响的文件绝对路径，按返回的 Git 基线或唯一原版记录继续。同一来源同一版本只存一次。不要自写备份脚本或用复制命令重复做写前保护。业务明确要求的归档和冻结证据按原约定保留，与写前保护分开。保护失败如实报告，仅停止受影响写入，其他已授权工作照常。")
+  }
   if (readOnly) {
     lines.push(
       '- **Strict read-only governance role (`[role:read-only]`).** File-writing tools (`Edit`, `Write`, `NotebookEdit`) are denied by the harness. Never modify project files via shell redirection or scripts either, and never attach copy-pasteable implementation scripts for executors to copy. Delegate all code/data changes via `start_child` or `message_thread`, and verify independently with read-only checks (re-run tests, inspect `git diff`/headers/files directly, never trust self-reports alone).',

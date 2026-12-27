@@ -9,6 +9,7 @@ import {
   threadComment,
   treeMessage,
   type TreeRelation,
+  type ReworkPlan,
   WAKEUPS_IN_A_ROW,
   type ScheduleOperation,
 } from '@brigade/contracts'
@@ -18,6 +19,7 @@ import { trackAudit } from './analytics.js'
 import { audit } from './audit.js'
 import { markOnChiefsWord } from './chief-answers.js'
 import { machineRefusal, messageChild } from './children.js'
+import { dispatchChild } from './dispatch-rework.js'
 import { prisma, type Scope, type ScopedDb } from './db.js'
 import { pickLines, projectOf } from './lists.js'
 import { usableProject } from './projects.js'
@@ -415,13 +417,24 @@ export async function messageThread(
   scope: Scope,
   session: Caller,
   teammate: { id: string; name: string },
-  op: { threadId: string; text: string },
+  op: { threadId: string; text: string; rework?: ReworkPlan },
 ): Promise<object | { error: string }> {
   if (op.threadId === session.id) return { error: 'That is this thread: just reply here.' }
   const found = await writableThread(db, session, teammate, op.threadId)
   if (!found) return refusal(db, session, teammate, op.threadId)
   // A child of this thread is told more as a child: it carries on and reports again.
-  if (found.kind === 'child') return messageChild(db, scope, session, teammate, found.id, op.text)
+  if (found.kind === 'child')
+    return dispatchChild(
+      db,
+      {
+        parent: session.id,
+        actor: teammate.id,
+        child: found.id,
+        text: op.text,
+        plan: op.rework,
+      },
+      () => messageChild(db, scope, session, teammate, found.id, op.text),
+    )
   const mine = found.kind === 'mine'
   // A pull request's review is asked to look again by the thread whose pull request it reads.
   if (

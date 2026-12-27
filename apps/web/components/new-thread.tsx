@@ -12,7 +12,15 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type MutableRefObject,
+} from 'react'
 import {
   defaultEffort,
   effortLevels,
@@ -36,6 +44,7 @@ import {
   type Upload,
 } from '@/components/attachments'
 import { Composer } from '@/components/composer'
+import { createMessageDraft } from '@/lib/reply-drafts'
 import {
   DictationBar,
   DictationButton,
@@ -317,13 +326,11 @@ export { lastTeammate }
  */
 export function useLastTeammate() {
   const [id, setId] = useState(lastTeammate)
-  return [
-    id,
-    (next: string) => {
-      setId(next)
-      rememberTeammate(next)
-    },
-  ] as const
+  const choose = useCallback((next: string) => {
+    setId(next)
+    rememberTeammate(next)
+  }, [])
+  return [id, choose] as const
 }
 
 const LAST_PROJECT = 'brigade.home.project'
@@ -352,7 +359,7 @@ function useLastProject() {
  * Held by whoever owns it, so it outlives the box (the threads panel closing).
  */
 export function useThreadDraft() {
-  const [text, setText] = useState('')
+  const [message] = useState(createMessageDraft)
   const [computerId, setComputerId] = useState<string>()
   const [accountId, setAccountId] = useState<string>()
   // The project picked in the box; unset: the page's, else the one picked last.
@@ -363,8 +370,8 @@ export function useThreadDraft() {
   const [run, setRun] = useState<HarnessRun | null>(null)
   const files = useUploads()
   return {
-    text,
-    setText,
+    message,
+    setText: message.set,
     computerId,
     setComputerId,
     accountId,
@@ -482,7 +489,7 @@ export function NewThread({
   const [last, remember] = useLastProject()
   const own = useThreadDraft()
   const {
-    text,
+    message: draftMessage,
     setText,
     computerId,
     setComputerId,
@@ -496,8 +503,9 @@ export function NewThread({
     setRun: setRunValue,
     files,
   } = draft ?? own
+  const text = useSyncExternalStore(draftMessage.subscribe, draftMessage.get, draftMessage.get)
   // In the one-line box, once the message wraps, it takes the whole width, its controls below.
-  const row = useStackedRow(text)
+  const row = useStackedRow(!!text.trim())
   // Another page's project: what was picked for the last one no longer holds. Not as the box
   // mounts: a draft that outlives it (the threads panel's) keeps its pick.
   const pageProject = useRef(initialProject)
@@ -643,7 +651,7 @@ export function NewThread({
   const sendDictated = useRef(false)
   const dictation = useDictation((words, sendNow) => {
     sendDictated.current = sendNow
-    setText(withDictated(text, words))
+    setText((current) => withDictated(current, words))
     if (!sendNow) focusMessage()
   })
   useEffect(() => {

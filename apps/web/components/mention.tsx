@@ -147,6 +147,7 @@ export function MentionChip({
   return (
     <Hint label={open ? `Open ${label}` : undefined}>
       <Tag
+        data-chat-path={open && !doc?.open && mention.kind === 'document' ? path : undefined}
         data-kind={mention.kind}
         {...(open && {
           type: 'button' as const,
@@ -177,10 +178,29 @@ export function MentionChip({
 }
 
 /** Message text with its mentions as chips. */
-export function MessageText({ text }: { text: string }) {
-  return parseMentions(text).map((part, i) =>
-    typeof part === 'string' ? part : <MentionChip key={i} mention={part} />,
-  )
+export function MessageText({ text, copyUrls }: { text: string; copyUrls?: boolean }) {
+  return parseMentions(text).map((part, i) => {
+    if (typeof part !== 'string') return <MentionChip key={i} mention={part} />
+    if (!copyUrls || !/https?:\/\//i.test(part)) return part
+
+    // User messages remain plain text. Mark only the URL, preserving surrounding punctuation.
+    return part
+      .split(
+        /(https?:\/\/[^\s<>"'\uff0c\u3002\uff01\uff1f\uff1b\u3001\uff08\uff09\u201c\u201d]+)/gi,
+      )
+      .map((chunk, j) => {
+        if (j % 2 === 0) return chunk
+        const url = chunk
+          .replace(/[.,;:!?\]]+$/, '')
+          .replace(/\)$/, (end) => (chunk.includes('(') ? end : ''))
+        return [
+          <span key={j} data-chat-url>
+            {url}
+          </span>,
+          chunk.slice(url.length),
+        ]
+      })
+  })
 }
 
 export function MentionIcon({

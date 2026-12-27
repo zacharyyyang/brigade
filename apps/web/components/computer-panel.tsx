@@ -4,7 +4,7 @@
 // project and task), then the computer it runs on (its screen, taking control,
 // Preview, a shell, the run log) and what it made. Beside the list, what the teammate is
 // on now. Both end with the teammate: routines, settings.
-import type { BillingResponse } from '@brigade/contracts'
+import type { BillingResponse, SequencedEvent } from '@brigade/contracts'
 import {
   AlarmClock,
   ArrowRight,
@@ -28,7 +28,7 @@ import type { OpenFile } from '@/components/file-links'
 import { describeCron } from '@/components/schedules'
 import { Terminal } from '@/components/terminal'
 import { ThreadMenu } from '@/components/thread-menu'
-import { ThreadOutputs, type ChangedFiles, type ThreadOutput } from '@/components/thread-outputs'
+import { ThreadOutputs, useThreadOutputs, type ChangedFiles } from '@/components/thread-outputs'
 import { ProviderLogo } from '@/components/provider-logo'
 import { wakeTime } from '@/components/wakeup-icon'
 import {
@@ -615,7 +615,7 @@ export function ComputerPanel({
   memberId,
   onOpenComputer,
   onClose,
-  outputs,
+  events,
   onOpenFile,
   changes,
   details,
@@ -629,8 +629,7 @@ export function ComputerPanel({
   /** The computer open, in the conversation's place. */
   onOpenComputer: () => void
   onClose: () => void
-  /** What the thread made, newest first. */
-  outputs: ThreadOutput[]
+  events: SequencedEvent[]
   onOpenFile: OpenFile
   /** The files changed in the code it checked out, first among its outputs; unset: none checked out. */
   changes?: ChangedFiles
@@ -639,6 +638,8 @@ export function ComputerPanel({
   /** Something here changed the thread (a wake-up cancelled): fetch it again. */
   onChange: () => void
 }) {
+  // A conversation without a details tab never needs to scan its outputs.
+  const outputs = useThreadOutputs(events)
   const teammate = thread.teammate
   const cloud = thread.computer.kind === 'cloud'
   const mine = !!memberId && thread.controlledByMemberId === memberId

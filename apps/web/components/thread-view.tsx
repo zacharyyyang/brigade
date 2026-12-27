@@ -224,6 +224,7 @@ import { useTicketReplies } from '@/lib/ticket-replies'
 import { turnWait } from '@/lib/turn-wait'
 import { nextShownUntil } from '@/lib/next-up'
 import { inGap, type EventGap } from '@/lib/use-thread-events'
+import { continuedReply } from '@/lib/thread-event-buffer'
 import { messageRuns, runPlace, type RunEntry } from '@/lib/message-runs'
 import { revealSeq } from '@/lib/reveal'
 import { closeOpenMarkdown, useSmoothText } from '@/lib/stream-text'
@@ -453,8 +454,12 @@ const ASKS = new Set<Item['kind']>(['approval', 'question', 'ticket'])
  * count for its state but do not show, but for asks still open; so do those in `gaps`,
  * each of which shows as a line where it is.
  */
-export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: EventGap[] = NO_GAPS) {
-  return useMemo(() => {
+export function useThreadItems(log: SequencedEvent[], firstSeq = 1, gaps: EventGap[] = NO_GAPS) {
+  // Only consecutive deltas of one visible message can reuse the fold. Page changes, gaps
+  // and every other event still go through the full tracker, with the original log intact.
+  const tail = continuedReply(log, Math.max(firstSeq, gaps.at(-1)?.to ?? 1))
+  const events = tail?.base ?? log
+  const { view, streaming } = useMemo(() => {
     const items: Item[] = []
     const byKey = new Map<string, Item>()
     const tracker = new TurnTracker<
@@ -1030,7 +1035,7 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
       (e) => e.event.type === 'turn.started' || e.event.type === 'turn.completed',
     )?.event
     const turnId = lastTurn?.type === 'turn.started' ? lastTurn.turnId : undefined
-    return {
+    const view = {
       // A message of only zero-width characters shows nothing: no empty bubble for it. One whose
       // side reply never came waits in the queue, as any message does.
       items: items.filter(
@@ -1054,7 +1059,22 @@ export function useThreadItems(events: SequencedEvent[], firstSeq = 1, gaps: Eve
       turnId,
       background: [...background.values()],
     }
+    const last = events.at(-1)?.event
+    const streaming =
+      last?.type === 'message.delta'
+        ? tracker.messageImages(`m${last.teammateId ?? ''}:${last.id}`)
+        : undefined
+    return { view, streaming }
   }, [events, firstSeq, gaps])
+  return useMemo(() => {
+    if (!tail) return view
+    // A message can have started before other items. Preserve their identities and positions.
+    const items = view.items.slice()
+    const at = streaming && items.lastIndexOf(streaming)
+    if (!streaming || at === undefined || at < 0) throw new Error('Missing streaming message')
+    items[at] = { ...streaming, text: streaming.text + tail.text }
+    return { ...view, items }
+  }, [view, streaming, tail])
 }
 
 const NO_GAPS: EventGap[] = []
@@ -1523,7 +1543,9 @@ function ThreadImage({
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            data-chat-image
             src={src}
+            data-chat-path={item.path}
             alt={item.prompt ?? name ?? 'A generated image'}
             className="max-h-96 max-w-full object-contain"
             onError={() => setFailed(true)}
@@ -1941,7 +1963,7 @@ function StepTicker({ label }: { label: string }) {
       {shown.previous !== undefined && (
         <span key={`out${shown.n}`} className="step-out absolute inset-x-0 top-0 block" aria-hidden>
           <span className="block truncate">
-            <span className="text-shimmer">{shown.previous}</span>
+            <span className="text-muted-foreground">{shown.previous}</span>
           </span>
         </span>
       )}
@@ -2206,6 +2228,7 @@ function ToolFiles({
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
+              data-chat-image
               src={storedFileUrl(threadId, name)}
               alt={titleOf(name)}
               loading="lazy"
@@ -2397,7 +2420,7 @@ function StreamedReply({ text, done, at }: { text: string; done: boolean; at: nu
   // active page; otherwise (opened mid-stream or after being backgrounded) show everything already
   // generated at once and stream only newly arriving chunks.
   const [fresh] = useState(() => !done && Date.now() - at < LIVE_CHUNK_MS)
-  const shown = useSmoothText(text, fresh)
+  const shown = useSmoothText(text, fresh, done)
   const revealing = !done || shown.length < text.length
   return <Markdown text={revealing ? closeOpenMarkdown(shown) : text} streaming={revealing} />
 }
@@ -5382,6 +5405,7 @@ export function ChoicesCard({
               ) : thumbnail ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a library file through the API
                 <img
+                  data-chat-image
                   src={contentUrl(thumbnail.id)}
                   alt=""
                   loading="lazy"

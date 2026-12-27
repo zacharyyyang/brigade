@@ -1,6 +1,6 @@
 // A thread's child threads under it in the sidebar (components/sidebar-threads.tsx): which
 // show unfolded, and which listed thread holds the one open.
-import type { SidebarChild } from '@/lib/api'
+import type { SidebarChild, ThreadSummary } from '@/lib/api'
 
 export type Group = 'waiting' | 'working' | 'rest'
 
@@ -29,23 +29,31 @@ type Tree = { id: string; children?: Tree[] }
 export const holds = (t: Tree, id: string): boolean =>
   t.id === id || !!t.children?.some((c) => holds(c, id))
 
+// A review may have no row of its own. Its work still belongs to the visible branch.
+type Branch = { children?: SidebarChild[]; hiddenReviewWorking?: boolean }
+
+function activeBranch(c: SidebarChild): boolean {
+  return groupOf(c.status) === 'working' || !!c.children?.some(activeBranch)
+}
+
 /**
  * The most urgent state below a thread, at any depth: one waiting on this member (a ticket, a
  * question, a failed one waiting on them), then one working; null when none is. A row with
  * sub-threads shows it, so a level-2 "needs you" is never hidden under two folds.
  */
 export function urgentBelow(
-  t: { children?: SidebarChild[] },
+  t: Branch,
   needsYou: Record<string, string>,
 ): { status: 'waiting'; ask: string } | { status: 'running' } | null {
-  let working = false
+  let working = !!t.hiddenReviewWorking
   for (const c of t.children ?? []) {
     const ask = needsYou[c.id]
-    if (groupWith(c.status, ask) === 'waiting')
+    const group = groupOf(c.status)
+    if (group === 'waiting' || (ask && group === 'rest'))
       return { status: 'waiting', ask: ask ?? 'needs you' }
     const below = urgentBelow(c, needsYou)
     if (below?.status === 'waiting') return below
-    if (below || groupOf(c.status) === 'working') working = true
+    if (below || group === 'working') working = true
   }
   return working ? { status: 'running' } : null
 }
@@ -100,14 +108,59 @@ export function subThreadRows(
  * (a ticket, a failed review waiting on them), or is the thread open, so the sidebar still
  * shows where they are.
  */
-export function withoutReviews<T extends { children?: SidebarChild[] }>(
+export function withoutReviews<T extends Branch>(
   t: T,
   needsYou: Record<string, string>,
   openId: string | null,
 ): T {
   if (!t.children) return t
-  const children = t.children
-    .filter((c) => !c.review || !!needsYou[c.id] || c.id === openId)
-    .map((c) => withoutReviews(c, needsYou, openId))
-  return { ...t, children }
+  const children: SidebarChild[] = []
+  let hiddenReviewWorking = false
+  for (const c of t.children) {
+    if (c.review && !needsYou[c.id] && c.id !== openId) {
+      if (activeBranch(c)) hiddenReviewWorking = true
+      continue
+    }
+    children.push(withoutReviews(c, needsYou, openId))
+  }
+  return { ...t, children, hiddenReviewWorking }
+}
+
+/** The threads with what each waiting on a person asks, those shown as waiting. */
+export function withAsks(
+  threads: ThreadSummary[],
+  needsYou: Record<string, string>,
+  openId: string | null,
+) {
+  const asks = new Map<string, string>()
+  const all = threads.map((thread) => {
+    const t = withoutReviews(thread, needsYou, openId)
+    // A failed thread's pull request is not ready for a person: the thread waits on them, its
+    // red dot says what to do (src/failed.ts in the API).
+    const ask =
+      needsYou[t.id] ??
+      (t.pullsWaiting && t.status !== 'failed'
+        ? 'review PR'
+        : t.status === 'waiting'
+          ? 'needs you'
+          : undefined)
+    // A request for this member takes priority over work elsewhere in the tree.
+    const below = ask ? null : urgentBelow(t, needsYou)
+    if (below?.status === 'waiting' && t.status !== 'failed') {
+      asks.set(t.id, below.ask)
+      return groupOf(t.status) === 'waiting' ? t : { ...t, status: 'waiting' }
+    }
+    if (!ask) {
+      // childrenWorking counts the children awaited together. A child reporting individually
+      // or still working after a wait expires also keeps the parent active.
+      const working = below?.status === 'running' || t.childrenWorking || t.external
+      return working && groupOf(t.status) === 'rest' && t.status !== 'failed'
+        ? { ...t, status: 'running' }
+        : t
+    }
+    asks.set(t.id, ask)
+    // Failed, it keeps its red dot; it is listed with those waiting all the same (groupIn).
+    return groupOf(t.status) === 'rest' && t.status !== 'failed' ? { ...t, status: 'waiting' } : t
+  })
+  return { all, asks }
 }

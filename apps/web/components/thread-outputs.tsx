@@ -58,6 +58,7 @@ import {
   resolving,
   reviewHolds,
 } from '@/lib/merge-method'
+import { continuedReply } from '@/lib/thread-event-buffer'
 import { dayLabel } from '@/lib/utils'
 
 export type ThreadOutput = {
@@ -110,33 +111,43 @@ function namedFiles(text: string) {
     .filter((p) => DELIVERABLE.test(p) && !/^(?:\.\/)?attachments\//.test(p) && !/\s/.test(p))
 }
 
-export function useThreadOutputs(events: SequencedEvent[]) {
-  return useMemo(() => {
+function named(
+  byKey: Map<string, ThreadOutput>,
+  text: string,
+  at: string,
+  teammateId: string | undefined,
+) {
+  for (const path of namedFiles(text)) {
+    // Named again after it was made: not a new version.
+    if (byKey.has(`file:${path}`)) continue
+    byKey.set('file:' + path, {
+      key: `file:${path}`,
+      kind: /\.(?:png|jpe?g|gif|webp|svg)$/i.test(path) ? 'image' : 'file',
+      label: name(path),
+      detail: path,
+      at,
+      file: { path, teammateId },
+    })
+  }
+}
+
+export function useThreadOutputs(log: SequencedEvent[]) {
+  // Only a continuation of the same message can reuse this history. New pages,
+  // gaps, completed messages and tool events all have their own snapshot.
+  const tail = continuedReply(log, 1)
+  const events = tail?.base ?? log
+  const history = useMemo(() => {
     const byKey = new Map<string, ThreadOutput>()
     // Re-adding moves it to the end: the latest version's time and place.
     const add = (output: ThreadOutput) => {
       byKey.delete(output.key)
       byKey.set(output.key, output)
     }
-    const named = (text: string, at: string, teammateId: string | undefined) => {
-      for (const path of namedFiles(text)) {
-        // Named again after it was made: not a new version.
-        if (byKey.has(`file:${path}`)) continue
-        add({
-          key: `file:${path}`,
-          kind: /\.(?:png|jpe?g|gif|webp|svg)$/i.test(path) ? 'image' : 'file',
-          label: name(path),
-          detail: path,
-          at,
-          file: { path, teammateId },
-        })
-      }
-    }
     // Messages still streaming. One cut off when the computer stopped never gets
     // its message.done, so what it named counts when its turn ends.
     const streaming = new Map<string, { text: string; at: string; teammateId?: string }>()
     const flush = () => {
-      for (const m of streaming.values()) named(m.text, m.at, m.teammateId)
+      for (const m of streaming.values()) named(byKey, m.text, m.at, m.teammateId)
       streaming.clear()
     }
     const calls = new Map<string, { toolName: string; input: unknown }>()
@@ -173,7 +184,7 @@ export function useThreadOutputs(events: SequencedEvent[]) {
         }
         case 'message.done':
           streaming.delete(e.id)
-          named(e.text, e.at, e.teammateId)
+          named(byKey, e.text, e.at, e.teammateId)
           break
         case 'turn.completed':
           flush()
@@ -308,11 +319,23 @@ export function useThreadOutputs(events: SequencedEvent[]) {
         }
       }
     }
-    flush()
-    return [...byKey.values()]
+    return { byKey, streaming, saved }
+  }, [events])
+
+  return useMemo(() => {
+    // Keep unfinished names out of the cached history. The next piece may change them.
+    const { byKey, streaming, saved } = history
+    const outputs = streaming.size ? new Map(byKey) : byKey
+    const last = events.at(-1)?.event
+    for (const [id, m] of streaming) {
+      const text =
+        tail && last?.type === 'message.delta' && id === last.id ? m.text + tail.text : m.text
+      named(outputs, text, m.at, m.teammateId)
+    }
+    return [...outputs.values()]
       .filter((o) => o.kind !== 'file' || !saved.some((path) => samePath(path, o.file!.path)))
       .reverse()
-  }, [events])
+  }, [history, events, tail])
 }
 
 const ICONS = {

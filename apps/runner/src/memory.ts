@@ -81,6 +81,7 @@ const Answer = z.object({
  * answer, and which files will need tidying once its update is applied.
  */
 export function memoryRun(input: {
+  workspaceManaged?: boolean
   spec: ThreadSpec
   entries: Entry[]
   summary: string | undefined
@@ -156,7 +157,9 @@ export function memoryRun(input: {
     [
       '- summary: 2 to 6 sentences: what was asked in this thread and what was done or decided, as of now' +
         (input.summary ? ' (update the previous summary below with what happened since).' : '.'),
-      spec.private
+      input.workspaceManaged
+        ? '- workspace: leave all lists empty. Only members edit global policy. Record durable facts in their project. Never turn a temporary pause, a test fixture or a backup procedure into global or personal instructions.'
+        : spec.private
         ? '- workspace: leave every list empty; this thread is private.'
         : `- workspace: what any teammate should know before starting an unrelated thread next month, and could not find out on its own: how the team wants things done (rules, preferences, decisions as they stand), who is who on the team, where something is when that is not obvious, and pitfalls (such as a connector that reaches a test account, not the live one).${project ? ` Only what holds for all of the workspace's work: what is about the project "${project.name}" goes in project.` : ''}`,
       project &&
@@ -206,7 +209,7 @@ export function memoryRun(input: {
     const answer = parsed.data
     return {
       summary: answer.summary.slice(0, 4000),
-      workspace: spec.private ? NO_MEMORY_EDIT : toEdit(answer.workspace, workspace),
+      workspace: input.workspaceManaged || spec.private ? NO_MEMORY_EDIT : toEdit(answer.workspace, workspace),
       ...(projectFile && !spec.private ? { project: toEdit(answer.project, projectFile) } : {}),
       teammates: speakers.flatMap((t, i) => {
         const edit = answer.teammates[t.name]
@@ -218,7 +221,7 @@ export function memoryRun(input: {
   /** The files that will need tidying once `update` is applied. */
   const tidyAfter = (update: NonNullable<ReturnType<typeof parse>>): TidyFile[] => {
     const edits: [RunFile, MemoryEdit][] = [
-      ...(spec.private ? [] : [[workspace, update.workspace] as [RunFile, MemoryEdit]]),
+      ...(input.workspaceManaged || spec.private ? [] : [[workspace, update.workspace] as [RunFile, MemoryEdit]]),
       ...(projectFile && update.project
         ? [[projectFile, update.project] as [RunFile, MemoryEdit]]
         : []),
@@ -230,7 +233,7 @@ export function memoryRun(input: {
       }),
     ]
     // Files no run changed are tidied too when they need it: the thread's own teammate's, and the project's.
-    for (const f of [workspace, projectFile, ...teammates])
+    for (const f of [input.workspaceManaged ? undefined : workspace, projectFile, ...teammates])
       if (f && !(spec.private && f.ref.kind !== 'teammate') && !edits.some(([e]) => e === f))
         edits.push([f, NO_MEMORY_EDIT])
     return edits.flatMap(([f, edit]) => {

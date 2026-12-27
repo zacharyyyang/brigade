@@ -56,7 +56,7 @@ const CLAUDE_MODELS = [
   {
     id: 'claude-mythos-1',
     label: 'DeepSeek · V4.1 Flash (GenUR)',
-    description: 'GenUR CC Multi shell → deepseek-v4.1-flash-1017.',
+    description: 'GenUR CC Multi shell → deepseek-v4.1-flash-1214.',
     effort: 'medium',
   },
   {
@@ -81,6 +81,12 @@ const CLAUDE_MODELS = [
     id: 'claude-mythos-9',
     label: 'Gemini · 4 Neon 1M (GenUR)',
     description: 'GenUR CC Multi shell → gemini-4-neon (1M).',
+    effort: 'medium',
+  },
+  {
+    id: 'claude-mythos-7',
+    label: 'Kimi · K3.1 Pro (GenUR)',
+    description: 'GenUR CC Multi shell → kimi-k3.1-pro.',
     effort: 'medium',
   },
 ] as const satisfies readonly HarnessModel[]

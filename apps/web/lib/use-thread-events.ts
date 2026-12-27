@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, preload, preloaded } from './api'
 import { latestJump } from './latest-jump'
 import { keepAlive, liveSocket, reconnectDelay } from './live-socket'
+import { threadEventBuffer } from './thread-event-buffer'
 
 /**
  * An event this dashboard does not know (a newer runner or API) becomes an
@@ -156,7 +157,7 @@ export function useThreadEvents(
   const [gaps, setGaps] = useState<EventGap[]>([])
   const sync = useRef(threadSync())
   const reconnectRef = useRef<() => void>(() => undefined)
-  const bySeq = useRef(new Map<number, SequencedEvent>())
+  const buffer = useRef<ReturnType<typeof threadEventBuffer> | null>(null)
   const first = useRef(1)
   // In order, oldest first; what the socket follows starts after the last one.
   const gapsRef = useRef<EventGap[]>([])
@@ -166,15 +167,13 @@ export function useThreadEvents(
   const statusRef = useRef(onStatus)
   statusRef.current = onStatus
 
-  const add = useCallback((list: SequencedEvent[]) => {
-    let changed = false
-    for (const e of list) {
-      if (e.sessionId !== thread.current || bySeq.current.has(e.seq)) continue
-      bySeq.current.set(e.seq, e)
-      changed = true
-    }
-    if (changed) setEvents([...bySeq.current.values()].sort((a, b) => a.seq - b.seq))
-    const s = sync.current.onEvents((seq) => bySeq.current.has(seq))
+  const add = useCallback((list: SequencedEvent[], live = false) => {
+    const log = buffer.current!
+    const fresh = sync.current.state().fresh
+    // Never delay the initial page, an explicit page load, or reconnect replay.
+    log.add(list, live && fresh)
+    if (fresh) return
+    const s = sync.current.onEvents(log.has)
     if (s.loaded) setLoaded(true)
     if (s.fresh) setFreshFor(thread.current)
   }, [])
@@ -189,7 +188,11 @@ export function useThreadEvents(
 
   useEffect(() => {
     thread.current = sessionId
-    bySeq.current = new Map()
+    const log = threadEventBuffer(sessionId, setEvents, window)
+    log.setVisible(document.visibilityState !== 'hidden')
+    buffer.current = log
+    loading.current = false
+    setLoadingOlder(false)
     sync.current = threadSync()
     setEvents([])
     setLoaded(false)
@@ -210,7 +213,7 @@ export function useThreadEvents(
     // From the end of the last gap: what is before it is not for the socket to bring.
     const contiguous = () => {
       let seq = (gapsRef.current.at(-1)?.to ?? first.current) - 1
-      while (bySeq.current.has(seq + 1)) seq++
+      while (log.has(seq + 1)) seq++
       return seq
     }
     // The latest page: where it starts, where it ends (in, the thread has loaded), its events.
@@ -247,7 +250,7 @@ export function useThreadEvents(
         if (stopped) return
         const events = [...page.context, ...page.events].map((e) => known(e) as SequencedEvent)
         if (kept) {
-          bySeq.current = new Map()
+          log.reset()
           setEvents([])
           holes([])
         }
@@ -265,12 +268,14 @@ export function useThreadEvents(
       socket = liveSocket()
       alive = keepAlive(socket)
       socket.onopen = () => {
+        if (stopped) return
         delay = 500
         sync.current.onSocketOpen()
         setConnected(true)
         subscribe()
       }
       socket.onmessage = (message) => {
+        if (stopped) return
         const raw = JSON.parse(String(message.data)) as {
           type?: string
           events?: unknown[]
@@ -285,18 +290,20 @@ export function useThreadEvents(
         )
         if (!parsed.success) return
         const data = parsed.data
-        if (data.type === 'events') add(data.events)
+        if (data.type === 'events') add(data.events, true)
         else if (data.type === 'history' && data.sessionId === sessionId)
           // An empty thread, or an API too old to say where the page ends: loaded now.
           openOn(data.firstSeq, data.lastSeq ?? 0, data.context, true)
         else if (data.type === 'thread.updated' && data.sessionId === sessionId) {
+          log.flush()
           if (paged && data.computer) applySync(sync.current.onSubscribed())
           statusRef.current?.(data.status, data.computer)
         }
       }
       socket.onclose = () => {
-        setConnected(false)
         if (stopped) return
+        log.flush()
+        setConnected(false)
         applySync(sync.current.onSocketDrop())
         retry = setTimeout(connect, reconnectDelay(delay))
         delay = Math.min(delay * 2, 10_000)
@@ -309,16 +316,19 @@ export function useThreadEvents(
       delay = 500
       const old = socket
       if (old) {
+        old.onopen = null
         old.onclose = null
         old.onmessage = null
         old.close()
       }
+      log.flush()
       setConnected(false)
       applySync(sync.current.onSocketDrop())
       connect()
     }
     let hiddenAt: number | undefined
     const onVisibility = () => {
+      log.setVisible(document.visibilityState !== 'hidden')
       if (document.visibilityState === 'hidden') {
         hiddenAt = Date.now()
         return
@@ -334,6 +344,7 @@ export function useThreadEvents(
     window.addEventListener('online', onOnline)
     return () => {
       stopped = true
+      buffer.current = null
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('online', onOnline)
       clearTimeout(retry)
@@ -341,14 +352,14 @@ export function useThreadEvents(
       socket?.close()
       // Kept for when it opens again: only all of it from its first event loaded, and only
       // once its latest page was in (no gap, nothing missing before the end).
-      const events = [...bySeq.current.values()].sort((a, b) => a.seq - b.seq)
+      const events = log.snapshot()
       const end = sync.current.state().pageEnd
       if (
         shownScope === undefined ||
         shownGeneration !== generation ||
         end === undefined ||
         gapsRef.current.length ||
-        (end >= first.current && !bySeq.current.has(end))
+        (end >= first.current && !log.has(end))
       )
         return
       shownLast.delete(sessionId)
@@ -369,21 +380,24 @@ export function useThreadEvents(
   const loadOlder = useCallback(
     async (beforeShow?: () => void) => {
       const before = first.current
-      if (before <= 1 || loading.current) return
+      const log = buffer.current
+      if (!log || before <= 1 || loading.current || thread.current !== sessionId) return
       loading.current = true
       setLoadingOlder(true)
       try {
         const page = await api<{ firstSeq: number; events: SequencedEvent[] }>(
           `/threads/${sessionId}/events?before=${before}`,
         )
-        if (thread.current !== sessionId || first.current !== before) return
+        if (buffer.current !== log || first.current !== before) return
         beforeShow?.()
         add(page.events.map((e) => known(e) as SequencedEvent))
         begin(page.firstSeq)
       } finally {
-        loading.current = false
-        setLoadingOlder(false)
-        jumpWaiting()
+        if (buffer.current === log) {
+          loading.current = false
+          setLoadingOlder(false)
+          jumpWaiting()
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- jumpWaiting only reads jumps, the same object for the hook's life
@@ -404,8 +418,9 @@ export function useThreadEvents(
     ),
   )
   go.current = async (seq: number) => {
-    if (thread.current !== sessionId) return true
-    if (bySeq.current.has(seq) && !inGap(gapsRef.current, seq)) return true
+    const log = buffer.current
+    if (!log || thread.current !== sessionId) return true
+    if (log.has(seq) && !inGap(gapsRef.current, seq)) return true
     const gap = gapsRef.current.find((g) => g.from <= seq && seq < g.to)
     // Before the oldest loaded: as a gap from the thread's start.
     const top = first.current
@@ -414,7 +429,7 @@ export function useThreadEvents(
     loading.current = true
     try {
       const page = await api<JumpPage>(`/threads/${sessionId}/events?from=${seq}&until=${until}`)
-      if (thread.current !== sessionId) return true
+      if (buffer.current !== log) return true
       // What was loaded changed meanwhile: tried again with what is loaded now.
       if (first.current !== top || (gap && !gapsRef.current.includes(gap))) return false
       add(page.events.map((e) => known(e) as SequencedEvent))
@@ -435,7 +450,7 @@ export function useThreadEvents(
       }
       return true
     } finally {
-      loading.current = false
+      if (buffer.current === log) loading.current = false
     }
   }
   /**
@@ -454,7 +469,8 @@ export function useThreadEvents(
    */
   const fillGap = useCallback(
     async (gap: EventGap, end: 'first' | 'last', beforeShow?: () => void) => {
-      if (loading.current) return
+      const log = buffer.current
+      if (!log || loading.current || thread.current !== sessionId) return
       loading.current = true
       try {
         const page =
@@ -464,7 +480,7 @@ export function useThreadEvents(
                 `/threads/${sessionId}/events?before=${gap.to}&since=${gap.from}`,
               ).then((p) => ({ ...p, endSeq: gap.to }))
         const now = gapsRef.current.find((g) => g.from === gap.from && g.to === gap.to)
-        if (thread.current !== sessionId || !now) return
+        if (buffer.current !== log || !now) return
         beforeShow?.()
         add(page.events.map((e) => known(e) as SequencedEvent))
         holes(
@@ -478,8 +494,10 @@ export function useThreadEvents(
           ),
         )
       } finally {
-        loading.current = false
-        jumpWaiting()
+        if (buffer.current === log) {
+          loading.current = false
+          jumpWaiting()
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- jumpWaiting only reads jumps, the same object for the hook's life

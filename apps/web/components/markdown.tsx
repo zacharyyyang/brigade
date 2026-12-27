@@ -30,6 +30,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { MediaPreview } from '@/components/attachments'
+import { MermaidDiagram } from '@/components/mermaid-diagram'
 import { ImageActions } from '@/components/image-actions'
 import { useRenewingMedia } from '@/hooks/use-renewing-media'
 import {
@@ -63,11 +64,26 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
+// A streaming reply can contain a closing fence supplied by closeOpenMarkdown.
+// Wait for the real message to finish before parsing a diagram.
+const Streaming = createContext(false)
+
 function CodeBlock({ children, ...props }: ComponentProps<'pre'>) {
   const [copied, setCopied] = useState(false)
   const code = (Array.isArray(children) ? children[0] : children) as
     { props?: { className?: string } } | undefined
   const language = code?.props?.className?.match(/language-([\w+-]+)/)?.[1]
+  const streaming = useContext(Streaming)
+  if (language?.toLowerCase() === 'mermaid') {
+    if (streaming)
+      return (
+        <div role="status" className="my-3 rounded-lg bg-muted p-4 text-sm text-muted-foreground">
+          Receiving Mermaid diagram…
+        </div>
+      )
+    const source = textOf(children).replace(/\n$/, '')
+    return <MermaidDiagram key={source} source={source} />
+  }
   return (
     <div className="group/code relative my-3 first:mt-0 last:mb-0">
       {language && (
@@ -229,6 +245,7 @@ function InlineCode({ className, children, ...props }: ComponentProps<'code'>) {
     <Hint label={`Open ${text}`}>
       <button
         type="button"
+        data-chat-path={text}
         onClick={() => links.open({ path: text, teammateId: links.teammateId })}
         className={cn(
           codeClass,
@@ -288,11 +305,13 @@ function FileImage({
             <button
               type="button"
               aria-label={`Preview ${name}`}
+              data-chat-path={path}
               onClick={() => setOpen(true)}
               className="block cursor-zoom-in overflow-hidden rounded-lg border bg-muted/40"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- a file in a teammate's folder through the API */}
               <img
+                data-chat-image
                 src={src}
                 alt={alt || name}
                 loading="lazy"
@@ -307,6 +326,7 @@ function FileImage({
         <Hint label={`Preview ${name}`}>
           <button
             type="button"
+            data-chat-path={path}
             onClick={() => setOpen(true)}
             className={cn(linkClass, 'inline-flex cursor-zoom-in items-center gap-1')}
           >
@@ -334,6 +354,7 @@ function Anchor({ href, children, ...props }: ComponentProps<'a'>) {
       <Hint label={`Open ${file}`}>
         <button
           type="button"
+          data-chat-path={file}
           onClick={() => links.open({ path: file, teammateId: links.teammateId })}
           className={cn(linkClass, 'cursor-pointer')}
         >
@@ -499,6 +520,7 @@ function LibraryImages({ files }: { files: PlayedFile[] }) {
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- a library file through the API */}
               <img
+                data-chat-image
                 src={libraryContent(f.id)}
                 alt={nameOf(f)}
                 loading="lazy"
@@ -554,6 +576,7 @@ function LibraryDesigns({ designs }: { designs: PlayedFile[] }) {
               {thumbnail ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a library file through the API
                 <img
+                  data-chat-image
                   src={libraryContent(thumbnail.id)}
                   alt=""
                   loading="lazy"
@@ -734,7 +757,7 @@ function rehypeStreamWords() {
 }
 
 const rehypePlugins = [
-  [rehypeHighlight, { plainText: ['text', 'txt', 'plain'] }],
+  [rehypeHighlight, { plainText: ['text', 'txt', 'plain', 'mermaid'] }],
 ] satisfies ComponentProps<typeof ReactMarkdown>['rehypePlugins']
 const streamingPlugins = [...rehypePlugins, rehypeStreamWords] satisfies ComponentProps<
   typeof ReactMarkdown
@@ -781,7 +804,9 @@ export const Markdown = memo(function Markdown({
 }) {
   return (
     <div className={cn('min-w-0 leading-relaxed wrap-anywhere', className)}>
-      {markdownTree(text.replace(MENTION, '[$1]($2)'), streaming)}
+      <Streaming.Provider value={streaming}>
+        {markdownTree(text.replace(MENTION, '[$1]($2)'), streaming)}
+      </Streaming.Provider>
     </div>
   )
 })
@@ -857,7 +882,7 @@ export function CodeSnippet({
 export const MessageWithCode = memo(function MessageWithCode({ text }: { text: string }) {
   const json = asJson(text)
   const segments = json ? [{ code: json, language: 'json' }] : splitFences(text)
-  if (segments.every((s) => 'text' in s)) return <MessageText text={text} />
+  if (segments.every((s) => 'text' in s)) return <MessageText copyUrls text={text} />
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {segments.map((s, i) =>
@@ -865,7 +890,7 @@ export const MessageWithCode = memo(function MessageWithCode({ text }: { text: s
           // The blank lines around a fence are the gap.
           s.text.trim() && (
             <div key={i}>
-              <MessageText text={s.text.replace(/^\n+|\n+$/g, '')} />
+              <MessageText copyUrls text={s.text.replace(/^\n+|\n+$/g, '')} />
             </div>
           )
         ) : (

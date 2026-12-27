@@ -1,3 +1,4 @@
+import { parkJob } from './local-maintenance.js'
 // The API's background work (docs/workspace-hubs-plan.md, Phase 3). Each job says which
 // workspaces have work due, with cheap queries, and does it for one workspace; a job that is no
 // workspace's runs once for all. Every one is safe to run twice, and in any order (deployment-plan
@@ -274,7 +275,7 @@ const running = new Set<string>()
 
 /** Run a job now, for each workspace with work due, or once for all. */
 async function runDue(name: JobName) {
-  if (running.has(name)) return
+  if (parkJob(name) || running.has(name)) return
   running.add(name)
   try {
     const now = new Date()

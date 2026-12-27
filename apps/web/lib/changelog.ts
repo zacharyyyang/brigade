@@ -29,6 +29,130 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-26',
+    version: '0.10.12',
+    title: 'Smoother conversations while teammates work',
+    summary:
+      'Brigade does less work for hidden panels and batches the display of streaming replies on fast screens.',
+    sections: [
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Keep reviews focused on the original request',
+            text: 'Reviewers receive the initial goal and approved changes on follow-ups. On local Windows runners, teammates retain project notes while members manage shared workspace memory.',
+          },
+          {
+            title: 'Reuse local work and protect existing files',
+            text: 'Registered repositories can reuse a task checkout. Local write protection recognizes Git baselines and keeps one encrypted snapshot per changed version. Shell and patch tools must request protection before editing.',
+          },
+          {
+            title: 'Reduce unnecessary updates',
+            text: 'The open conversation can skip unrelated sidebar updates. Live text updates in small batches, and completed replies appear in full immediately.',
+          },
+          {
+            title: 'Open local tools on demand',
+            text: 'Selected Windows tools use the same on-demand launch path across supported clients. Each session keeps its own tool process when it needs one.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: '2026-12-25',
+    version: '0.10.10',
+    title: 'Follow up on unanswered design reviews',
+    summary:
+      'When a teammate reads a request for a decision and finishes without answering, Brigade can bring it back to that teammate.',
+    sections: [
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Copy links and images from a conversation',
+            text: 'In the desktop app, right-click a link to copy its address or label. Copy file paths, images and selected text from the same menu.',
+          },
+          {
+            title: 'See Mermaid diagrams in conversations',
+            text: 'Mermaid blocks in completed messages now draw automatically. Zoom in, view or copy the source, or download the diagram as SVG.',
+          },
+        ],
+      },
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Keep the parent thread active while a sub-thread works',
+            text: 'The sidebar shows work in progress even when teammates report separately. Requests for your attention and failed threads keep their own indicators.',
+          },
+          {
+            title: 'Keep typing in the active conversation',
+            text: 'Opening a side chat leaves the cursor in the message you are writing. Typing a reply also avoids refreshing the full conversation with each character.',
+          },
+          {
+            title: 'Verify that a decision was sent',
+            text: 'If the reviewer finishes without using a tool, Brigade checks for a reply to the original child and flags the missing receipt without starting a new task.',
+          },
+          {
+            title: 'Keep decisions with the original reviewer',
+            text: 'A read-only review that leaves a child waiting now prompts the parent to check the request. A new message, a hold or an existing reply stops the follow-up.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: '2026-12-23',
+    version: '0.10.4',
+    title: 'Keep useful work moving',
+    summary:
+      'Teammates can try a different approach after an unsuccessful attempt. Long conversations and background writing jobs do less repeated work.',
+    sections: [
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Less motion in the desktop dashboard',
+            text: 'Avatars respond to the pointer and the working face follows the current step. Background windows keep receiving messages and status updates while decorative animations rest.',
+          },
+          {
+            title: 'Change the approach after a failed attempt',
+            text: 'A project can keep going as reports come in. If a teammate hands off the same work on the same inputs again, Brigade asks for a different approach and flags a repeated attempt for that issue.',
+          },
+          {
+            title: 'Read replies as they arrive',
+            text: 'The conversation appends new events in order and groups streamed text for display. Approvals and changes of status appear immediately.',
+          },
+          {
+            title: 'Refresh a busy workspace',
+            text: 'Overlapping requests for the same thread list share work. Updates that arrive during a refresh still reach the sidebar.',
+          },
+          {
+            title: 'Keep background writing jobs small',
+            text: 'Thread titles and memory updates use the text already supplied to them and skip tools they do not need.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: '2026-12-22',
+    version: '0.10.1',
+    title: 'Lighter Windows threads',
+    summary: 'Windows runners can load selected local MCP tools on demand across threads.',
+    sections: [
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Start local tools when needed',
+            text: 'After the first discovery, selected local MCP servers start when a thread needs them. Each thread keeps its own tools and browser state. The number of turns that can run together is unchanged.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-18',
     version: '0.10.0',
     title: 'AI included, a Cloud trial and GPT-6.3 Astra',

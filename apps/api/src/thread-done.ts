@@ -12,6 +12,7 @@ import { audit } from './audit.js'
 import { reportOf } from './children.js'
 import { Prisma, scoped, type Scope, type ScopedDb } from './db.js'
 import { hubs, threadUpdated } from './hub.js'
+import { retireAfterMemberDone } from './local-retirement.js'
 import { closeThreadMail } from './mail/outcomes.js'
 import { refreshOpenPulls } from './pull-requests.js'
 import type { WorkspaceScope } from './scope.js'
@@ -347,10 +348,11 @@ export async function markDone(
     throw new HTTPException(409, {
       message: 'A sub-thread shows in its parent: mark that one done.',
     })
-  await db.session.updateMany({
+  const doneAt = new Date()
+  const { count } = await db.session.updateMany({
     where: { id: thread.id },
     data: {
-      doneAt: new Date(),
+      doneAt,
       doneSummary: summary ?? null,
       doneByType: 'member',
       doneById: scope.memberId,
@@ -366,6 +368,20 @@ export async function markDone(
   })
   await closeThreadMail(scope, thread.id)
   changed(scope, thread)
+  // A member may mark a busy thread done. That never authorizes dropping live work.
+  if (count === 1 && process.platform === 'win32') {
+    const result = await retireAfterMemberDone(db, scope, thread.id, doneAt)
+    if (!result) return
+    const retained = 'retained' in result
+    if (retained) console.warn('Local worktree retirement declined', result.retained)
+    await audit({
+      ...scope,
+      actor: { type: 'member', id: scope.memberId },
+      action: retained ? 'thread.local_worktrees.retained' : 'thread.local_worktrees.removed',
+      target: { type: 'thread', id: thread.id },
+      data: result,
+    })
+  }
 }
 
 /** A person reopens it (the thread's menu). */

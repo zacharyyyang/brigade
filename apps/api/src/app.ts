@@ -1,3 +1,4 @@
+import { maintenanceActive } from './local-maintenance.js'
 import { PROTOCOL_VERSION, type HealthResponse } from '@brigade/contracts'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
@@ -97,13 +98,14 @@ app.use(sandboxHostOnlyDesigns)
 app.use('/api/*', apiCors(env.WEB_URL))
 app.use('/api/*', apiCsrf(env.WEB_URL))
 
-app.get('/health', (c) =>
-  c.json<HealthResponse>({
+app.get('/health', (c) => {
+  if (maintenanceActive()) c.header('X-Brigade-Maintenance', 'paused')
+  return c.json<HealthResponse>({
     status: 'ok',
     protocolVersion: PROTOCOL_VERSION,
     build: process.env.BRIGADE_BUILD_ID || undefined,
-  }),
-)
+  })
+})
 
 /**
  * How far the database is from where the API runs: three `SELECT 1` in a row, and the

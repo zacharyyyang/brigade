@@ -59,13 +59,17 @@ const page = (window.page = { changes: [] })
 function App() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showSide, setShowSide] = useState(false)
   const [, setRenders] = useState(0)
-  Object.assign(page, { setText, setBusy, render: () => setRenders((n) => n + 1) })
+  Object.assign(page, { setText, setBusy, setShowSide, render: () => setRenders((n) => n + 1) })
   const onChange = (next) => {
     page.changes.push(next)
     setText(next)
   }
-  return <Composer value={text} onChange={onChange} onSubmit={() => setText('')} disabled={busy} placeholder="Chat" />
+  return <>
+    <Composer typeToFocus value={text} onChange={onChange} onSubmit={() => setText('')} disabled={busy} placeholder="Chat" />
+    {showSide && <Composer typeToFocus value="" onChange={() => {}} placeholder="Side chat" />}
+  </>
 }
 createRoot(document.getElementById('root')).render(<App />)
 `
@@ -192,5 +196,24 @@ describe('composer', { skip }, () => {
     )
     assert.deepEqual(await changes(), [])
     assert.deepEqual(await editorCalls(), ['dispatch', 'updateState'])
+  })
+
+  test('a late side chat leaves focus and the caret with the active editor', async () => {
+    const editor = page.locator('.ProseMirror').first()
+    await editor.focus()
+    await page.keyboard.press('Home')
+    const caret = () =>
+      editor.evaluate((el) => ({
+        active: document.activeElement === el,
+        offset: document.getSelection()?.anchorOffset,
+      }))
+    const before = await caret()
+    assert.equal(before.active, true)
+    await page.evaluate(() => (window as any).page.setShowSide(true))
+    await page.locator('.ProseMirror').nth(1).waitFor()
+    await settle()
+    assert.deepEqual(await caret(), before)
+    await page.evaluate(() => (window as any).page.setShowSide(false))
+    await settle()
   })
 })

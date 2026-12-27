@@ -39,12 +39,13 @@ export function QuickThread() {
     // A file still uploading in the box would lose its upload on the way aside: the box opens,
     // and the note offers the message once it has uploaded.
     if (files.busy) return onOpenChange(true)
+    const text = draft.message.get()
     const held: KeptMessage | undefined =
-      draft.text.trim() || files.uploads.length > 0
+      text.trim() || files.uploads.length > 0
         ? {
             key: `aside-${Date.now()}`,
             teammateId: teammateId ?? teammate!.id,
-            text: draft.text,
+            text,
             uploads: files.take().uploads,
             effort: draft.effort,
             run: draft.run,

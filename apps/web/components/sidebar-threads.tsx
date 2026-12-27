@@ -101,19 +101,13 @@ import {
   type Teammate,
   type ThreadSummary,
 } from '@/lib/api'
-import { fetchFar, keepFar, latestOnly } from '@/lib/far-threads'
+import { fetchFar, keepFar } from '@/lib/far-threads'
+import { affectsSidebarRows, type ListRefresh } from '@/lib/thread-list-requests'
+import { useLive } from '@/lib/use-live'
 import { latestSave } from '@/lib/latest-save'
 import { useShownThreads, withShown } from '@/lib/optimistic-threads'
 import { groupByList, isListRow, listRowId } from '@/lib/list-groups'
-import {
-  groupOf,
-  groupWith,
-  holds,
-  subThreadRows,
-  urgentBelow,
-  withoutReviews,
-  type Group,
-} from '@/lib/sub-threads'
+import { groupOf, groupWith, holds, subThreadRows, withAsks, type Group } from '@/lib/sub-threads'
 import { useFlip } from '@/lib/use-flip'
 import { clickInPlace } from '@/lib/thread-address'
 import { cn } from '@/lib/utils'
@@ -900,49 +894,56 @@ function saveFilter(saved: SavedFilter) {
   }
 }
 
-/** The threads with what each waiting on a person asks, those shown as waiting. */
-function withAsks(
-  threads: ThreadSummary[],
-  needsYou: Record<string, string>,
-  openId: string | null,
-) {
-  const asks = new Map<string, string>()
-  const all = threads.map((thread) => {
-    // Its pull requests' reviews are not rows of their own (lib/sub-threads.ts).
-    const t = withoutReviews(thread, needsYou, openId)
-    // A failed thread's pull request is not ready for a person: the thread waits on them, its
-    // red dot says what to do (src/failed.ts in the API).
-    const ask =
-      needsYou[t.id] ??
-      (t.pullsWaiting && t.status !== 'failed'
-        ? 'review PR'
-        : t.status === 'waiting'
-          ? 'needs you'
-          : undefined)
-    // Children it waits for at work: it shows as working, as for its own background work. One
-    // waiting on this member below it, at any level, makes it wait on them too.
-    const below = ask ? null : urgentBelow(t, needsYou)
-    if (below?.status === 'waiting' && t.status !== 'failed') {
-      asks.set(t.id, below.ask)
-      return groupOf(t.status) === 'waiting' ? t : { ...t, status: 'waiting' }
-    }
-    // A Multica issue it handed work to (external) shows it at work too, as children at work do.
-    if (!ask)
-      return (t.childrenWorking || t.external) && groupOf(t.status) === 'rest'
-        ? { ...t, status: 'running' }
-        : t
-    asks.set(t.id, ask)
-    // Failed, it keeps its red dot; it is listed with those waiting all the same (groupIn).
-    return groupOf(t.status) === 'rest' && t.status !== 'failed' ? { ...t, status: 'waiting' } : t
-  })
-  return { all, asks }
-}
-
 /**
  * Older threads are asked for this many at a time, the most the server gives: the status
  * filter narrows them here, so a page may hold few that match.
  */
 const OLDER_PAGE = 100
+
+// These rows are outside the main page. A new array of recent threads or a badge
+// changing text does not invalidate them. An actual change, or missed messages, does.
+function useSidebarRows(key: string, revision: number) {
+  const ids = useMemo(() => (key ? key.split('\n') : []), [key])
+  const [rows, setRows] = useState<ThreadSummary[]>([])
+  const [failure, setFailure] = useState<{ ids: string[]; error: Error }>()
+  const latest = useRef<symbol | null>(null)
+  const lastRevision = useRef(revision)
+  const load = useCallback(
+    (refresh: ListRefresh) => {
+      if (!ids.length) return
+      const mine = Symbol()
+      latest.current = mine
+      void fetchFar(ids, (path) =>
+        answerOf<ThreadSummary[]>(path, { accept: isList, refresh }),
+      ).then(
+        (value) => {
+          if (mine !== latest.current) return
+          setRows(value)
+          setFailure(undefined)
+        },
+        (reason) => {
+          if (mine !== latest.current) return
+          setFailure({ ids, error: reason instanceof Error ? reason : new Error(String(reason)) })
+        },
+      )
+    },
+    [ids],
+  )
+  useEffect(() => {
+    load(revision !== lastRevision.current)
+    lastRevision.current = revision
+    return () => {
+      latest.current = null
+    }
+  }, [load, revision])
+  useLive(
+    (message) => {
+      if (ids.length && affectsSidebarRows(message, ids, rows)) load(message)
+    },
+    (event) => load(event),
+  )
+  return { rows, error: failure?.ids === ids ? failure.error : undefined }
+}
 
 export function SidebarWork({
   teammates,
@@ -972,7 +973,8 @@ export function SidebarWork({
 }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { threads, reloadThreads, threadId, expanded, openTeammate } = useThreadPanel()
+  const { threads, reloadThreads, threadRevision, threadId, expanded, openTeammate } =
+    useThreadPanel()
   const [filter, setFilter] = useState<Filter>({ statuses: [] })
   // The archived threads, while the list shows them instead (from the filter).
   const [archived, setArchived] = useState<ThreadSummary[]>()
@@ -1068,20 +1070,10 @@ export function SidebarWork({
       .filter((id) => !near.some((t) => holds(t, id)))
       .sort()
   }, [threads, older, needsYou])
-  const farKey = farIds.join('\n')
-  const [far, setFar] = useState<ThreadSummary[]>([])
-  // Only the latest answer lands: one asked for before and answering after never replaces it.
-  const deliverFar = useMemo(() => latestOnly<ThreadSummary[]>(setFar), [])
-  // Asked again as the list reloads (a thread changed), every id however many, by batches.
-  useEffect(() => {
-    if (!threads) return
-    const ids = farKey ? farKey.split('\n') : []
-    deliverFar(
-      ids.length
-        ? fetchFar(ids, (path) => answerOf<ThreadSummary[]>(path, { accept: isList }))
-        : Promise.resolve([]),
-    )
-  }, [threads, farKey, deliverFar])
+  const { rows: far, error: farError } = useSidebarRows(
+    threads ? farIds.join('\n') : '',
+    threadRevision,
+  )
 
   // Waiting on a person is more than the thread's own status: a ticket for this member, a task
   // in Needs you, or a pull request it opened that a person has to review or merge. Unless it is working: then
@@ -1342,24 +1334,16 @@ export function SidebarWork({
       waitingShown.some((t) => holds(t, openId)) ||
       ordered.slice(0, visible).some((t) => holds(t, openId)))
   const loaded = openId ? all.find((t) => holds(t, openId)) : undefined
-  // Not among those loaded: as the list has it, from the server, again as the list changes.
-  const [fetched, setFetched] = useState<ThreadSummary>()
-  useEffect(() => {
-    if (!openId || inView || loaded) return
-    let current = true
-    answerOf<ThreadSummary[]>(`/threads?id=${openId}`, { accept: isList }).then(
-      ([t]) =>
-        current &&
-        setFetched(t && holds(t, openId) ? withAsks([t], needsYou, openId).all[0] : undefined),
-      () => undefined,
-    )
-    return () => {
-      current = false
-    }
-  }, [openId, inView, loaded, threads, needsYou])
-  const opened = inView
-    ? undefined
-    : (loaded ?? (fetched && holds(fetched, openId!) ? withShown(fetched, changes) : undefined))
+  // Apply the latest asks locally, even when the thread itself hasn't changed.
+  const {
+    rows: [selected],
+    error: selectedError,
+  } = useSidebarRows(openId && !inView && !loaded ? openId : '', threadRevision)
+  const fetched =
+    openId && selected && holds(selected, openId)
+      ? withAsks([selected], needsYou, openId).all[0]
+      : undefined
+  const opened = inView ? undefined : (loaded ?? (fetched && withShown(fetched, changes)))
   // A thread moving in the list slides to its place; another filter is another list, shown at once.
   const listRef = useRef<HTMLUListElement>(null)
   useFlip(listRef, JSON.stringify([filter, !!archived, later]))
@@ -1881,6 +1865,11 @@ export function SidebarWork({
         )}
         {!folded.threads && (
           <SidebarGroupContent>
+            {(farError || selectedError) && (
+              <p role="alert" className="px-2 text-xs text-destructive">
+                Could not load threads. {(farError ?? selectedError)?.message}
+              </p>
+            )}
             <SidebarMenu ref={listRef}>{list}</SidebarMenu>
           </SidebarGroupContent>
         )}

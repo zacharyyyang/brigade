@@ -101,6 +101,8 @@ type ThreadPanel = {
   threads?: ThreadSummary[]
   /** Fetch them again, after a change made here (pinned, renamed, archived, deleted). */
   reloadThreads: () => Promise<unknown>
+  /** Explicit changes also invalidate sidebar rows outside the latest page. */
+  threadRevision: number
   /** The new thread being written: closing the panel keeps it. */
   draft: ThreadDraft
   /** Changes each time the box should take the cursor. */
@@ -151,6 +153,17 @@ type ThreadPanel = {
 }
 
 const Context = createContext<ThreadPanel | null>(null)
+// Background thread updates and drafts belong to the list and composer. The open
+// conversation only needs navigation, so it does not subscribe to either of them.
+type ThreadNavigation = Omit<ThreadPanel, 'threads' | 'activity' | 'waiting' | 'draft'>
+const NavigationContext = createContext<ThreadNavigation | null>(null)
+
+export function useThreadNavigation() {
+  const value = useContext(NavigationContext)
+  if (!value) throw new Error('useThreadNavigation outside ThreadPanelProvider')
+  return value
+}
+
 const OPEN_KEY = 'brigade:threads-panel'
 /** Its name among the panels beside a page. */
 const PANEL = 'threads'
@@ -371,7 +384,12 @@ export function ThreadPanelProvider({ children }: { children: ReactNode }) {
     ['thread.updated', 'pulls.updated', 'lists.updated'],
     isList,
   )
-  const reloadThreads = threads.reload
+  const [threadRevision, setThreadRevision] = useState(0)
+  const reloadList = threads.reload
+  const reloadThreads = useCallback(() => {
+    setThreadRevision((revision) => revision + 1)
+    return reloadList()
+  }, [reloadList])
   // Threads just sent, listed before the API has them (lib/pending-threads.ts): first, until
   // the list has them, which is asked for again once they have started.
   const unlisted = useUnlistedThreads()
@@ -429,7 +447,7 @@ export function ThreadPanelProvider({ children }: { children: ReactNode }) {
     [chooseTeammate, newThreadPage],
   )
 
-  const value = useMemo(
+  const navigation = useMemo<ThreadNavigation>(
     () => ({
       visible: expanded || (open && !!computerPage),
       expanded,
@@ -441,11 +459,8 @@ export function ThreadPanelProvider({ children }: { children: ReactNode }) {
       back,
       expand,
       close,
-      activity,
-      waiting,
-      threads: threadList,
       reloadThreads,
-      draft,
+      threadRevision,
       focusKey,
       details,
       setDetails,
@@ -477,11 +492,8 @@ export function ThreadPanelProvider({ children }: { children: ReactNode }) {
       back,
       expand,
       close,
-      activity,
-      waiting,
-      threadList,
       reloadThreads,
-      draft,
+      threadRevision,
       focusKey,
       details,
       setDetails,
@@ -501,12 +513,20 @@ export function ThreadPanelProvider({ children }: { children: ReactNode }) {
       shell,
     ],
   )
-  return <Context.Provider value={value}>{children}</Context.Provider>
+  const value = useMemo(
+    () => ({ ...navigation, activity, waiting, threads: threadList, draft }),
+    [navigation, activity, waiting, threadList, draft],
+  )
+  return (
+    <NavigationContext.Provider value={navigation}>
+      <Context.Provider value={value}>{children}</Context.Provider>
+    </NavigationContext.Provider>
+  )
 }
 
 /** The panel. Rendered once, by the dashboard, docked or in the page's place. */
 export function ThreadPanel() {
-  const panel = useThreadPanel()
+  const panel = useThreadNavigation()
   const { teammates } = useDashboard()
   const choose = panel.chooseTeammate
   const teammate = teammates.find((t) => t.id === panel.teammateId) ?? teammates[0]
@@ -718,7 +738,9 @@ function PillBar({ children, documents }: { children: ReactNode; documents: bool
     >
       <SidebarToggle className="pill-toggle pointer-events-auto absolute top-4 left-2 ml-0 max-md:top-2.5" />
       {children}
-      {documents && <DocumentsButton className="pointer-events-auto absolute top-2.5 right-2 md:top-3.5" />}
+      {documents && (
+        <DocumentsButton className="pointer-events-auto absolute top-2.5 right-2 md:top-3.5" />
+      )}
     </div>
   )
 }
@@ -754,7 +776,7 @@ function DetailsPill({
   details: string
   reconnecting?: boolean
 }) {
-  const { details: open, setDetails, covered } = useThreadPanel()
+  const { details: open, setDetails, covered } = useThreadNavigation()
   const documents = useDocumentPanel()
   // A file, preview or document in its place: pressing brings it back in front.
   const shown = open && !covered && !documents.current

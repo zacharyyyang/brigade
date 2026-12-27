@@ -50,6 +50,8 @@ import {
 } from '../logins.js'
 import { noteMailLeft, noteThreadFailed } from '../mail/outcomes.js'
 import { noteGoalTurnEnded, noteMeasured } from '../goals.js'
+import { scheduleParentDecision } from '../parent-decision.js'
+import { fireNow } from '../wakeups.js'
 import { movesOn, onReleased } from '../move.js'
 import { catchUpMissed } from '../offline-runs.js'
 import { noteFailure } from '../ops/failures.js'
@@ -919,10 +921,28 @@ async function advance(hub: WorkspaceHub, conn: RunnerConn, session: Session) {
       session.choicesThrough === session.lastSeq
         ? { choicesSeq: choicesAfter(session.choicesSeq, fresh), choicesThrough: lastSeq }
         : {}
-    await prisma.session.update({
-      where: { id: session.id },
-      data: { lastSeq, status, ...choices },
-    })
+    const checkpoint = { where: { id: session.id }, data: { lastSeq, status, ...choices } }
+    const ended = fresh.findLast(({ event }) => event.type === 'turn.completed')
+    // Commit the decision check with the contiguous events checkpoint. The normal
+    // minute tick can deliver it if the API disconnects before the immediate fire.
+    if (
+      session.origin === 'member' &&
+      !session.parentId &&
+      status === 'idle' &&
+      ended?.event.type === 'turn.completed' &&
+      ended.event.finishReason === 'stop' &&
+      !ended.event.waiting &&
+      !ended.event.toolErrors
+    ) {
+      const check = await prisma.$transaction(async (tx) => {
+        await tx.session.update(checkpoint)
+        return scheduleParentDecision(tx, session.id, ended.seq)
+      })
+      if (check)
+        void fireNow(check).catch((error) => console.error('Parent decision wake-up failed', error))
+    } else {
+      await prisma.session.update(checkpoint)
+    }
     // What they weigh, by workspace and day and by thread (src/event-volume.ts). Not awaited,
     // nor tried again: counting never holds a thread back.
     void countEvents(session, session.lastSeq, lastSeq).catch((error) =>
