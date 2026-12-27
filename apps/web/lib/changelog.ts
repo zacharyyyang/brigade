@@ -29,6 +29,24 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-27',
+    version: '0.10.13',
+    title: 'Reopen local work on its original branch',
+    summary:
+      'Reopening a completed task can restore its sparse checkout without creating a second branch.',
+    sections: [
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Return to the same local checkout',
+            text: 'Brigade checks the task, repository, file scope and saved commit before using the retained branch again. It stops if the branch or scope has changed.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-26',
     version: '0.10.12',
     title: 'Smoother conversations while teammates work',

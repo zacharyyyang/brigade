@@ -92,6 +92,61 @@ test('one checkout per root and repo, sparse from first materialization; never r
   )
 })
 
+test('reopening a retired task uses its own branch without resetting it to newer main', async (t) => {
+  const ctx = await fixture(t)
+  const a = await ensureLocalWorktree(ctx)
+  const { repo } = ctx.policy
+  await removeLocalWorktree(ctx, done)
+  assert.deepEqual(await listOwnedLocalWorktrees(ctx.home, ctx.rootTaskId), [])
+  git(repo, 'commit', '--allow-empty', '-qm', 'new base')
+  const base = git(repo, 'rev-parse', 'main')
+  assert.notEqual(base, a.head)
+  const [b, c] = await Promise.all([ensureLocalWorktree(ctx), ensureLocalWorktree(ctx)])
+  assert.equal(b.path, a.path)
+  assert.equal(c.path, b.path)
+  assert.notEqual(b.reused, c.reused)
+  assert.equal(b.branch, a.branch)
+  assert.equal(c.head, a.head)
+  assert.equal(git(repo, 'rev-parse', 'main'), base)
+  assert.equal(await readFile(join(b.path, 'app', 'sample.txt'), 'utf8'), 'published\n')
+  await assert.rejects(access(join(b.path, 'outside.txt')), { code: 'ENOENT' })
+  await removeLocalWorktree(ctx, done)
+  assert.equal(git(repo, 'rev-parse', a.branch), a.head)
+  assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length, 2)
+})
+
+test('a retired checkout refuses a different scope or a moved branch, even if merged', async (t) => {
+  const ctx = await fixture(t)
+  const a = await ensureLocalWorktree(ctx)
+  await removeLocalWorktree(ctx, done)
+  await assert.rejects(
+    ensureLocalWorktree({ ...ctx, policy: { ...ctx.policy, paths: ['outside.txt'] } }),
+    /retired checkout/,
+  )
+  const { repo } = ctx.policy
+  git(repo, 'commit', '--allow-empty', '-qm', 'later delivery')
+  const base = git(repo, 'rev-parse', 'main')
+  git(repo, 'update-ref', 'refs/heads/' + a.branch, base, a.head)
+  await assert.rejects(ensureLocalWorktree(ctx), /retired checkout/)
+  assert.equal(git(repo, 'rev-parse', a.branch), base)
+  await assert.rejects(access(a.path), { code: 'ENOENT' })
+  assert.deepEqual(await listOwnedLocalWorktrees(ctx.home, ctx.rootTaskId), [])
+})
+
+test('a same-named branch is not proof of a retired task checkout', async (t) => {
+  const ctx = await fixture(t)
+  const a = await ensureLocalWorktree(ctx)
+  await removeLocalWorktree(ctx, done)
+  const receipt = a.path + '.retired'
+  assert.match(await readFile(receipt, 'utf8'), /^[a-f0-9]{64}\n$/)
+  await writeFile(receipt, 'different\n')
+  await assert.rejects(ensureLocalWorktree(ctx), /retired checkout/)
+  await unlink(receipt)
+  await assert.rejects(ensureLocalWorktree(ctx), /already exists|without a retirement record/)
+  await assert.rejects(access(a.path), { code: 'ENOENT' })
+  assert.equal(git(ctx.policy.repo, 'rev-parse', a.branch), a.head)
+})
+
 test('sparse policy rejects full, traversal, wildcard, alternate streams and redirection', async (t) => {
   const ctx = await fixture(t)
   for (const paths of [

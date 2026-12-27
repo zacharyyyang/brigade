@@ -233,7 +233,8 @@ async function identify({ home, rootTaskId, policy }: LocalWorktreeContext) {
   const registry = join(root, id + '.json')
   const admin = join(repo, '.git', 'worktrees', id)
   const record = registrationRecord(repo, id, base, paths)
-  return { repo, root, path, branch, registry, admin, baseRef, paths, record }
+  const retired = path + '.retired'
+  return { repo, root, path, branch, registry, retired, admin, baseRef, paths, record }
 }
 type Entry = Awaited<ReturnType<typeof identify>>
 
@@ -402,6 +403,37 @@ async function checkTree(e: Entry, rev: string) {
   await checkFilters(e.repo, names, '--source=' + rev)
 }
 
+// Retirement preserves the branch. Only the same task, repository, scope, base
+// and exact branch tip may use that branch again. A name alone is insufficient.
+function retirementRecord(e: Entry, head: string) {
+  return (
+    createHash('sha256')
+      .update(e.record + '\0' + head)
+      .digest('hex') + '\n'
+  )
+}
+
+async function retiredHead(e: Entry) {
+  await plain(e.retired, 'file')
+  const ref = 'refs/heads/' + e.branch
+  const row = (
+    await git(e.repo, 'for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)', ref)
+  )
+    .trimEnd()
+    .split('\0')
+  const [name, head, target] = row
+  check(
+    row.length === 3 && name === ref && head && /^[a-f0-9]{40,64}$/.test(head) && target === '',
+    'missing or indirect retired checkout branch',
+  )
+  check(
+    (await readFile(e.retired, 'utf8')) === retirementRecord(e, head),
+    'retired checkout policy or branch changed',
+  )
+  await git(e.repo, 'merge-base', '--is-ancestor', head, e.baseRef)
+  return head
+}
+
 // Fail before materializing a symlink, a gitlink or a file outside the allowlist.
 // A failed creation is left visible and unregistered; never adopt a directory.
 export async function ensureLocalWorktree(ctx: LocalWorktreeContext) {
@@ -413,9 +445,16 @@ export async function ensureLocalWorktree(ctx: LocalWorktreeContext) {
     )
     const worktrees = join(e.repo, '.git', 'worktrees')
     if (await exists(worktrees)) await plain(worktrees, 'directory')
-    const rev = (await git(e.repo, 'rev-parse', '--verify', e.baseRef + '^{commit}')).trim()
+    const reopening = await exists(e.retired)
+    const rev = reopening
+      ? await retiredHead(e)
+      : (await git(e.repo, 'rev-parse', '--verify', e.baseRef + '^{commit}')).trim()
     await checkTree(e, rev)
-    await git(e.repo, 'worktree', 'add', '--no-checkout', '-b', e.branch, e.path, rev)
+    if (reopening) {
+      await git(e.repo, 'worktree', 'add', '--no-checkout', '--', e.path, e.branch)
+    } else {
+      await git(e.repo, 'worktree', 'add', '--no-checkout', '-b', e.branch, e.path, rev)
+    }
     check((await verifyAdmin(e)) === rev, 'branch moved during creation')
     await checkHooks(e.path)
     await git(
@@ -429,7 +468,10 @@ export async function ensureLocalWorktree(ctx: LocalWorktreeContext) {
     )
     await git(e.path, 'read-tree', '-mu', 'HEAD')
     await writeFile(e.registry, e.record, { flag: 'wx', mode: 0o600 })
-    return { ...(await verified(e)), reused: false }
+    const info = await verified(e)
+    check(info.head === rev, 'branch moved during checkout')
+    if (reopening) await unlink(e.retired)
+    return { ...info, reused: false }
   })
 }
 
@@ -578,10 +620,12 @@ async function removable(e: Entry) {
 }
 
 async function verifyRemoval(e: Entry) {
+  check(!(await exists(e.retired)), 'conflicting retirement record')
   const info = await verified(e)
   await removable(e)
   await git(e.repo, 'merge-base', '--is-ancestor', info.head, e.baseRef)
   check((await verifyAdmin(e)) === info.head, 'branch moved during cleanup')
+  return info.head
 }
 
 // Preflight a multi-repository retirement before removing its first checkout.
@@ -602,9 +646,10 @@ export async function removeLocalWorktree(
     'unfinished or referenced task',
   )
   return locked(ctx, false, async (e) => {
-    await verifyRemoval(e)
+    const head = await verifyRemoval(e)
     await git(e.repo, 'worktree', 'remove', '--', e.path)
     check(!(await exists(e.path)) && !(await exists(e.admin)), 'Git did not finish removal')
+    await writeFile(e.retired, retirementRecord(e, head), { flag: 'wx', mode: 0o600 })
     await unlink(e.registry)
     return { removed: true as const, branch: e.branch }
   })

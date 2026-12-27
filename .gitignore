@@ -12,6 +12,10 @@ coverage
 !.env.example
 .env.prod
 
+# Local Windows backups must stay outside release commits.
+/apps/api/.env*.bak
+/apps/runner/**/*.ts.bak
+
 .DS_Store
 *.log
 src/generated
