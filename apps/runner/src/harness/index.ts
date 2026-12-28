@@ -585,6 +585,7 @@ function createAgent(
     ? (modelEffort(spec.teammate.harness, spec.teammate.model, spec.effort) ?? undefined)
     : undefined
   if (onPi && !pi) throw new Error('A turn on Pi needs its setup (instructions, skills, package)')
+  const localTools = localCwd ? localEngineeringTools(spec, HOME, localCwd) : {}
   const harness =
     onPi && pi
       ? createPiHarness({
@@ -620,6 +621,7 @@ function createAgent(
                   !isReadOnlyRole(spec.teammate.instructions)
                     ? ['local_write_baseline', 'local_git_workspace']
                     : []),
+                  ...(localTools.local_create_approved_file ? ['local_create_approved_file'] : []),
                   ...machineToolsInView(spec, machine),
                   ...(chief ? [PROPOSE_TEAM_TOOL] : []),
                   // A pass's ways out, loaded with no tool search before them.
@@ -674,7 +676,7 @@ function createAgent(
           SEARCH_ONLY,
         ),
         ...(spec.git ? repoTools(checkoutRepo) : {}),
-        ...(localCwd ? localEngineeringTools(spec, HOME, localCwd) : {}),
+        ...localTools,
         // Threads it starts at the top, and writes in later; a playbook's run starts none outside it
         // and writes only in its children (the API refuses them too). The chief starts none at the
         // top either: what it hands over goes in a child thread, which reports back when done.
@@ -987,7 +989,8 @@ export const agentKey = (spec: ThreadSpec) =>
     ...(WINDOWS && !CLOUD && (spec.tree || spec.project || spec.private ||
       spec.side || spec.pass || spec.playbook || isReadOnlyRole(spec.teammate?.instructions))
       ? [{ localBinding: [spec.project?.id, spec.tree?.rootId, !!spec.private,
-          !!spec.side, !!spec.pass, !!spec.playbook, isReadOnlyRole(spec.teammate?.instructions)] }]
+          !!spec.side, !!spec.pass, !!spec.playbook, isReadOnlyRole(spec.teammate?.instructions),
+          spec.sessionId, spec.teammate?.id, spec.parent?.id] }]
       : []),
     // The thread's own model (picked in its composer), from the next turn on. Left out when none.
     ...(spec.model ? [{ model: spec.model }] : []),

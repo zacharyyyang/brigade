@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { ThreadSpec } from '@brigade/contracts'
 import { isReadOnlyRole } from './claude-settings.js'
 import { protectBeforeWrite } from './write-protection.js'
+import { approvedFileTool } from './approved-file.js'
 import { rootRepositories } from './local-governance.js'
 import {
   commitLocalWorktree,
@@ -121,6 +122,8 @@ export function localEngineeringTools(
   const project = spec.project?.id
   const root = spec.tree?.rootId
   if (!project || !root || spec.private) return out
+  const creation = approvedFileTool(spec, home)
+  if (creation) out.local_create_approved_file = creation
   out.local_git_workspace = tool({
     description:
       'Local Git for registered project repos. List before use. Existing means reuse the task checkout. Prepare only for authorized isolated work, using the same scope throughout the task. Status checks it. Checkpoint only tested changes with an explicit task grant. No network, merges or deletion.',

@@ -1,7 +1,7 @@
 {
   "name": "brigade",
   "private": true,
-  "version": "0.10.14",
+  "version": "0.10.15",
   "packageManager": "pnpm@10.34.6",
   "engines": {
     "node": ">=24"

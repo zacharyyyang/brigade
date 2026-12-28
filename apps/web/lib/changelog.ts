@@ -30,14 +30,18 @@ export type ChangelogRelease = {
 export const RELEASES: ChangelogRelease[] = [
   {
     slug: '2026-12-28',
-    version: '0.10.14',
-    title: 'Keep existing tasks in their assigned checkouts',
+    version: '0.10.15',
+    title: 'Keep local tasks and new files within their approved scope',
     summary:
       'Local task rules follow the original thread and its children, including resumed conversations.',
     sections: [
       {
-        heading: 'Local Git',
+        heading: 'Improvements',
         items: [
+          {
+            title: 'Create an explicitly approved task file once',
+            text: 'A local operator can bind a new source file to one executor in one task. The runner checks the original directory and verifies the result. Existing files and global configuration remain protected.',
+          },
           {
             title: 'Reuse and verify assigned worktrees',
             text: 'The Windows runner verifies registered checkouts before and after a turn. Read-only teammates keep their permissions. A repository assigned to one task stays out of unrelated task lists.',
