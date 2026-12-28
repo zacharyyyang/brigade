@@ -40,7 +40,10 @@ async function retire() {
     JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readFile(file))),
   )
   phase = 'registration_denied'
-  const entries = catalog.repositories.filter((e) => e.project === digest(projectId))
+  const entries = catalog.repositories.filter(
+    (e) => !e.reuseOnly && e.project === digest(projectId),
+  )
+  if (catalog.tasks?.some((t) => t.root === digest(rootTaskId))) throw new Error(phase)
   for (const { policy } of contexts) {
     const matches = entries.filter(
       (e) => !e.repo.split(/[\\/]/).includes('..') && relative(e.repo, policy.repo) === '',

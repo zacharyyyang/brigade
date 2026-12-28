@@ -29,6 +29,24 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-28',
+    version: '0.10.14',
+    title: 'Keep existing tasks in their assigned checkouts',
+    summary:
+      'Local task rules follow the original thread and its children, including resumed conversations.',
+    sections: [
+      {
+        heading: 'Local Git',
+        items: [
+          {
+            title: 'Reuse and verify assigned worktrees',
+            text: 'The Windows runner verifies registered checkouts before and after a turn. Read-only teammates keep their permissions. A repository assigned to one task stays out of unrelated task lists.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-27',
     version: '0.10.13',
     title: 'Reopen local work on its original branch',

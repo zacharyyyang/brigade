@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { ThreadSpec } from '@brigade/contracts'
 import { isReadOnlyRole } from './claude-settings.js'
 import { protectBeforeWrite } from './write-protection.js'
+import { rootRepositories } from './local-governance.js'
 import {
   commitLocalWorktree,
   ensureLocalWorktree,
@@ -51,7 +52,7 @@ export async function runLocalGit(
   const cfg = catalog.parse(
     JSON.parse(await readFile(join(home, 'local-repositories.json'), 'utf8')),
   )
-  const entries = cfg.repositories.filter((t) => t.project === digest(project))
+  const { entries } = rootRepositories(cfg, root, project)
   const key = digest(root)
   const allowed = (entry: Entry) => entry.commitRoots.includes(key)
   if (op.action === 'list')

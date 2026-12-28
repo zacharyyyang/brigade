@@ -34,10 +34,26 @@ const repository = z
     project: digest,
     existingRoots: z.array(digest),
     commitRoots: z.array(digest),
+    reuseOnly: z.literal(true).optional(),
   })
   .strict()
 export const localRepositoryCatalog = z
-  .object({ version: z.literal(1), repositories: z.array(repository) })
+  .object({
+    version: z.literal(1),
+    repositories: z.array(repository),
+    tasks: z
+      .array(
+        z
+          .object({
+            root: digest,
+            project: digest.nullable(),
+            mode: z.enum(['reuse', 'materials']),
+            names: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/)),
+          })
+          .strict(),
+      )
+      .optional(),
+  })
   .strict()
 
 const exec = promisify(execFile)

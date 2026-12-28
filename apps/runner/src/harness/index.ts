@@ -68,6 +68,7 @@ import { ensureAgentDesktop } from '../agent-desktop.js'
 import { ComputerUseError, computerUseApp, computerUseClient } from '../computer-use.js'
 import { CLOUD, HOME } from '../config.js'
 import { localEngineeringTools } from './local-engineering.js'
+import { beginLocalGovernance } from './local-governance.js'
 import { teammateDesktopExec, teammateKeyboard } from '../desktop.js'
 import { ThreadCredentials, type CredentialRequester } from '../credentials.js'
 import {
@@ -617,7 +618,7 @@ function createAgent(
                   ...ALWAYS_LOADED,
                   ...(localCwd && !spec.pass && !spec.playbook && !spec.side &&
                   !isReadOnlyRole(spec.teammate.instructions)
-                    ? ['local_write_baseline']
+                    ? ['local_write_baseline', 'local_git_workspace']
                     : []),
                   ...machineToolsInView(spec, machine),
                   ...(chief ? [PROPOSE_TEAM_TOOL] : []),
@@ -2332,6 +2333,10 @@ export class HarnessThread {
      */
     | { kind: 'refused'; error: string; model: string | undefined }
   > {
+    let governance: ReturnType<typeof beginLocalGovernance>
+    let governanceError: Error | undefined
+    const governedPrompt = (live: Live, text: string) =>
+      withToolChanges(live, governance ? governance.note + '\n\n' + text : text)
     let attached: Live | undefined
     // A turn before this one waits on nothing now; a turn handed over goes on waiting (attach).
     this.waitingSince = undefined
@@ -2400,6 +2405,16 @@ export class HarnessThread {
     const answerNow = (owing = this.replies.owes()) => {
       if (early || !mayAnswer || signal.aborted || owing || mapper.error || mapper.exhausted)
         return false
+      // This path can also run from a background timer. Fail inside the turn,
+      // never leak an exception out of the timer or emit a success event.
+      if (governanceError) return false
+      try {
+        governance?.verify()
+      } catch (error) {
+        governanceError = new Error(errorMessage(error))
+        stall.abort()
+        return false
+      }
       early = true
       this.drain = { stop: tail, done: new Promise<void>((resolve) => (drained = resolve)) }
       this.completed('stop')
@@ -2435,6 +2450,7 @@ export class HarnessThread {
       if (left > 0) return again(left)
       const since = Math.round((Date.now() - this.waitingSince) / 1000)
       if (this.steeredPending || !answerNow(false)) {
+        if (governanceError) return
         if (!staleTold)
           console.warn(
             `thread ${this.spec.sessionId}: its turn waits on background work that is not running (${since} s), and cannot end yet`,
@@ -2511,6 +2527,8 @@ export class HarnessThread {
       this.spec.teammate.harness === 'antigravity',
     )
     try {
+      if (WINDOWS && !CLOUD && !this.runAs)
+        governance = beginLocalGovernance(HOME, this.spec)
       // Its connector tools changed (an App granted from a ticket the turn waits on, or on the
       // teammate's page between turns), or the thread's effort or model did: the harness stops and
       // resumes with an agent made anew. A new message while a turn is still unfinished
@@ -2588,6 +2606,7 @@ export class HarnessThread {
             if (image) await this.keepImage(image)
           }
         } catch (error) {
+          if (governanceError) throw governanceError
           if (!watch.stalled) throw error
         } finally {
           read()
@@ -2595,6 +2614,7 @@ export class HarnessThread {
           mapper.flush()
         }
         // Stopped for its quiet: the turn fails with why (the catch below shows it).
+        if (governanceError) throw governanceError
         if (watch.stalled) throw new Error(watch.stalled)
       }
       // A stream that may be the turn's last: answered there, the turn completes for everyone
@@ -2671,7 +2691,7 @@ export class HarnessThread {
                   const call = this.approvals.get(input.approvalId)
                   this.approvals.delete(input.approvalId)
                   if (input.approved) approvedAgain = call
-                  return withToolChanges(
+                  return governedPrompt(
                     live,
                     approvalAfterRestart(call, input.approved, input.reason),
                   )
@@ -2681,7 +2701,7 @@ export class HarnessThread {
             : closed && (input.kind === 'answer' || input.kind === 'ticket')
               ? await live.agent.stream({
                   session: live.session,
-                  prompt: withToolChanges(
+                  prompt: governedPrompt(
                     live,
                     answerAfterRestart(
                       input.kind === 'answer'
@@ -2695,7 +2715,7 @@ export class HarnessThread {
                 ? await live.agent
                     .stream({
                       session: live.session,
-                      prompt: withToolChanges(live, say(text!)),
+                      prompt: governedPrompt(live, say(text!)),
                       abortSignal: streamSignal(),
                     })
                     .then((stream) => {
@@ -2779,7 +2799,7 @@ export class HarnessThread {
           (
             await live.agent.stream({
               session: live.session,
-              prompt: withToolChanges(live, ask),
+              prompt: governedPrompt(live, ask),
               abortSignal: streamSignal(),
             })
           ).fullStream,
@@ -2815,6 +2835,7 @@ export class HarnessThread {
         return { kind: 'done', result: { status: 'failed', error: mapper.error } }
       }
       if (signal.aborted) await this.endCommands(live)
+      if (!signal.aborted) governance?.verify()
       this.completed(signal.aborted ? 'interrupted' : mapper.finishReason)
       await this.persist()
       return { kind: 'done', result: { status: 'idle' } }
@@ -3674,6 +3695,7 @@ export class HarnessThread {
               ...claudeSettingsEnv({
                 protectConfig: !CLOUD,
                 protectWrites: !CLOUD,
+                protectWorktrees: WINDOWS && !CLOUD && !this.runAs,
                 readOnly: isReadOnlyRole(this.spec.teammate.instructions),
               }),
               // A shell model's window is Claude Code's to learn here (context-window.ts): without

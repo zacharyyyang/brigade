@@ -101,6 +101,7 @@ export const claudeSettingsEnv = (options?: {
   readOnly?: boolean
   protectConfig?: boolean
   protectWrites?: boolean
+  protectWorktrees?: boolean
 }): Record<string, string> => {
   const extraDeny = [
     ...(options?.protectConfig ? PROTECTED_CONFIG_DENY_RULES : []),
@@ -119,7 +120,15 @@ export const claudeSettingsEnv = (options?: {
     ...CLAUDE_ENV,
     BRIGADE_CLAUDE_SETTINGS: JSON.stringify({
       ...settings,
-      ...(options?.protectWrites && !options.readOnly ? { hooks: claudeWriteHooks() } : {}),
+      ...(options?.protectWorktrees || (options?.protectWrites && !options.readOnly)
+        ? {
+            hooks: claudeWriteHooks(
+              undefined,
+              !!options.protectWorktrees,
+              !!options.protectWrites && !options.readOnly,
+            ),
+          }
+        : {}),
     }),
     ...threadToolsEnv(),
   }
