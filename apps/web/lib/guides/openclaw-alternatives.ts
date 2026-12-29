@@ -24,7 +24,7 @@ Most "OpenClaw alternatives" lists on page one were written in March or April 20
 
 The right alternative depends on the itch. These are the reasons we see over and over, in r/openclaw and in our own inbox:
 
-1. **"It costs too much to run."** Heartbeats, long contexts and retries burn tokens around the clock. And after Anthropic's April 2026 change, a Claude Pro or Max plan stopped covering OpenClaw's own Claude sign-in, so many people moved to pay-per-token.
+1. **"It costs too much to run."** Heartbeats, long contexts and retries burn tokens around the clock. In April 2026 Anthropic stopped letting Claude Pro and Max limits cover OpenClaw, and many people moved to pay-per-token. Anthropic's help center now says third-party apps draw on your plan's limits again, but an always-on agent can use those up quickly.
 2. **"I don't trust it with my accounts."** Malicious skills on ClawHub and tens of thousands of exposed dashboards made headlines in early 2026.
 3. **"Every update breaks something."** It's the most upvoted complaint on r/openclaw.
 4. **"It's heavy."** A full OpenClaw install uses well over a gigabyte of RAM; people want something that runs on a Raspberry Pi.

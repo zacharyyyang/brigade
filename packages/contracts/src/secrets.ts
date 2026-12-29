@@ -336,3 +336,21 @@ const PEM_MAX = 8192
 
 /** The longest text held back: a "word" longer than this goes out masked as it is. */
 const HOLD_MAX = 8192
+
+/**
+ * Vendors may echo part of a credential in errors (Stripe shows a masked key).
+ * Nothing that looks like a key or token leaves the API, even masked.
+ */
+export function redact(text: string) {
+  return (
+    text
+      .replace(/\b(sk|rk|pk|whsec)_(test_|live_)?[A-Za-z0-9*]+/g, '[redacted key]')
+      // Neon API keys, Supabase access tokens and OAuth client secrets.
+      .replace(/\b(napi|sbp|sba)_[A-Za-z0-9]+/g, '[redacted key]')
+      .replace(/\bya29\.[\w-]+/g, '[redacted token]')
+      // Meta user and page tokens.
+      .replace(/\bEA[A-Za-z0-9]{30,}/g, '[redacted token]')
+      .replace(/\b(gh[pousr]_[A-Za-z0-9]+|github_pat_\w+)/g, '[redacted token]')
+      .replace(/\bBearer\s+[\w.*-]+/gi, 'Bearer [redacted]')
+  )
+}

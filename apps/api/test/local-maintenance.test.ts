@@ -13,12 +13,13 @@ test('maintenance defers execution before claim, keeps interrupt and ack availab
   try {
     assert.equal(maintenanceActive(), false)
     writeFileSync(file, 'test', {flag: 'wx'})
-    for (const job of ['schedules','wakeups','goals','missions','chief-pass','merges','held-calls']) assert.ok(parkJob(job))
+    for (const job of ['schedules','wakeups','goals','missions','project-checks','chief-pass','merges','held-calls']) assert.ok(parkJob(job))
     assert.equal(parkJob('cold-events'), false)
     for (const cmd of ['thread.prompt','thread.retry']) assert.throws(() => requireDispatchOpen(cmd), {status:503})
     for (const cmd of ['thread.interrupt','thread.settle']) assert.doesNotThrow(() => requireDispatchOpen(cmd))
     unlinkSync(file)
     assert.equal(parkJob('wakeups'), false)
+    assert.equal(parkJob('project-checks'), false)
     assert.doesNotThrow(() => requireDispatchOpen('thread.prompt'))
   } finally {
     if (prev === undefined) delete process.env.BRIGADE_HOME

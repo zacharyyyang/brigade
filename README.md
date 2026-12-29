@@ -362,6 +362,7 @@ pnpm format       # Prettier
 | Memory                             | [docs/memory.md](docs/memory.md)                   |
 | Skills                             | [docs/skills.md](docs/skills.md)                   |
 | Projects                           | [docs/projects.md](docs/projects.md)               |
+| Project chat (experiment)          | [docs/project-chat.md](docs/project-chat.md)       |
 | Threads teammates start            | [docs/hand-offs.md](docs/hand-offs.md)             |
 | Previews                           | [docs/previews.md](docs/previews.md)               |
 | Email                              | [docs/email.md](docs/email.md)                     |

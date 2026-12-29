@@ -168,7 +168,7 @@ export function FeedbackDialog() {
                   disabled={!text.trim() || files.busy || files.failed || sending}
                 >
                   {sending && <ActivityIndicator label="Sending" />}
-                  Send
+                  <span>Send</span>
                 </Button>
               </div>
             </DialogFooter>

@@ -11,6 +11,7 @@ import {
   refreshCodexLogin,
 } from '../src/codex-usage.js'
 import { bootstrapDir } from '../src/vendor-cli.js'
+import { fakeNativeProgram } from './fixtures/native-program.js'
 
 // The shape of codex-cli 0.163's reply to account/rateLimits/read (GetAccountRateLimitsResponse).
 const REPLY = {
@@ -54,6 +55,9 @@ async function installFixture(t: TestContext, dir: string, script: string) {
     const bin = join(bootstrapDir('codex'), 'node_modules', '@openai', 'codex', 'bin')
     await mkdir(bin, { recursive: true })
     await writeFile(join(bin, 'codex.js'), script, { flag: 'wx' })
+    // The CLI is only considered installed alongside its platform package.
+    await writeFile(join(bin, '..', 'package.json'), '{"name":"@openai/codex"}', { flag: 'wx' })
+    await fakeNativeProgram(bootstrapDir('codex'), '@openai/codex')
     return
   }
   const original = process.env.PATH

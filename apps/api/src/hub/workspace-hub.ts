@@ -9,6 +9,7 @@ import {
   OUTBOX_PROTOCOL,
   SETTLE_PROTOCOL,
   SIDE_CHAT_PROTOCOL,
+  PROJECT_CHAT_PROTOCOL,
   type ApiToBrowser,
   type ApiToRunner,
   type RunnerToApi,
@@ -658,6 +659,12 @@ export class WorkspaceHub {
     // A side chat's (ThreadSpec.side), queued while its computer was away, for a runner too old
     // to run it in its parent's folder from its conversation: it would start afresh elsewhere.
     // It stays pending for one that is updated, as a settle does.
+    if (
+      protocol < PROJECT_CHAT_PROTOCOL &&
+      (('thread' in kept && kept.thread.chat) ||
+        (kept.type === 'thread.queued' && kept.projectQueued))
+    )
+      return
     if (sidesFor(kept) && protocol < SIDE_CHAT_PROTOCOL) return
     // Not where its thread is now: not sent.
     if (!(await asOfNow(computerId, kept))) return
@@ -686,7 +693,7 @@ export class WorkspaceHub {
     // updated one.
     if (
       'thread' in message &&
-      [message.thread, ...(message.type === 'thread.prompt' ? message.then : [])].some((spec) =>
+      [message.thread, ...('then' in message && message.then ? message.then : [])].some((spec) =>
         [spec.account, ...spec.fallbacks].some(
           (a) =>
             (a.provider === 'openrouter' && protocol < OPENROUTER_PROTOCOL) ||
@@ -716,7 +723,9 @@ export class WorkspaceHub {
     if (this.runners.get(computerId) !== conn) return
     this.touch(computerId)
     this.send(conn, whole)
-    if (orderedThread(kept)) {
+    // Recovery can send a batch during hello, before flushQueue runs
+    // and before this connection can process its acknowledgement.
+    if (orderedThread(kept) || (kept.type === 'thread.retry' && kept.projectInputs?.length)) {
       const sent = this.sentOn.get(conn) ?? new Set<string>()
       this.sentOn.set(conn, sent.add(kept.commandId))
       // The oldest goes: a connection that lasts days would otherwise keep every one.
@@ -1379,6 +1388,6 @@ export const connectionId = () => randomUUID()
 /** A command for a side chat (ThreadSpec.side): its thread's spec, or a later responder's, says so. */
 export const sidesFor = (message: DurableCommand) =>
   'thread' in message &&
-  [message.thread, ...(message.type === 'thread.prompt' ? message.then : [])].some(
+  [message.thread, ...('then' in message && message.then ? message.then : [])].some(
     (spec) => !!spec.side,
   )

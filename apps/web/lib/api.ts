@@ -27,6 +27,7 @@ import type {
   PlaybookHomeLine,
   PlaybookPromotionPayload,
   ChiefDecisionView,
+  ChatPause,
   GoalView,
   PullReview,
   ResumeUsagePausedResult,
@@ -686,6 +687,10 @@ export type ThreadSummary = {
   /** Where it runs: the workspace computer, or a member's own machine. */
   computer: { kind: string; name: string }
   projectId: string | null
+  /** The project it is the chat of (docs/project-chat.md), of the member who started it. */
+  chatOfProjectId?: string | null
+  /** What started it: a person's own thread can go to their project chat. */
+  origin?: 'member' | 'trigger' | 'schedule' | 'child'
   createdAt: string
   /** People's messages after the first, and the teammates' answers. */
   replies: number
@@ -873,8 +878,15 @@ export type Thread = Omit<ThreadSummary, 'teammates' | 'replies' | 'lastReplyAt'
   schedule: { id: string; title: string } | null
   /** The thread it was started from: it reports there, and is shown there rather than in the sidebar. */
   parent: { id: string; title: string } | null
+  /** A project's chat: why its threads' news is held, while it is. */
+  chatPause?: ChatPause | null
   /** Other threads its report wakes too (follow_thread), oldest first. */
   followers: { id: string; title: string }[]
+  /**
+   * Threads whose reports wake this one, oldest first; `every`: each report, not only the next.
+   * An older API sends none.
+   */
+  following?: { id: string; title: string; every: boolean }[]
   /** Its child threads, newest first. */
   children: ThreadChild[]
   /**
@@ -1443,6 +1455,8 @@ export type Ticket = {
     decidedInBulk?: boolean
     /** Brigade proposes a playbook's action act on its own: its owner, an owner or an admin decides. */
     playbookPromotion?: PlaybookPromotionPayload
+    /** What a task of a project's chat waits on its owner for (docs/project-chat.md). */
+    projectTask?: { id: string; goal: string }
     source?: 'harness'
     toolName?: string
     /** A harness ticket's teammate, and what it asks: a question's or a ticket's asks. */
@@ -1702,6 +1716,8 @@ export function waitsOn(t: Ticket, me: Me) {
   if (t.status !== 'open' || t.session?.archivedAt || t.session?.laterAt) return false
   const admin = isAdmin(me)
   const starter = t.session?.startedByMemberId === me.memberId
+  // What a project's chat asks its own member: nobody else can answer it.
+  if (t.payload.projectTask) return starter
   // A skill shapes what every teammate does, and a playbook acts alone: an admin's call.
   // So does a trigger: outside events would start work on someone's accounts.
   if (

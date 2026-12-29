@@ -202,7 +202,7 @@ export function AppearanceSection() {
               className="flex size-full min-h-24 flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
             >
               {busy === 'import' ? <ActivityIndicator /> : <Plus className="size-4" />}
-              Import
+              <span>Import</span>
             </button>
           </div>
         </div>

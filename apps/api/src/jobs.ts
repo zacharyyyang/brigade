@@ -25,6 +25,7 @@ import { dueMail, mailMinute, retryMail, sweepMail } from './mail/jobs.js'
 import { processMail } from './mail/inbound.js'
 import { sweep as sweepNotifications } from './notifications.js'
 import { noteFailure } from './ops/failures.js'
+import { checkProjects, dueChecks } from './project-checks.js'
 import { sweepPreviewMachines } from './preview-machines.js'
 import { advanceMerges, dueMerges } from './pull-requests.js'
 import { redeliverFailed } from './routes/github-webhook.js'
@@ -81,6 +82,12 @@ export const JOBS = {
     every: 60,
     due: (now) => dueActions(now),
     run: (key, now) => runDueActions(ws(key), now),
+  },
+  // Project chats whose open work nobody moves: their lead is woken (src/project-checks.ts).
+  'project-checks': {
+    every: 600,
+    due: dueChecks,
+    run: (key, now) => checkProjects(ws(key), now),
   },
   // Chief's daily pass for the members who have it on, in their morning (src/chief-pass.ts).
   'chief-pass': { every: 60, due: duePasses, run: (key, now) => runDuePasses(ws(key), now) },

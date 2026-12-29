@@ -245,6 +245,20 @@ Done on 2026-10-29:
   (`unsharedSubschemas`) before its harness gets it, since Claude Code's bridge turns schemas
   into zod and reads a `$ref` as any value. A runner that does not ask gets them whole.
 
+Done on 2026-12-28, after two answers of 2.3 MB from a connected App reset a hub:
+
+- an App's answer past 1 M characters goes through storage (`src/large-answers.ts`,
+  ANSWERS_PROTOCOL): the MCP client writes it to the thread's bucket folder in parts, as it
+  arrives, looking only at whose answer it is and whether it is an error (`rpc-scan.ts`),
+  `connector.result` says where it is (`stored`), and the runner fetches the
+  parts (`GET /runner/answers/<thread>/<id>/<part>`), reads the answer and removes them. An answer
+  past 64 M characters is refused. Brigade's own connectors (Gmail, GitHub…) still read what the
+  provider sends in the hub; only their output goes this way. Where no runner waits for the answer
+  (a goal's measure, an app of the library) or it is an older one, it is read whole, up to 16 M.
+- a tool's output past 256 K characters stays out of its event (`apps/runner/src/event-files.ts`):
+  the runner masks it, uploads it as a text file of the thread, and the event keeps its start and
+  the file's name (`largeOutputNote`), which the dashboard links to.
+
 To do:
 
 1. **Alert on resets.** Alert when the `Api` object restarts outside a deploy: the cron's

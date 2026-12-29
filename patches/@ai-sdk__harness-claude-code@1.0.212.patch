@@ -1,5 +1,5 @@
 diff --git a/dist/bridge/index.mjs b/dist/bridge/index.mjs
-index 9ea98c5..1daa520 100644
+index 9ea98c50..1daa520d 100644
 --- a/dist/bridge/index.mjs
 +++ b/dist/bridge/index.mjs
 @@ -1,12 +1,23 @@
@@ -29,10 +29,10 @@ index 9ea98c5..1daa520 100644
  import { isDeepStrictEqual } from "node:util";
  import { z } from "zod/v4";
  //#region ../harness/dist/bridge/index.js
-@@ -436,3 +447,52 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+@@ -435,6 +446,55 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+ 	"on"
  ]);
--const WS_OPEN = 1;
-+const WS_OPEN = 1;
+ const WS_OPEN = 1;
 +// Brigade: a single ordered stream per turn. Each path-based append would
 +// close the log and retrigger on-close scanning for every batch on Windows.
 +function openBridgeEventLog(path, fail) {
@@ -83,7 +83,12 @@ index 9ea98c5..1daa520 100644
 +	}
 +}
  async function runBridge(options) {
-@@ -474,27 +534,17 @@ async function runBridge(options) {
+ 	const { bridgeType, bridgeStateDir, onStart, onStop, onDestroy } = options;
+ 	const teardownGraceMs = options.turnTeardownGraceMs ?? 1e4;
+@@ -471,33 +531,23 @@ async function runBridge(options) {
+ 	const envDebugEnabled = ENV_TRUTHY.has((env.HARNESS_DEBUG ?? "").toLowerCase());
+ 	let seqCounter = 0;
+ 	let eventLog = [];
 -	let diskBuffer = "";
 -	let flushPromise = null;
 -	const flushEventsToDisk = async () => {
@@ -103,14 +108,6 @@ index 9ea98c5..1daa520 100644
 -			flushPromise = null;
 -			if (diskBuffer.length > 0) scheduleEventFlush();
 -		});
--	};
--	const flushPendingEventsToDisk = async () => {
--		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
--		let inFlight = flushPromise;
--		while (inFlight) {
--			await inFlight;
--			inFlight = flushPromise;
--		}
 +	let eventFile;
 +	let eventFileError;
 +	let eventFileMessage;
@@ -121,157 +118,201 @@ index 9ea98c5..1daa520 100644
 +		rawStderrWrite(eventFileMessage + "\n");
 +		sendControl(activeSocket, { type: "error", error: { message: eventFileMessage } });
 +		turnAbort?.abort(error);
-+	};
+ 	};
 +	const failEventFile = (error) => failBridgeFile(error, "events");
-+	const flushPendingEventsToDisk = async () => {
+ 	const flushPendingEventsToDisk = async () => {
+-		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
+-		let inFlight = flushPromise;
+-		while (inFlight) {
+-			await inFlight;
+-			inFlight = flushPromise;
+-		}
 +		const file = eventFile;
 +		if (!file) return;
 +		await file.close();
 +		if (eventFile === file) eventFile = void 0;
-@@ -515,10 +565,13 @@ async function runBridge(options) {
+ 	};
+ 	if (env.BRIDGE_REPLAY_FROM_DISK === "1" && existsSync(eventLogPath)) try {
+ 		eventLog = readFileSync(eventLogPath, "utf8").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => ({
+@@ -512,24 +562,33 @@ async function runBridge(options) {
+ 	const pendingToolResults = /* @__PURE__ */ new Map();
+ 	const bufferedToolResults = [];
+ 	const pendingToolApprovals = /* @__PURE__ */ new Map();
 -	const writeBridgeMeta = async (state) => {
--		try {
++	const writeBridgeMeta = (state) => {
+ 		try {
 -			await writeFile(bridgeMetaPath, JSON.stringify({
--				type: bridgeType,
--				port: currentBoundPort,
--				state,
--				pid
++			publishBridgeMeta(bridgeMetaPath, {
+ 				type: bridgeType,
+ 				port: currentBoundPort,
+ 				state,
+ 				pid
 -			}));
 -		} catch {}
--	};
-+	const writeBridgeMeta = (state) => {
-+		try {
-+			publishBridgeMeta(bridgeMetaPath, {
-+				type: bridgeType,
-+				port: currentBoundPort,
-+				state,
-+				pid
 +			});
 +		} catch (error) {
 +			currentTurnState = "done";
 +			failBridgeFile(error, "state");
 +		}
-+	};
-@@ -527,6 +580,12 @@ async function runBridge(options) {
+ 	};
+ 	const writeStartConfig = async (start) => {
+ 		try {
 -			const serialized = JSON.stringify(start);
--			await writeFile(startConfigPath, serialized);
--			if (!existsSync(rerunStartConfigPath)) await writeFile(rerunStartConfigPath, serialized);
--		} catch {}
--	};
--	const emit = (event) => {
 +			// Brigade: without the host's tools (6 MB on a workspace computer, at each turn): nothing reads them back.
 +			const serialized = JSON.stringify(start.tools ? {
 +				...start,
 +				tools: start.tools.length
 +			} : start);
-+			await writeFile(startConfigPath, serialized);
-+			if (!existsSync(rerunStartConfigPath)) await writeFile(rerunStartConfigPath, serialized);
-+		} catch {}
-+	};
-+	const emit = (event) => {
+ 			await writeFile(startConfigPath, serialized);
+ 			if (!existsSync(rerunStartConfigPath)) await writeFile(rerunStartConfigPath, serialized);
+ 		} catch {}
+ 	};
+ 	const emit = (event) => {
 +		if (eventFileError) throw eventFileError;
 +		if (!eventFile) throw new Error("Bridge event outside an active turn.");
-@@ -542,2 +601,1 @@ async function runBridge(options) {
+ 		const seq = ++seqCounter;
+ 		const line = JSON.stringify({
+ 			...event,
+@@ -539,8 +598,7 @@ async function runBridge(options) {
+ 			seq,
+ 			line
+ 		});
 -		diskBuffer += `${line}\n`;
 -		scheduleEventFlush();
 +		eventFile.write(line);
-@@ -576,1 +634,1 @@ async function runBridge(options) {
+ 		if (activeSocket?.readyState === WS_OPEN) try {
+ 			activeSocket.send(line);
+ 		} catch {}
+@@ -573,7 +631,7 @@ async function runBridge(options) {
+ 			message: input.message ?? "bridge error",
+ 			error: input.error
+ 		});
 -		emit({
 +		if (eventFile && !eventFileError) emit({
-@@ -611,1 +669,5 @@ async function runBridge(options) {
--			case "start": {
-+			case "start": {
+ 			type: "error",
+ 			error: serialiseError(input.error)
+ 		});
+@@ -609,6 +667,10 @@ async function runBridge(options) {
+ 	const handleInbound = async (msg, ws) => {
+ 		switch (msg.type) {
+ 			case "start": {
 +				if (eventFileError) {
 +					sendControl(ws, { type: "error", error: { message: eventFileMessage } });
 +					return;
 +				}
-@@ -637,3 +699,1 @@ async function runBridge(options) {
--				eventLog = [];
+ 				const startId = msg.startId;
+ 				if (startId != null) {
+ 					if (startId === lastStartId) return;
+@@ -635,8 +697,6 @@ async function runBridge(options) {
+ 				const firstTurn = isFirstTurn;
+ 				isFirstTurn = false;
+ 				eventLog = [];
 -				diskBuffer = "";
 -				writeFile(eventLogPath, "").catch(() => {});
-+				eventLog = [];
-@@ -651,3 +711,8 @@ async function runBridge(options) {
+ 				turnAbort = new AbortController();
+ 				currentTurnState = "running";
+ 				writeStartConfig(msg);
+@@ -648,9 +708,14 @@ async function runBridge(options) {
+ 					subsystems: startDebug?.subsystems ?? parseEnvList(env.HARNESS_DEBUG_SUBSYSTEMS)
+ 				};
+ 				if (debugConfig.enabled) installConsoleCapture();
 -				const userMessages = createBridgeUserMessageQueue({ respond: emit });
--				const turn = {
--					emit,
 +				let accepting = true;
 +				const forThisTurn = (forward) => bindBridgeEvent(
 +					() => activeTurn === thisTurn && accepting, writeErrorToStderr, forward
 +				);
 +				const emitForTurn = forThisTurn(emit);
 +				const userMessages = createBridgeUserMessageQueue({ respond: emitForTurn });
-+				const turn = {
+ 				const turn = {
+-					emit,
 +					emit: emitForTurn,
-@@ -674,1 +739,1 @@ async function runBridge(options) {
+ 					requestToolResult: (requestInput) => {
+ 						const request = typeof requestInput === "string" ? { toolCallId: requestInput } : requestInput;
+ 						const bufferedIndex = bufferedToolResults.findIndex((buffered) => buffered.toolCallId === request.toolCallId || request.matches?.(buffered.result) === true);
+@@ -671,7 +736,7 @@ async function runBridge(options) {
+ 					bridgeLog: (input) => {
+ 						const level = input.level ?? "debug";
+ 						if (!shouldEmitDebugEvent(level, input.subsystem)) return;
 -						emit({
 +						emitForTurn({
-@@ -684,17 +749,26 @@ async function runBridge(options) {
+ 							type: "debug-event",
+ 							level,
+ 							subsystem: input.subsystem,
+@@ -681,23 +746,32 @@ async function runBridge(options) {
+ 						});
+ 					},
+ 					emitWarning,
 -					emitError
--				};
--				currentUserMessages = userMessages;
--				try {
--					await onStart(msg, turn);
--				} catch (err) {
--					emitError({
--						error: err,
--						message: "bridge turn failed"
--					});
--				} finally {
--					userMessages.close();
--					if (currentUserMessages === userMessages) currentUserMessages = void 0;
--					if (activeTurn === thisTurn) {
--						activeTurn = void 0;
--						currentTurnState = "waiting";
--						writeBridgeMeta("waiting");
 +					emitError: forThisTurn(emitError)
-+				};
-+				currentUserMessages = userMessages;
-+				try {
+ 				};
+ 				currentUserMessages = userMessages;
+ 				try {
+-					await onStart(msg, turn);
 +					if (eventFile) await flushPendingEventsToDisk();
 +					if (eventFileError) throw eventFileError;
 +					if (activeTurn !== thisTurn || currentTurnState === "done") return;
 +					eventFile = openBridgeEventLog(eventLogPath, failEventFile);
 +					await eventFile.opened;
 +					if (activeTurn === thisTurn && currentTurnState !== "done" && !turn.abortSignal.aborted) await onStart(msg, turn);
-+				} catch (err) {
+ 				} catch (err) {
+-					emitError({
 +					if (err !== eventFileError) turn.emitError({
-+						error: err,
-+						message: "bridge turn failed"
-+					});
-+				} finally {
-+					userMessages.close();
-+					if (currentUserMessages === userMessages) currentUserMessages = void 0;
+ 						error: err,
+ 						message: "bridge turn failed"
+ 					});
+ 				} finally {
+ 					userMessages.close();
+ 					if (currentUserMessages === userMessages) currentUserMessages = void 0;
 +					accepting = false;
 +					if (activeTurn === thisTurn) await flushPendingEventsToDisk();
-+					if (activeTurn === thisTurn) {
-+						activeTurn = void 0;
+ 					if (activeTurn === thisTurn) {
+ 						activeTurn = void 0;
+-						currentTurnState = "waiting";
+-						writeBridgeMeta("waiting");
 +						if (currentTurnState !== "done") {
 +							currentTurnState = "waiting";
 +							writeBridgeMeta("waiting");
 +						}
-@@ -787,1 +861,2 @@ async function runBridge(options) {
--	writeBridgeMeta("init");
-+	writeBridgeMeta("init");
+ 						clearHostDisconnectTimer();
+ 					}
+ 					turnFinished();
+@@ -785,6 +859,7 @@ async function runBridge(options) {
+ 		}
+ 	};
+ 	writeBridgeMeta("init");
 +	if (eventFileError) throw new Error(eventFileMessage);
-@@ -797,2 +872,2 @@ async function runBridge(options) {
+ 	const wss = new WebSocketServer({
+ 		port: bridgeWsPort,
+ 		host: "0.0.0.0"
+@@ -794,8 +869,8 @@ async function runBridge(options) {
+ 			options.onExit();
+ 			return;
+ 		}
 -		wss.close(() => process.exit(0));
 -		setTimeout(() => process.exit(0), 1e3).unref();
 +		wss.close(() => process.exit(eventFileError ? 1 : 0));
 +		setTimeout(() => process.exit(eventFileError ? 1 : 0), 1e3).unref();
-@@ -821,1 +896,5 @@ async function runBridge(options) {
--		writeBridgeMeta("waiting");
-+		writeBridgeMeta("waiting");
+ 	};
+ 	const drainThenExit = (ws, code, reason) => {
+ 		const start = Date.now();
+@@ -819,6 +894,10 @@ async function runBridge(options) {
+ 		currentBoundPort = typeof addr === "object" && addr ? addr.port : 0;
+ 		currentTurnState = "waiting";
+ 		writeBridgeMeta("waiting");
 +		if (eventFileError) {
 +			wss.close();
 +			return;
 +		}
-@@ -892,2 +971,3 @@ async function runBridge(options) {
--	return {
--		port: currentBoundPort,
+ 		stdout.write(JSON.stringify({
+ 			type: "bridge-ready",
+ 			port: currentBoundPort
+@@ -889,11 +968,13 @@ async function runBridge(options) {
+ 		wss.once("listening", resolve);
+ 		wss.once("error", reject);
+ 	});
 +	if (eventFileError) throw new Error(eventFileMessage);
-+	return {
-+		port: currentBoundPort,
-@@ -894,3 +974,4 @@ async function runBridge(options) {
+ 	return {
+ 		port: currentBoundPort,
 -		close: () => new Promise((resolve) => {
 -			wss.close(() => resolve());
 -		})
@@ -279,6 +320,9 @@ index 9ea98c5..1daa520 100644
 +			await flushPendingEventsToDisk();
 +			await new Promise((resolve) => wss.close(resolve));
 +		}
+ 	};
+ }
+ function sendControl(socket, message) {
 @@ -1417,6 +1498,8 @@ function handleStreamEvent({ event, message, state, send, toCommonName, toHostTo
  			id: block.id,
  			delta: event.delta.partial_json
@@ -1484,7 +1528,7 @@ index 9ea98c5..1daa520 100644
  	});
  }
 diff --git a/dist/bridge/package.json b/dist/bridge/package.json
-index 9038f07..a52da6b 100644
+index 9038f075fcd52f914501677f2d2d83ad8a4461ac..572307307b8200e73fefd4698b3e28f483aca0ed 100644
 --- a/dist/bridge/package.json
 +++ b/dist/bridge/package.json
 @@ -4,8 +4,8 @@
@@ -1493,13 +1537,13 @@ index 9038f07..a52da6b 100644
    "dependencies": {
 -    "@anthropic-ai/claude-agent-sdk": "0.3.332",
 -    "@anthropic-ai/claude-code": "2.1.332",
-+    "@anthropic-ai/claude-agent-sdk": "0.3.341",
-+    "@anthropic-ai/claude-code": "2.1.341",
++    "@anthropic-ai/claude-agent-sdk": "0.3.354",
++    "@anthropic-ai/claude-code": "2.1.354",
      "@modelcontextprotocol/sdk": "1.32.2",
      "ws": "8.21.0",
      "zod": "4.6.7"
 diff --git a/dist/bridge/pnpm-lockfile.yaml b/dist/bridge/pnpm-lockfile.yaml
-index 581040d..d495e73 100644
+index 581040df519b9e83caa32a43a88c28453a4c9d07..987bc46a4b13c1c913f062c41abfcb5ddb36ac18 100644
 --- a/dist/bridge/pnpm-lockfile.yaml
 +++ b/dist/bridge/pnpm-lockfile.yaml
 @@ -9,11 +9,11 @@ importers:
@@ -1508,84 +1552,84 @@ index 581040d..d495e73 100644
        '@anthropic-ai/claude-agent-sdk':
 -        specifier: 0.3.332
 -        version: 0.3.332(@anthropic-ai/sdk@0.97.1(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
-+        specifier: 0.3.341
-+        version: 0.3.341(@anthropic-ai/sdk@0.97.1(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
++        specifier: 0.3.354
++        version: 0.3.354(@anthropic-ai/sdk@0.97.1(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
        '@anthropic-ai/claude-code':
 -        specifier: 2.1.332
 -        version: 2.1.332
-+        specifier: 2.1.341
-+        version: 2.1.341
++        specifier: 2.1.354
++        version: 2.1.354
        '@modelcontextprotocol/sdk':
          specifier: 1.32.2
          version: 1.32.2(zod@4.6.7)
-@@ -26,104 +26,104 @@ importers:
+@@ -26,105 +26,105 @@ importers:
  
  packages:
  
 -  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.332':
 -    resolution: {integrity: sha512-EFqYJyg1zpgQM3NxfOsOLCi2ktm8uYwgSR1DP9D6Z/InlQ0KSBbWAXL/s11itvLTAj6Pn15VeFtNJS7Ehw4xpg==}
-+  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.341':
-+    resolution: {integrity: sha512-xzdnjz29WjJ1CU2i7RC+CPD1bc2nATAm1nh1hSt+nRJCAFVlf/L9dmdqecDcuAvne0K2jEi1fCoD1adKdPZbfA==}
++  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.354':
++    resolution: {integrity: sha512-wk7N+gGWy1ffNljaoHDk6VVg+xypvHz9mzkL7xy23hv6Ihs3cGQOpxGV4Gy0lwUqhKaMtLRrIuTC6QtNHhVkCg==}
      cpu: [arm64]
      os: [darwin]
  
 -  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.332':
 -    resolution: {integrity: sha512-vHanIaflUZ5OGgkefYjLjUBfQfiduETCqFlnpvh3DjelEdpphDkBvVmYnPLgH1Lx/eAQBLbIwR8z0qry30u8Dw==}
-+  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.341':
-+    resolution: {integrity: sha512-uaMBwPYFIiRCYeiIaolBzhT5SasTlkyY8Hq+zGpSBAA/ldwWmHzfgGjmDpQB+Kd8Syk5aRD6BEcL+syYb6YD5A==}
++  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.354':
++    resolution: {integrity: sha512-AnSG2VDpYaln3RvUsIUnSxd1iyqhGTw5qqrjRWZE+6Dr4crwUN1kWs257Ms3q18Rm5CZPUsLsvMiV/YdOaQROw==}
      cpu: [x64]
      os: [darwin]
  
 -  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.332':
 -    resolution: {integrity: sha512-dlt1/pFZ4PNTsmSa/cS3m/DD4D17c5S7LEtlD0I8Ue4jbTIdYaNZOIUOYulhy9iD4Eoa47rWfP9L8MkmCrCMUg==}
-+  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.341':
-+    resolution: {integrity: sha512-J1e+hvtVhjlmQA4Qo/JBitSJE9+C+M0IrdENMBDO6aXLScZIfVPNUTHxycG0y9gC99ndTsBjLg8h3+y77OeuHg==}
++  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.354':
++    resolution: {integrity: sha512-y8TI9C+SwNGHyRB3Qu5zl7ZYVywEI2MvZ5vIMU9Z10ouHe1myv53xULm6S0Gx2nBL45uDm2HnSJnuFllOf7Bfw==}
      cpu: [arm64]
      os: [linux]
      libc: [musl]
  
 -  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.332':
 -    resolution: {integrity: sha512-sFApHjuWc+1+1cPoEvC9OpSKv+1LxWQJisjgGK2zIVXE+tBGYSodbsVvhLfLHFKc3pWEnqm90QqUqEQ+v+5vWA==}
-+  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.341':
-+    resolution: {integrity: sha512-Pj2ntKiZLCmIDHeppt8syvGvOEAGpVA3Us3T1AGgzX/gz/LYmBmMfs4buCVoK0+CKWv8kxTvMWfFYamVEkHFXg==}
++  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.354':
++    resolution: {integrity: sha512-Jf20shB1/oHkBsJxtcLTNuQuHt70Fs6qiOXZNt7AaEII2V6Yiws4s2ImpP6BeuAqSi6AGtMcVbdfAwKps3qjhQ==}
      cpu: [arm64]
      os: [linux]
      libc: [glibc]
  
 -  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.332':
 -    resolution: {integrity: sha512-weDfrdbgQVDuIKjk4kMoQA2x+/FPCpWno/5a9tDKeYg+jbqjIhlpvfvniteEjViL7GVf/U3SfTrjHljylsvSSg==}
-+  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.341':
-+    resolution: {integrity: sha512-SCXiZmPb2gY1x/e6mdfwZJfEKO/enbzxVYdXORopsnoOzqka0l2psscvNykgeP1oVF1jqcyGV42vJqjZZBB/7g==}
++  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.354':
++    resolution: {integrity: sha512-v/H/kO83tvpiTSFxfboDSGDXUmZWmVANSrurmtl6htG/sgZb+B+ARYWVLOOsYYC98Flae6/H2oSYh9pd+PRG9w==}
      cpu: [x64]
      os: [linux]
      libc: [musl]
  
 -  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.332':
 -    resolution: {integrity: sha512-jcy9+qHfZp8chlyAzugVCDSVoMv3lNIrDxuWo8ukM2SkZWJn0pr4K8sXhJIKbUIvbGrZhZeY5E68zPHNfpv6Sw==}
-+  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.341':
-+    resolution: {integrity: sha512-7gEHGizE/TRsx8PBGa3IPx0ix+ClA57l/dBkz1SPRvJHsvTZE5ShvmGuyro2uHxgjh3nNZn2/BK4Y+LvwaOdfA==}
++  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.354':
++    resolution: {integrity: sha512-Dv0LNd5ZGu7gWVYJfYfEvtZjcem+LZMc729cNMt3HazWuWOXDqkyTQ/j87IGvnTmf1CCe8P6T8AN1CRTREClcA==}
      cpu: [x64]
      os: [linux]
      libc: [glibc]
  
 -  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.332':
 -    resolution: {integrity: sha512-FWzNarl2AiOzNlF6FQZRFMN1t75elEdDsgVfrB+yIlMZeoMZG9OhFv38oWfgcVbZe4Hv+sR0VEQ5aYRtFDh0AQ==}
-+  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.341':
-+    resolution: {integrity: sha512-z3ONvvWfg4uaSPe5CcKNCniHmVFm0NGSq8qHUnU79F/Ttai+ix8Ulf/cOkXc/e/Djz3C9UHscBSd7a9KpKN0iA==}
++  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.354':
++    resolution: {integrity: sha512-yFTNZfFXyfBL35i9FXCGcNt0qM9SFn3Tr8n5W9x0WLFLzkW01uKY3Gzua1xYjNaMxP2fwlPDV8QwMRcKd3eIhw==}
      cpu: [arm64]
      os: [win32]
  
 -  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.332':
 -    resolution: {integrity: sha512-UgAe9yBXZJU3km8SY2/jRetE16HpPtWhEcfmQscS4PQFwqGvKHbpUjIZ6J917gAKA8jpJ2PRtDNpDHvCcgrOqg==}
-+  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.341':
-+    resolution: {integrity: sha512-LGc6CqAV49LhmV0BV/SexiuL8CQ0p+vSgytQnHsQm1W+hCbtK/n6UnW3R9oc+48h11tg2ssZEgiY94YvgcwyFw==}
++  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.354':
++    resolution: {integrity: sha512-GXK/g8HwsoCE/Hf8I3tzsgkxWW4h8izS6FE2VH+qesuVJzNT6JicEahGpE+ukP5dROIsFJFBQFmI+MExmR378g==}
      cpu: [x64]
      os: [win32]
  
 -  '@anthropic-ai/claude-agent-sdk@0.3.332':
 -    resolution: {integrity: sha512-N0ejnrTLMNJYXkvhdmLEy8QSfjym2ljJCkUBCrLKesYNGgqooi8zHDHawNsi+An6zav/ImPnpi27sbRsRjfcOw==}
-+  '@anthropic-ai/claude-agent-sdk@0.3.341':
-+    resolution: {integrity: sha512-9GtZkaI4F8a9l9PwbpVuVge9APCz60EfLYSHCeVH8QaBq9WYtvPlLRasBFqTrD7MetGCnQQgf0uuHCaFA0n4nA==}
++  '@anthropic-ai/claude-agent-sdk@0.3.354':
++    resolution: {integrity: sha512-9lk05vJUrtQyb0O/iGxMuKXc6gOdb0oeqO1VJ5KlahWN9gez7NziMxHI4ktzptQLwPZ2GknYTCNRd4CC4BWeKg==}
      engines: {node: '>=18.14.0'}
      peerDependencies:
        '@anthropic-ai/sdk': '>=0.93.0'
@@ -1594,109 +1638,111 @@ index 581040d..d495e73 100644
  
 -  '@anthropic-ai/claude-code-darwin-arm64@2.1.332':
 -    resolution: {integrity: sha512-L/F5mypyB7SK59cesiAqGv1bVNd+8xTn0LF5kV6EGL6UMhofVJMFlokhDRoxNzANNC5i/5JdzfJyDOKUbZObiA==}
-+  '@anthropic-ai/claude-code-darwin-arm64@2.1.341':
-+    resolution: {integrity: sha512-GD85X0Ok676b5huiVFvZlZxnSDbyxBDRpczzcfHn4zU/zAqTLVPkEQQEBGa4CQhpCVgjP1Ph/WiO36WoH9Tm0A==}
++  '@anthropic-ai/claude-code-darwin-arm64@2.1.354':
++    resolution: {integrity: sha512-ssJKq5FuFMEhszkBsV61YFcT0slAqs6cpok9pzAVDIyW4V1lEFy+nnPfIxhXETD2DwMPHw7SexmAIRKNro++yQ==}
      cpu: [arm64]
      os: [darwin]
  
 -  '@anthropic-ai/claude-code-darwin-x64@2.1.332':
 -    resolution: {integrity: sha512-i0GV2ejBOeHMXs+XPCd1IaJj1GV3VdZl8hiQD6hLMR/N7f4Nt8q4Edj1GYJCKXPLJa/zsE9Uv6r9rZ/ldVFQPQ==}
-+  '@anthropic-ai/claude-code-darwin-x64@2.1.341':
-+    resolution: {integrity: sha512-iihM+QFXyzPxS4WS3EeOQRcRpfO/rG5+8uK+f5kjfBNPt9jcWM5KdrCXQjw3lvnr+iUddaxXv4jpdg0+uLecpg==}
++  '@anthropic-ai/claude-code-darwin-x64@2.1.354':
++    resolution: {integrity: sha512-TTAWcs9aGo/vL7mjM75ELcvUOLmTyKEyKbjQmjtr54JV+WjKPGyJc7OqA379L3xiUmXVJIRaz4+/n4sTfeTqyQ==}
      cpu: [x64]
      os: [darwin]
  
 -  '@anthropic-ai/claude-code-linux-arm64-musl@2.1.332':
 -    resolution: {integrity: sha512-jdjkkJLfAQ9M1HbT05tZHQpGNZUEPUebYwW/xpiMypZddB0lNlHlB9mXfOVV/UUPO0JCghj1NSQjxhhJc4L4CA==}
-+  '@anthropic-ai/claude-code-linux-arm64-musl@2.1.341':
-+    resolution: {integrity: sha512-JcyO99TSCBC68bVWs7dQERtUb8Yr/4heIapi6b3Eipc5a32etXe23vbIfWrwwpssG9OHqiKeK+XFEqoHJJat2g==}
++  '@anthropic-ai/claude-code-linux-arm64-musl@2.1.354':
++    resolution: {integrity: sha512-BZemWV5BaBaN/cKThLIedYpVbmg+l5iAWZZQnalLNnHo9Nu3HNra8DRaEIX3m/FN8jwOiBELvS5NbxqP05pxLA==}
      cpu: [arm64]
      os: [linux]
      libc: [musl]
  
 -  '@anthropic-ai/claude-code-linux-arm64@2.1.332':
 -    resolution: {integrity: sha512-BlHNEtK38KBPWU31F4lUSS9sHclCyfWbThT1CErvxxH8+XcljYLZlQwdyXBkTD62rw1TgfE1u1a+quMWS0NSJg==}
-+  '@anthropic-ai/claude-code-linux-arm64@2.1.341':
-+    resolution: {integrity: sha512-NPTA9Fa1+z/uz3c859xvzwo+fPKyCNjl+vejxG14E01yBLXAsRhS6zPTXSH1tYDD+r1d8ump92A0D/0OyMhwIA==}
++  '@anthropic-ai/claude-code-linux-arm64@2.1.354':
++    resolution: {integrity: sha512-7NuhmtpsLy/A4SAg7MU1StPMSjnu20Ax1tB3Y22a1rinZR9bh2xl58eqotU8hltbcrQfrhvHkeUa0tfPl0TL4A==}
      cpu: [arm64]
      os: [linux]
      libc: [glibc]
  
 -  '@anthropic-ai/claude-code-linux-x64-musl@2.1.332':
 -    resolution: {integrity: sha512-QoQzwipnqRAdBKDAJNJ2Qvl37G6x8nCugfOQa+nuMcGIRgGEOLeWoq3pTLMQRScL37estAQBGH9ygR3WFVbIfw==}
-+  '@anthropic-ai/claude-code-linux-x64-musl@2.1.341':
-+    resolution: {integrity: sha512-yeKRTCO5HVUKV+YiDyLNIreQqSHXCwMhTczhUpjTy0um2npYBpBDSUbLYEo+s9UMXVO9wevrDWirRhIEM6wXTA==}
++  '@anthropic-ai/claude-code-linux-x64-musl@2.1.354':
++    resolution: {integrity: sha512-ABWSe5mD22csZpf7r87d0tJYDZDwphMLr1RqFzJgLdqtJk+7pnq3FO8dmB2bZKIpW9gbm/hJA0y/SZ+5rRb/WA==}
      cpu: [x64]
      os: [linux]
      libc: [musl]
  
 -  '@anthropic-ai/claude-code-linux-x64@2.1.332':
 -    resolution: {integrity: sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw==}
-+  '@anthropic-ai/claude-code-linux-x64@2.1.341':
-+    resolution: {integrity: sha512-/RFy7Mpgfj+RNDr8u8FAIYMvC/utAAmJHJ5fvMIi6lkOr7WRV7i+AnbqChSvqWhRfC2kvo7e/nPIKXx1aDB6zQ==}
++  '@anthropic-ai/claude-code-linux-x64@2.1.354':
++    resolution: {integrity: sha512-+e00FMo3DM/JLED7xUdhsT7DGKgzGuCuFQ4TsRxb0OqI2YJUKj2t6T4xUln5WAm3LEb9EMXOGCgA2hiUfhMDzQ==}
      cpu: [x64]
      os: [linux]
      libc: [glibc]
  
 -  '@anthropic-ai/claude-code-win32-arm64@2.1.332':
 -    resolution: {integrity: sha512-rd2vER0bvylh1FHmXH/xC0SjoSF6RCsP+ezmDPR6qJLn+Mm4qfmBNC2JYfAH6KmrYq6u0O8m8YL/R95yAMgNvA==}
-+  '@anthropic-ai/claude-code-win32-arm64@2.1.341':
-+    resolution: {integrity: sha512-5s0XdXU9aSvIyMgbnfZQPoZaGWz3kFm3mUh+q+5h0ycBIEOlTTT5hoirUfSh614RBcHQcpWZRhrpdYDYtWKEgg==}
++  '@anthropic-ai/claude-code-win32-arm64@2.1.354':
++    resolution: {integrity: sha512-ekn2Ni4huU8nalrAu5Zsap6mnvs3G6SQ7CgF69vPWcouCbkp7vaZvWWIOw07Ik2Qkq6sa6UqPNOSe8pltR026Q==}
      cpu: [arm64]
      os: [win32]
  
 -  '@anthropic-ai/claude-code-win32-x64@2.1.332':
 -    resolution: {integrity: sha512-BqPm3Fqw8LqRooC8QZUVAfaepl+jNb7JV1yp1atCyoU6kpm1CZ7z/6+IUHsrD8ljq/K2yb13obMw0mo3BA5dzw==}
-+  '@anthropic-ai/claude-code-win32-x64@2.1.341':
-+    resolution: {integrity: sha512-qWl2anupdHJEU7930NOtF96LQjFTfJaAfUdlMnTi0Q2d8WVfGMz7rnxQuhccfBsosFvMRh84Bcg0IH1o7++EhQ==}
++  '@anthropic-ai/claude-code-win32-x64@2.1.354':
++    resolution: {integrity: sha512-X+y1l/wcy1xKjwT8hQmXp2zsD4BbX2wOSrJkopQ8Iodc7mvrf+RNM7Iqhtw5qT8PjMfYfnnmjtfTgyoP35owbw==}
      cpu: [x64]
      os: [win32]
  
 -  '@anthropic-ai/claude-code@2.1.332':
 -    resolution: {integrity: sha512-tvSh6bLvEbd97APD31AnojOrRC3AmcRj5R8sF8QIQitu3x2ucOb1kKmTkGDw41kjva+CGJfpkt+wYouk6yv56Q==}
-+  '@anthropic-ai/claude-code@2.1.341':
-+    resolution: {integrity: sha512-hriJ3ic2O/lNIIDIinwfpTqazQENt6HDN0cCPbo9Hz2ckrNshp3A6gCoiq8zjFGfzFZvfLVSTJw2NWZBr9TAcQ==}
-     engines: {node: '>=22.0.0'}
+-    engines: {node: '>=22.0.0'}
++  '@anthropic-ai/claude-code@2.1.354':
++    resolution: {integrity: sha512-dAmxxACA5GCdVTKSOaCAVYEQE6Ni7rDi9eDGBHdIIP0psf/d4u3IobnpmMTINtMmbu6Svkn4My8G01H5PjhOGA==}
++    engines: {node: '>=18.0.0'}
      hasBin: true
  
+   '@anthropic-ai/sdk@0.97.1':
 @@ -540,79 +540,79 @@ packages:
  
  snapshots:
  
 -  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.332':
-+  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.341':
++  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.354':
      optional: true
  
 -  '@anthropic-ai/claude-agent-sdk@0.3.332(@anthropic-ai/sdk@0.97.1(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
-+  '@anthropic-ai/claude-agent-sdk@0.3.341(@anthropic-ai/sdk@0.97.1(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
++  '@anthropic-ai/claude-agent-sdk@0.3.354(@anthropic-ai/sdk@0.97.1(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
      dependencies:
        '@anthropic-ai/sdk': 0.97.1(zod@4.6.7)
        '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
@@ -1712,48 +1758,48 @@ index 581040d..d495e73 100644
 -      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.332
 -
 -  '@anthropic-ai/claude-code-darwin-arm64@2.1.332':
-+      '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-darwin-x64': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-linux-arm64': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-linux-x64': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.341
-+      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.341
++      '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-darwin-x64': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-linux-arm64': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-linux-x64': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.354
++      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.354
 +
-+  '@anthropic-ai/claude-code-darwin-arm64@2.1.341':
++  '@anthropic-ai/claude-code-darwin-arm64@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-darwin-x64@2.1.332':
-+  '@anthropic-ai/claude-code-darwin-x64@2.1.341':
++  '@anthropic-ai/claude-code-darwin-x64@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-linux-arm64-musl@2.1.332':
-+  '@anthropic-ai/claude-code-linux-arm64-musl@2.1.341':
++  '@anthropic-ai/claude-code-linux-arm64-musl@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-linux-arm64@2.1.332':
-+  '@anthropic-ai/claude-code-linux-arm64@2.1.341':
++  '@anthropic-ai/claude-code-linux-arm64@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-linux-x64-musl@2.1.332':
-+  '@anthropic-ai/claude-code-linux-x64-musl@2.1.341':
++  '@anthropic-ai/claude-code-linux-x64-musl@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-linux-x64@2.1.332':
-+  '@anthropic-ai/claude-code-linux-x64@2.1.341':
++  '@anthropic-ai/claude-code-linux-x64@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-win32-arm64@2.1.332':
-+  '@anthropic-ai/claude-code-win32-arm64@2.1.341':
++  '@anthropic-ai/claude-code-win32-arm64@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code-win32-x64@2.1.332':
-+  '@anthropic-ai/claude-code-win32-x64@2.1.341':
++  '@anthropic-ai/claude-code-win32-x64@2.1.354':
      optional: true
  
 -  '@anthropic-ai/claude-code@2.1.332':
-+  '@anthropic-ai/claude-code@2.1.341':
++  '@anthropic-ai/claude-code@2.1.354':
      optionalDependencies:
 -      '@anthropic-ai/claude-code-darwin-arm64': 2.1.332
 -      '@anthropic-ai/claude-code-darwin-x64': 2.1.332
@@ -1763,14 +1809,14 @@ index 581040d..d495e73 100644
 -      '@anthropic-ai/claude-code-linux-x64-musl': 2.1.332
 -      '@anthropic-ai/claude-code-win32-arm64': 2.1.332
 -      '@anthropic-ai/claude-code-win32-x64': 2.1.332
-+      '@anthropic-ai/claude-code-darwin-arm64': 2.1.341
-+      '@anthropic-ai/claude-code-darwin-x64': 2.1.341
-+      '@anthropic-ai/claude-code-linux-arm64': 2.1.341
-+      '@anthropic-ai/claude-code-linux-arm64-musl': 2.1.341
-+      '@anthropic-ai/claude-code-linux-x64': 2.1.341
-+      '@anthropic-ai/claude-code-linux-x64-musl': 2.1.341
-+      '@anthropic-ai/claude-code-win32-arm64': 2.1.341
-+      '@anthropic-ai/claude-code-win32-x64': 2.1.341
++      '@anthropic-ai/claude-code-darwin-arm64': 2.1.354
++      '@anthropic-ai/claude-code-darwin-x64': 2.1.354
++      '@anthropic-ai/claude-code-linux-arm64': 2.1.354
++      '@anthropic-ai/claude-code-linux-arm64-musl': 2.1.354
++      '@anthropic-ai/claude-code-linux-x64': 2.1.354
++      '@anthropic-ai/claude-code-linux-x64-musl': 2.1.354
++      '@anthropic-ai/claude-code-win32-arm64': 2.1.354
++      '@anthropic-ai/claude-code-win32-x64': 2.1.354
  
    '@anthropic-ai/sdk@0.97.1(zod@4.6.7)':
      dependencies:
@@ -1795,7 +1841,7 @@ index 581040d..d495e73 100644
  
    ajv@8.20.0:
 diff --git a/dist/index.js b/dist/index.js
-index dfb7f02..70cae1f 100644
+index dfb7f02985b440e7e11432e12a4fb9868bde2727..5840d46351f085592c035c27b50d2dc46ad4c557 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -5,6 +5,7 @@ import { generateId, isRecord, safeParseJSON, tool } from "@ai-sdk/provider-util
@@ -1806,7 +1852,17 @@ index dfb7f02..70cae1f 100644
  import { readFileSync } from "node:fs";
  import { homedir } from "node:os";
  import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-@@ -313,6 +314,7 @@ const skillOverridesSchema = z.record(z.string(), z.enum([
+@@ -28,6 +29,9 @@ async function getClaudeCodeBootstrap() {
+ 	cachedBootstrap = {
+ 		harnessId: "claude-code",
+ 		bootstrapDir: CLAUDE_CODE_BOOTSTRAP_DIR,
++		// Brigade: whose native program must be there for the install to count (applyBootstrapRecipe in
++		// the harness). Not part of the recipe's identity.
++		nativePackages: ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"],
+ 		files: [
+ 			{
+ 				path: `${CLAUDE_CODE_BOOTSTRAP_DIR}/package.json`,
+@@ -313,6 +317,7 @@ const skillOverridesSchema = z.record(z.string(), z.enum([
  const startMessageSchema = harnessV1BridgeStartBaseSchema.extend({
  	prompt: harnessPromptContentSchema,
  	readableSkillRoots: z.array(z.string()).optional(),
@@ -1814,7 +1870,7 @@ index dfb7f02..70cae1f 100644
  	instructions: z.string().optional(),
  	thinking: thinkingSchema,
  	effort: z.enum([
-@@ -350,6 +352,25 @@ const VERSION = "1.0.212";
+@@ -350,6 +355,25 @@ const VERSION = "1.0.212";
  //#endregion
  //#region src/claude-code-harness.ts
  /**
@@ -1840,7 +1896,7 @@ index dfb7f02..70cae1f 100644
  * Value to use in User-Agent and `x-client-app` headers.
  */
  const CLAUDE_CODE_CLIENT_APP = `ai-sdk-harness-claude-code/${VERSION}`;
-@@ -1101,10 +1122,14 @@ function createClaudeCode(settings = {}) {
+@@ -1101,10 +1125,14 @@ function createClaudeCode(settings = {}) {
  					portEndpointOverride: settings.portEndpoint
  				});
  				const attachChannel = new SandboxChannel({
@@ -1855,7 +1911,7 @@ index dfb7f02..70cae1f 100644
  						onHello
  					}),
  					outboundSchema: outboundMessageSchema,
-@@ -1161,12 +1186,11 @@ function createClaudeCode(settings = {}) {
+@@ -1161,12 +1189,11 @@ function createClaudeCode(settings = {}) {
  					turnStartTimeoutMs: settings.turnStartTimeoutMs ?? 12e4
  				});
  			} catch {
@@ -1873,7 +1929,7 @@ index dfb7f02..70cae1f 100644
  			}
  			let respawnStrategy = isResume ? "rerun" : void 0;
  			if (coords && isContinue) {
-@@ -1314,6 +1338,22 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1314,6 +1341,22 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  	let stopPromise;
  	let pendingResumeFlag = continueOnFirstPrompt;
  	let lastClaudeSessionId = resumeSessionId;
@@ -1896,7 +1952,7 @@ index dfb7f02..70cae1f 100644
  	let activeStartId = startId;
  	const wireTurn = (turnOpts) => {
  		activeStartId = turnOpts.startId;
-@@ -1361,6 +1401,8 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1361,6 +1404,8 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  		const settleError = (err) => {
  			if (isSettled) return;
  			isSettled = true;
@@ -1905,7 +1961,7 @@ index dfb7f02..70cae1f 100644
  			clearPendingStart();
  			userMessageSubmitter?.close(err);
  			for (const u of unsubs) u();
-@@ -1435,6 +1477,8 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1435,6 +1480,8 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  			if (!belongsToTurn(msg)) return;
  			const metadata = msg.harnessMetadata?.["claude-code"]?.sessionId;
  			if (typeof metadata === "string" && metadata.length > 0) lastClaudeSessionId = metadata;
@@ -1914,7 +1970,7 @@ index dfb7f02..70cae1f 100644
  			forward(msg);
  			settleSuccess();
  		}));
-@@ -1511,12 +1555,16 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1511,12 +1558,16 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  			}
  		};
  	};
@@ -1932,7 +1988,7 @@ index dfb7f02..70cae1f 100644
  			sandbox,
  			homePath: sandboxHomeDir,
  			skillsDir: ".claude/skills",
-@@ -1525,7 +1573,7 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1525,7 +1576,7 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  			invalidSkillNameMessage: ({ name }) => `Invalid Claude Code skill name: ${name}`,
  			invalidSkillFilePathMessage: ({ skillName, filePath }) => `Invalid Claude Code skill file path for ${skillName}: ${filePath}`,
  			trailingNewline: true
@@ -1941,7 +1997,7 @@ index dfb7f02..70cae1f 100644
  		return wireTurn({
  			emit: turnOpts.emit,
  			abortSignal: turnOpts.abortSignal,
-@@ -1544,11 +1592,7 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1544,11 +1595,7 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  			const startMessage = {
  				type: "start",
  				prompt: extractHarnessPromptContent({ prompt: promptOpts.prompt }),
@@ -1954,7 +2010,7 @@ index dfb7f02..70cae1f 100644
  				...promptOpts.responseFormat == null ? {} : { responseFormat: promptOpts.responseFormat },
  				...promptOpts.instructions ? { instructions: promptOpts.instructions } : {},
  				model: promptOpts.model,
-@@ -1592,11 +1636,7 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
+@@ -1592,11 +1639,7 @@ function createSession({ sessionId, channel, startId, finishListenerAttachment,
  				sendStart({
  					type: "start",
  					prompt: "Continue.",

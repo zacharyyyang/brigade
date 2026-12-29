@@ -66,7 +66,7 @@ The software is free either way. What you pay for is:
 
 ### Using your Claude plan
 
-This is where many setups break, so it deserves its own section. In April 2026 Anthropic stopped letting Claude Pro and Max limits cover third-party agents like OpenClaw, then announced a separate credit for them in May, then paused that change in June. The rules moved several times, so check Anthropic's help center before you build on them.
+This is where many setups break, so it deserves its own section. In April 2026 Anthropic stopped letting Claude Pro and Max limits cover third-party agents like OpenClaw, then announced a separate credit for them in May, then paused that change in June. Its help center now says third-party apps draw on your plan's limits. The rules moved several times, so check Anthropic's help center before you build on them.
 
 What each project says today:
 

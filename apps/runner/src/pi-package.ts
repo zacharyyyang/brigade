@@ -19,6 +19,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { movableInstall } from './windows.js'
 
 const run = promisify(execFile)
 
@@ -105,6 +106,7 @@ async function install(manifestDir: string, dir: string, deadlineMs: number) {
         '--frozen-lockfile',
         '--prod',
         '--ignore-workspace',
+        ...movableInstall(),
         // No dependency's install script runs (pnpm 10's default too): Pi needs none.
         '--ignore-scripts',
         // Not `silent`: pnpm prints its errors only through the reporter (to stdout), so a failed
@@ -159,7 +161,8 @@ export function loadPi(
       await install(manifestDir, dir, options.deadlineMs ?? PI_INSTALL_DEADLINE_MS)
       entry = await entryIn(dir)
     }
-    if (!entry) throw new Error('Pi was installed, but its package is missing')
+    if (!entry)
+      throw new Error('Pi was installed, but its package is missing once moved into place')
     return (await import(pathToFileURL(entry).href)) as PiPackage
   })()
   if (custom) return load

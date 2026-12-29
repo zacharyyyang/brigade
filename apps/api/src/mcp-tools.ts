@@ -182,7 +182,13 @@ export async function mcpOperation(
     ),
     target: (input) => server.target?.(tool.name, complete(input)) ?? targetOf(input),
     run: async (ctx, input) =>
-      callMcpTool(ctx.fetch, server, tool.name, complete(await linked(ctx, input))),
+      callMcpTool(
+        ctx.fetch,
+        server,
+        tool.name,
+        complete(await linked(ctx, input)),
+        ctx.storeAnswer,
+      ),
   })
 }
 

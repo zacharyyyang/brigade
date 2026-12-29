@@ -65,6 +65,31 @@ test('new and continued assignments keep evidence in the tool event and the API 
   }
 })
 
+test('project handoffs preserve request IDs and the local rework plan together', async () => {
+  const sent: Parameters<ScheduleCaller>[0][] = []
+  const send: ScheduleCaller = async (call) => sent.push(call)
+  const tools = startedThreadTools(send, { chat: true, top: false, playbook: false })
+  assert.equal(tools.start_thread, undefined)
+  const start = childTools(send, { child: false, chat: true, tree: { level: 0, rootId: 'lead' } })
+  const requestIds = [3, 7]
+  await start.start_child!.execute!(
+    { title: 'Import', instructions: 'Check the header.', requestIds, rework },
+    opts,
+  )
+  await tools.message_thread!.execute!(
+    { threadId: 'child', text: 'Check again.', requestIds, rework },
+    opts,
+  )
+  assert.equal(sent.length, 2)
+  for (const [index, call] of sent.entries()) {
+    const op = ScheduleOperation.parse(call.operation)
+    assert.ok(op.name === 'start_child' || op.name === 'message_thread')
+    assert.equal(op.name, index === 0 ? 'start_child' : 'message_thread')
+    assert.deepEqual(op.requestIds, requestIds)
+    assert.deepEqual(op.rework, rework)
+  }
+})
+
 test('ordinary child messages carry no invented evidence', async () => {
   const input = { threadId: 'child', text: 'Thanks.' }
   for (const playbook of [false, true]) {

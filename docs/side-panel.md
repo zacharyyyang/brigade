@@ -101,7 +101,7 @@ question while the thread keeps working.
 - **Mention in thread** puts the side chat's mention in the thread's composer, for the next message: the
   thread's teammate reads the side chat itself, as any mentioned thread. No summary is made.
 - **Trash** deletes the side chat for good. **×** only closes the tab: the side chat stays,
-  listed in Details. Deleting one that looked unused raced its first message (accepted, or held
+  listed in Details once a message was sent in it. Deleting one that looked unused raced its first message (accepted, or held
   by a cap, between the check and the delete, and lost with it), so nothing is deleted there.
   Instead, "Side chat" takes up one this member opened and never used (idle, no event, no
   ticket, no command for its computer) and has no tab open on (the dashboard sends those, `open`)
@@ -111,6 +111,7 @@ question while the thread keeps working.
   are known (`sideChatsKept`).
 - **Where they are listed.** Not in the sidebar, nor in the thread's sub-threads or Tree: in
   `Thread.sideChats` and the "Side chats" section of the thread's Details, which opens one as a tab.
+  Details leaves out those never used (`used` false): "Side chat" in the + menu opens them again.
   They go when the thread is deleted. Their tickets flag the thread at the top (`rootId`), as a
   sub-thread's do.
 - **Never a report.** A side chat has a parent but never reports to it nor wakes it, and `report`

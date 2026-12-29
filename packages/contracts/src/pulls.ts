@@ -207,11 +207,23 @@ export const mergedMessage = (pull: { repository: string; number: number }) =>
   'was asked here, declare this thread done (a line on what was delivered); else say in a line ' +
   'what remains.'
 
+/**
+ * What a merge brings to a project's chat (docs/project-chat.md), whose lead goes on with the
+ * project: its own pull request, or that of one of its threads.
+ */
+export const chatMergedMessage = (
+  pull: { repository: string; number: number },
+  thread?: { id: string; title: string },
+) =>
+  `Pull request #${pull.number} in ${pull.repository} was merged. ` +
+  (thread ? `It came from your thread “${thread.title}” (${thread.id}). ` : '') +
+  'Check what it finishes, record it on its task, and start what it unblocks.'
+
 const MERGED = /^Pull request #(\d+) in (\S+) was merged(?: by [^\n]+)?\./
 
 /**
  * The pull request a merge's line (its thread note, "… was merged by Ada.") or its wake-up
- * (mergedMessage) tells about; null for any other text.
+ * (mergedMessage, chatMergedMessage) tells about; null for any other text.
  */
 export function mergedPull(text: string): { repository: string; number: number } | null {
   const m = MERGED.exec(text)

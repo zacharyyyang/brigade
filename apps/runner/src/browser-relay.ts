@@ -31,6 +31,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { isHostBridgeDenied, isHostBridgeInitMethod } from './browser-policy.js'
 import { chromeLog, chromeLogErrors } from './chrome-log.js'
 import { serveMcpLazily } from './lazy-mcp.js'
+import { PAGES_SUFFIX, trackPages } from './thread-pages.js'
 
 type Message = {
   id?: number
@@ -52,6 +53,8 @@ if (mode === 'direct' && (!chromePort || !tabsFile || !cli)) {
 }
 /** Tabs of threads idle this long are closed. */
 const STALE_MS = 24 * 3600_000
+/** Their addresses stay longer: a person may take control days after the thread asked them to. */
+const PAGES_KEEP_MS = 30 * 24 * 3600_000
 /** How long a connection waits for the browser to start. */
 const START_MS = 45_000
 
@@ -111,8 +114,10 @@ type RelayOptions = {
 
 function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {}) {
   const owned = new Set(readTabs(tabsFile!)) // target ids this thread opened, across turns
-  const sessions = new Set<string>() // protocol sessions attached to those targets
+  const sessions = new Map<string, string>() // protocol session attached to one of those -> target id
+  const pages = trackPages(tabsFile!) // their addresses, for when the browser is gone
   const methods = new Map<number, string>() // client request id -> method
+  const closes = new Map<number, string>() // client request id -> the tab it closes
   let creating = 0 // createTarget requests in flight
   let held: Message[] = [] // upstream messages held until they can be attributed
 
@@ -139,6 +144,9 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
     if (m.id !== undefined) {
       const method = methods.get(m.id)
       methods.delete(m.id)
+      const closed = closes.get(m.id)
+      closes.delete(m.id)
+      if (closed && !m.error) pages.forget(closed)
       if (method === 'Target.getTargets' && m.result?.targetInfos)
         m.result.targetInfos = m.result.targetInfos.filter(
           (t: { type: string; targetId: string; openerId?: string }) =>
@@ -152,7 +160,8 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
     switch (m.method) {
       case 'Target.attachedToTarget':
         if (m.sessionId || isOurs(p.targetInfo)) {
-          sessions.add(p.sessionId)
+          sessions.set(p.sessionId, p.targetInfo?.targetId)
+          if (p.targetInfo?.type === 'page') pages.at(p.targetInfo.targetId, p.targetInfo.url)
           return toClient(m)
         }
         // Another thread's tab, auto-attached to this connection: let it run, and let go of it.
@@ -168,7 +177,12 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
         })
         return
       case 'Target.detachedFromTarget':
-        if (!sessions.delete(p.sessionId)) return
+        {
+          // How a closed tab shows here: Playwright does not ask for targetDestroyed.
+          const target = sessions.get(p.sessionId)
+          if (!sessions.delete(p.sessionId)) return
+          if (target && ![...sessions.values()].includes(target)) pages.closed(target)
+        }
         return toClient(m)
       case 'Target.targetCreated':
       case 'Target.targetInfoChanged':
@@ -176,7 +190,20 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
         return isOurs(p.targetInfo ?? p) ? toClient(m) : undefined
       case 'Target.targetDestroyed':
         if (!owned.delete(p.targetId)) return
+        pages.closed(p.targetId)
         return toClient(m)
+      case 'Page.frameNavigated': {
+        const target = m.sessionId && sessions.get(m.sessionId)
+        if (target && owned.has(target) && !p.frame?.parentId)
+          pages.at(target, `${p.frame?.url}${p.frame?.urlFragment ?? ''}`)
+        return toClient(m)
+      }
+      case 'Page.navigatedWithinDocument': {
+        // A page's main frame has its target's id.
+        const target = m.sessionId && sessions.get(m.sessionId)
+        if (target && owned.has(target) && p.frameId === target) pages.at(target, p.url)
+        return toClient(m)
+      }
       default:
         return toClient(m)
     }
@@ -221,6 +248,8 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
       return deny('No such target')
     if (m.id !== undefined && m.method) methods.set(m.id, m.method)
     if (m.method === 'Target.createTarget') creating++
+    if (m.method === 'Target.closeTarget' && m.id !== undefined && target) closes.set(m.id, target)
+    if (m.method === 'Page.bringToFront' && m.sessionId) pages.front(sessions.get(m.sessionId)!)
     toUpstream(m)
   }
 
@@ -261,8 +290,14 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
   client.on('message', onClientMessage)
 
   // The thread's tabs stay open for its next turn.
-  client.on('close', () => upstream.close())
-  upstream.on('close', () => client.close())
+  client.on('close', () => {
+    pages.left()
+    upstream.close()
+  })
+  upstream.on('close', () => {
+    pages.browserGone()
+    client.close()
+  })
   client.on('error', () => client.close())
   upstream.on('error', () => client.close())
   return onClientMessage
@@ -271,6 +306,11 @@ function relay(client: WebSocket, upstream: WebSocket, options: RelayOptions = {
 /** Close the tabs of this teammate's threads that have been idle for a day. */
 async function closeStaleTabs() {
   const dir = dirname(tabsFile!)
+  for (const name of readdirSync(dir)) {
+    const file = join(dir, name)
+    if (name.endsWith(PAGES_SUFFIX) && Date.now() - statSync(file).mtimeMs > PAGES_KEEP_MS)
+      rmSync(file, { force: true })
+  }
   const stale = readdirSync(dir)
     .map((name) => join(dir, name))
     .filter((file) => file !== tabsFile && file.endsWith('.json'))

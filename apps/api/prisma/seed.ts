@@ -29,6 +29,7 @@ await prisma.featureFlag.createMany({
     { key: 'missions', everyone: true, note: 'Local development' },
     { key: 'antigravity_harness', everyone: true, note: 'Local development' },
     { key: 'shared_browsers', everyone: true, note: 'Local development' },
+    { key: 'project_chat', everyone: true, note: 'Local development' },
   ],
   skipDuplicates: true,
 })
@@ -68,6 +69,8 @@ if (accounts === emails.length && organized && erinOrganized) {
     await (await import('./seed-inbox.js')).seedInbox()
   // So came its missions (docs/missions.md): added once to a sample without them.
   await (await import('./seed-missions.js')).seedMissions()
+  // And its project chat (docs/project-chat.md).
+  await (await import('./seed-project-chat.js')).seedProjectChat()
   await prisma.$disconnect()
   process.exit(0)
 }
@@ -103,6 +106,7 @@ const { seedNewWorkspace } = await import('./seed-new-workspace.js')
 await seedNewWorkspace({ id: users.erin.id, email: DEV_USERS.erin.email })
 await (await import('./seed-inbox.js')).seedInbox()
 await (await import('./seed-missions.js')).seedMissions()
+await (await import('./seed-project-chat.js')).seedProjectChat()
 
 await prisma.$disconnect()
 // Library saves leave timers for runners; none listen here.

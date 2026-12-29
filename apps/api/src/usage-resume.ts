@@ -19,7 +19,7 @@ import {
   type ResumeUsagePausedResult,
 } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
-import { isShared, mayManage, mayWrite, usableBy } from './account-sharing.js'
+import { isShared, mayManage, mayWrite, memberMayWrite, usableBy } from './account-sharing.js'
 import { audit } from './audit.js'
 import { prisma, scoped, type ScopedDb } from './db.js'
 import { hubs } from './hub.js'
@@ -96,6 +96,7 @@ export async function pausedCountsByAccount(
   const paused = await db.session.findMany({
     where: {
       status: 'paused',
+      chatPause: null,
       archivedAt: null,
       controlledByMemberId: null,
       tickets: { some: { type: 'usage_limit', status: 'open' } },
@@ -103,6 +104,7 @@ export async function pausedCountsByAccount(
     select: {
       id: true,
       startedByMemberId: true,
+      chatOfProjectId: true,
       othersMayPrompt: true,
       computer: { select: { kind: true } },
       teammate: { select: { harness: true, model: true } },
@@ -198,6 +200,7 @@ export async function resumeUsagePaused(
   const candidates = await db.session.findMany({
     where: {
       status: 'paused',
+      chatPause: null,
       archivedAt: null,
       controlledByMemberId: null,
       tickets: { some: { type: 'usage_limit', status: 'open' } },
@@ -206,6 +209,7 @@ export async function resumeUsagePaused(
     select: {
       id: true,
       startedByMemberId: true,
+      chatOfProjectId: true,
       othersMayPrompt: true,
       computer: { select: { id: true, kind: true } },
       teammate: { select: { harness: true, model: true } },
@@ -255,6 +259,7 @@ export async function resumeUsagePaused(
     if (resumed === 0) {
       try {
         const loaded = await loadThread(db, candidate.id)
+        if (loaded.chatOfProjectId && loaded.chatPause) continue
         await doRetry(db, scope, loaded, scope.memberId)
         resumed++
       } catch (error) {
@@ -343,6 +348,7 @@ export async function runStaggeredUsageResume(
     where: {
       id: key.sessionId,
       status: 'paused',
+      chatPause: null,
       archivedAt: null,
       controlledByMemberId: null,
       tickets: { some: { type: 'usage_limit', status: 'open' } },
@@ -354,6 +360,13 @@ export async function runStaggeredUsageResume(
   const doRetry = deps.retry ?? retryThread
   try {
     const loaded = await loadThread(db, key.sessionId)
+    if (
+      loaded.chatOfProjectId &&
+      (loaded.chatPause ||
+        loaded.startedByMemberId !== key.memberId ||
+        !(await memberMayWrite(loaded, key.memberId)))
+    )
+      return 'skipped'
     await doRetry(db, scope, loaded, key.memberId)
     return 'resumed'
   } catch (error) {

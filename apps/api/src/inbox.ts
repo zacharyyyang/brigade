@@ -370,6 +370,7 @@ const include = {
       teammateId: true,
       projectId: true,
       startedByMemberId: true,
+      chatOfProjectId: true,
       othersMayPrompt: true,
       status: true,
       computer: { select: { kind: true } },

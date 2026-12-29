@@ -61,6 +61,9 @@ import {
   EFFORTS,
   type Effort,
   scheduleModelIds,
+  CHAT_THREADS_AT_WORK,
+  END_TURN_TOOL,
+  MESSAGE_USER_TOOL,
 } from '@brigade/contracts'
 import { ComputerUseError, Line, type RequestOptions } from '../computer-use.js'
 import type { AppInput } from './desktop-tools.js'
@@ -956,6 +959,54 @@ export const answerMessageTool = tool({
     return { shown: true, next: 'Shown under their message. Go on with the work.' }
   },
 })
+
+/**
+ * A project chat's lead (docs/project-chat.md), in a turn no person's message started: what it tells
+ * the person, which EventMapper records as its message, or that there is nothing to tell them. All
+ * else it writes in such a turn folds away.
+ */
+export const chatTools: Record<string, Tool> = {
+  [MESSAGE_USER_TOOL]: tool({
+    description:
+      'Tell the person something in a turn their message did not start (their project’s threads’ news, a ' +
+      'wake-up): the only thing they read of it. A result they wait for, a problem, a choice only they can ' +
+      'make: the point first, in a few lines, with links. Once a turn at most. In a turn their message ' +
+      'started, just reply.',
+    inputSchema: jsonSchema<{ text: string }>({
+      type: 'object',
+      properties: {
+        text: {
+          type: 'string',
+          description: 'Your message, in Markdown, as you would write it to them',
+        },
+      },
+      required: ['text'],
+    }),
+    execute: async (input) => {
+      if (!answerText(input)) throw new Error('Give your message as text')
+      return {
+        shown: true,
+        next: 'Shown to them. Finish what remains, then end your turn without repeating it.',
+      }
+    },
+  }),
+  [END_TURN_TOOL]: tool({
+    description:
+      'End a turn the person’s message did not start with nothing to tell them: it folds away and notifies ' +
+      'nobody. Call it last, then write nothing more.',
+    inputSchema: jsonSchema<{ reason: string }>({
+      type: 'object',
+      properties: {
+        reason: {
+          type: 'string',
+          description: 'What you did, in a few words, e.g. "Sent the review back for two fixes"',
+        },
+      },
+      required: ['reason'],
+    }),
+    execute: async () => ({ ended: true, next: 'Write nothing more.' }),
+  }),
+}
 
 /** The chief's proposal of teammates, shown as a card a person edits and accepts. */
 export const proposeTeamTool = tool({
@@ -2059,14 +2110,15 @@ const reworkSchema: JSONSchema7 = {
  */
 export function startedThreadTools(
   call: ScheduleCaller,
-  options: { playbook: boolean; top?: boolean },
+  options: { playbook: boolean; top?: boolean; chat?: boolean },
 ): Record<string, Tool> {
   const message = (description: string, threadId: string) =>
     tool({
       description,
-      inputSchema: jsonSchema<{ threadId: string; text: string; rework?: ReworkPlan }>({
+      inputSchema: jsonSchema<{ threadId: string; text: string; rework?: ReworkPlan; requestIds?: number[] }>({
         type: 'object',
         properties: {
+          ...(options.chat ? { requestIds: requestIdsField } : {}),
           threadId: { type: 'string', description: threadId },
           text: { type: 'string', description: 'The message, in Markdown' },
           rework: reworkSchema,
@@ -2080,13 +2132,14 @@ export function startedThreadTools(
             threadId: input.threadId,
             text: input.text,
             ...(input.rework !== undefined ? { rework: input.rework } : {}),
+            ...(options.chat && input.requestIds ? { requestIds: input.requestIds } : {}),
           },
           toolCallId,
           toolName: 'message_thread',
           input,
         }),
     })
-  if (options.playbook)
+  if (options.playbook || options.chat)
     return {
       message_thread: message(
         'Write in one of your child threads (threadId, from list_children), which carries on and reports to you ' +
@@ -3284,11 +3337,35 @@ export function reviewTools(call: ScheduleCaller): Record<string, Tool> {
  * thread may follow another (follow_thread, `follow`): any it may write in where the tree is said, a
  * playbook's run another run's child. They go through the schedule calls; the API checks each.
  */
+const requestIdsField = {
+  type: 'array',
+  items: { type: 'integer' },
+  minItems: 1,
+  maxItems: 8,
+  description:
+    'Owner messages from project_requests for this work only. Include new clarifications on follow-ups. Never treat a quote as approval.',
+} as const
+const expectedField = {
+  type: 'string',
+  description: 'Verifiable result expected, up to 500 characters.',
+} as const
+const dependsField = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'Task IDs in this chat. Each must have a verified result before the task can start. Clear with [].',
+} as const
 export function childTools(
   call: ScheduleCaller,
-  options: { child: boolean; follow?: boolean; tree?: { level: number; rootId: string } },
+  options: {
+    child: boolean
+    follow?: boolean
+    tree?: { level: number; rootId: string }
+    /** A project chat's lead (docs/project-chat.md): each thread it starts wakes it as it reports. */
+    chat?: boolean
+  },
 ): Record<string, Tool> {
-  const { tree } = options
+  const { tree, chat } = options
   const starts = !options.child || (!!tree && tree.level < SUBTHREAD_DEPTH)
   const threadId = { type: 'string', description: 'A child thread, from list_children' } as const
   const list_children = tool({
@@ -3384,6 +3461,11 @@ export function childTools(
       }),
   })
   type StartInput = {
+    taskId?: string
+    taskVersion?: number
+    requestIds?: number[]
+    expected?: string
+    dependsOn?: string[]
     title: string
     instructions: string
     rework?: ReworkPlan
@@ -3394,26 +3476,34 @@ export function childTools(
     files?: string[]
     repos?: { repository: string; branch: string }[]
     wake?: 'all' | 'each'
+    model?: string
+    effort?: string
   }
   const start_child = tool({
-    description:
-      'Start work in a child thread (a sub-thread) of this one: a fresh context, on the accounts of the person in ' +
-      'this thread, out of their sidebar and shown here. Do the work yourself unless it splits into parts that are ' +
-      'independent, long, or need another computer or teammate; otherwise use your own sub-agents for parallel ' +
-      'parts if you have them. Prefer few sub-threads with full briefs to many small ones. The child does not see this ' +
-      'conversation: write instructions that stand alone (the goal, inputs by name, where the result goes, what ' +
-      'done looks like), with one line on why this part is a sub-thread' +
-      (tree ? ' and why on that computer' : '') +
-      '. Its files are not visible from here: its report brings back what it found, and the ' +
-      'files it sends with it come to your working folder. With wait (default), you are woken here once, with ' +
-      'one note, when every child you wait for has reported: start them all, then end your turn; never wait or poll. ' +
-      (tree
-        ? `At most ${SUBTHREADS_AT_WORK} at work at once in this whole tree, over both levels; sub-threads go ` +
-          `${SUBTHREAD_DEPTH} levels deep at most.` +
-          (tree.level > 0
-            ? ' You are a sub-thread: start one only for a part that splits again, never to hand your whole task down.'
-            : '')
-        : `At most ${SUBTHREADS_AT_WORK} at work at once.`),
+    description: chat
+      ? 'Start a thread of this project that does a piece of work and reports to you: a fresh context, on the ' +
+        "person's accounts, shown under this chat, where they can open it and write. First look for one on the " +
+        'same thing in the list you are given: send it more with `message_thread` instead. It sees nothing of ' +
+        'this chat: write instructions that stand alone (the goal, inputs by name, where the result goes, what ' +
+        'done looks like). Pass taskId and taskVersion to delegate a saved task with its notes and requests. For new work choose requestIds via project_requests. Each of its reports ' +
+        `comes to you after your turn ends. Return a status now if only waiting remains. Do not sleep or poll. At most ${CHAT_THREADS_AT_WORK} at work at once, each with sub-threads of its own if it needs them.`
+      : 'Start work in a child thread (a sub-thread) of this one: a fresh context, on the accounts of the person in ' +
+        'this thread, out of their sidebar and shown here. Do the work yourself unless it splits into parts that are ' +
+        'independent, long, or need another computer or teammate; otherwise use your own sub-agents for parallel ' +
+        'parts if you have them. Prefer few sub-threads with full briefs to many small ones. The child does not see this ' +
+        'conversation: write instructions that stand alone (the goal, inputs by name, where the result goes, what ' +
+        'done looks like), with one line on why this part is a sub-thread' +
+        (tree ? ' and why on that computer' : '') +
+        '. Its files are not visible from here: its report brings back what it found, and the ' +
+        'files it sends with it come to your working folder. With wait (default), you are woken here once, with ' +
+        'one note, when every child you wait for has reported: start them all, then end your turn; never wait or poll. ' +
+        (tree
+          ? `At most ${SUBTHREADS_AT_WORK} at work at once in this whole tree, over both levels; sub-threads go ` +
+            `${SUBTHREAD_DEPTH} levels deep at most.` +
+            (tree.level > 0
+              ? ' You are a sub-thread: start one only for a part that splits again, never to hand your whole task down.'
+              : '')
+          : `At most ${SUBTHREADS_AT_WORK} at work at once.`),
     inputSchema: jsonSchema<StartInput>({
       type: 'object',
       properties: {
@@ -3425,15 +3515,43 @@ export function childTools(
           description:
             "Who does it: a teammate id or name. In a playbook's thread, one of its teammates by its key (e.g. developer). Unset: you.",
         },
-        wait: {
-          type: 'boolean',
-          description:
-            'true (default): woken when it and the others you wait for reported. false: woken only if it reports something, needs you, or fails.',
-        },
-        timeoutMinutes: {
-          type: 'number',
-          description: `Stop waiting after this long and hear what is done (default ${CHILD_WAIT_MINUTES}, at most ${CHILD_WAIT_MAX_MINUTES})`,
-        },
+        ...(chat
+          ? {
+              taskId: {
+                type: 'string',
+                description:
+                  'Existing queued or active task. Omit requestIds, expected and dependsOn when using this.',
+              },
+              taskVersion: {
+                type: 'integer',
+                description: 'Required with taskId. Read project_tasks for the latest version.',
+              },
+              requestIds: requestIdsField,
+              expected: expectedField,
+              dependsOn: dependsField,
+              model: {
+                type: 'string',
+                description:
+                  'The model it runs on instead of its teammate’s own, by id: when the person asks for one, or the ' +
+                  `work clearly needs less or more. One of: ${scheduleModelIds().join(', ')}.`,
+              },
+              effort: {
+                type: 'string',
+                enum: EFFORT_IDS,
+                description: 'How hard it thinks, when it should differ from this chat.',
+              },
+            }
+          : {
+              wait: {
+                type: 'boolean',
+                description:
+                  'true (default): woken when it and the others you wait for reported. false: woken only if it reports something, needs you, or fails.',
+              },
+              timeoutMinutes: {
+                type: 'number',
+                description: `Stop waiting after this long and hear what is done (default ${CHILD_WAIT_MINUTES}, at most ${CHILD_WAIT_MAX_MINUTES})`,
+              },
+            }),
         ...(tree
           ? {
               computer: {
@@ -3464,13 +3582,17 @@ export function childTools(
                   'Branches it starts from: each is pushed to GitHub from your checkout first (commit your changes ' +
                   'before: refused otherwise), and it checks it out and works on a branch of its own from it.',
               },
-              wake: {
-                type: 'string',
-                enum: ['all', 'each'],
-                description:
-                  'all (default): woken once, when all you wait for reported. each: woken by each of its reports, as ' +
-                  'it comes, to go on without waiting for the slowest.',
-              },
+              ...(chat
+                ? {}
+                : {
+                    wake: {
+                      type: 'string',
+                      enum: ['all', 'each'],
+                      description:
+                        'all (default): woken once, when all you wait for reported. each: woken by each of its reports, as ' +
+                        'it comes, to go on without waiting for the slowest.',
+                    },
+                  }),
             }
           : {}),
       },
@@ -3487,6 +3609,12 @@ export function childTools(
           wait: input.wait ?? true,
           ...(input.timeoutMinutes ? { timeoutMinutes: Math.round(input.timeoutMinutes) } : {}),
           ...(tree ? subthreadFields(input) : {}),
+          ...(chat && input.taskId ? { taskId: input.taskId, taskVersion: input.taskVersion } : {}),
+          ...(chat && input.requestIds ? { requestIds: input.requestIds } : {}),
+          ...(chat && input.expected ? { expected: input.expected } : {}),
+          ...(chat && input.dependsOn ? { dependsOn: input.dependsOn } : {}),
+          ...(chat && input.model ? { model: input.model } : {}),
+          ...(chat && input.effort ? { effort: input.effort as Effort } : {}),
         },
         toolCallId,
         toolName: 'start_child',
@@ -3513,14 +3641,14 @@ export function childTools(
     description: tree
       ? 'Be woken by another thread’s report, without being its parent: a thread you may write in (another ' +
         'sub-thread of your tree, a thread you started, a thread at the top you are a teammate of)' +
-        '. You are woken here once, with a short note, when it reports (a thread at the top: when its turn ends), and again if it reports later; read_child then gives its full report. Not your own child (its report already comes to you). Never wait or poll: end your turn. ' +
+        '. You are woken here once, with a short note, when it reports (a thread at the top: when its next turn ends, which ends the follow unless `keep`; a sub-thread: again if it reports later); read_child then gives its full report. Not your own child (its report already comes to you). Never wait or poll: end your turn. ' +
         `At most ${FOLLOWERS_PER_THREAD} threads follow one.`
       : 'Wait for a child thread of another run of this playbook, instead of starting the same work again: when a bug ' +
         'your customer reports is already being fixed there (list_children shows them in fromOtherRuns), follow ' +
         'that fix. You are woken here once, with a short note, when it reports (and again if it reports later); ' +
         'read_child then gives its full report. Tell your customer the team is on it, then end your turn: never ' +
         `wait or poll. Not your own child (its report already comes to you). At most ${FOLLOWERS_PER_THREAD} threads follow one.`,
-    inputSchema: jsonSchema<{ threadId: string }>({
+    inputSchema: jsonSchema<{ threadId: string; keep?: boolean }>({
       type: 'object',
       properties: {
         threadId: {
@@ -3529,25 +3657,255 @@ export function childTools(
             ? 'The thread to follow'
             : "A thread from list_children's fromOtherRuns",
         },
+        ...(tree
+          ? {
+              keep: {
+                type: 'boolean',
+                description:
+                  'A thread at the top: be woken at the end of every one of its turns, until unfollow_thread. ' +
+                  'Only when a person asked to have its news here: to wait for an answer, leave it out.',
+              },
+            }
+          : {}),
       },
       required: ['threadId'],
     }),
     execute: (input, { toolCallId }) =>
       call({
-        operation: { name: 'follow_thread', threadId: input.threadId },
+        operation: {
+          name: 'follow_thread',
+          threadId: input.threadId,
+          ...(input.keep !== undefined ? { keep: input.keep } : {}),
+        },
         toolCallId,
         toolName: 'follow_thread',
         input,
       }),
   })
+  const unfollow_thread = tool({
+    description:
+      'Stop following a thread (follow_thread): its reports no longer wake you here. list_children shows those you follow. ' +
+      'Do it once you have what you waited for, or when the person no longer wants its news here.',
+    inputSchema: jsonSchema<{ threadId: string }>({
+      type: 'object',
+      properties: { threadId: { type: 'string', description: 'The thread to stop following' } },
+      required: ['threadId'],
+    }),
+    execute: (input, { toolCallId }) =>
+      call({
+        operation: { name: 'unfollow_thread', threadId: input.threadId },
+        toolCallId,
+        toolName: 'unfollow_thread',
+        input,
+      }),
+  })
   return {
+    ...(chat
+      ? {
+          project_requests: tool({
+            description:
+              'Recent messages from the project chat owner, with request IDs. Use before to page back. Choose only messages for the work you are delegating.',
+            inputSchema: jsonSchema<{ before?: number }>({
+              type: 'object',
+              properties: { before: { type: 'integer' } },
+            }),
+            execute: (input, { toolCallId }) =>
+              call({
+                operation: { name: 'project_requests', before: input.before },
+                toolCallId,
+                toolName: 'project_requests',
+                input,
+              }),
+          }),
+          project_tasks: tool({
+            description:
+              'Current project tasks in priority order, 20 per page. Pass taskId to read a complete task before resuming, including version, checkpoint, decisions, dependencies and worker.',
+            inputSchema: jsonSchema<{ taskId?: string; offset?: number }>({
+              type: 'object',
+              properties: { taskId: { type: 'string' }, offset: { type: 'integer' } },
+            }),
+            execute: (input, { toolCallId }) =>
+              call({
+                operation: { ...input, name: 'project_tasks' },
+                toolCallId,
+                toolName: 'project_tasks',
+                input,
+              }),
+          }),
+          create_project_task: tool({
+            description:
+              'Queue one outcome you will do, delegate or wait for. Include the relevant owner request IDs. Search existing tasks first. Returns the task and version.',
+            inputSchema: jsonSchema<
+              Omit<Extract<ScheduleOperation, { name: 'create_project_task' }>, 'name'>
+            >({
+              type: 'object',
+              properties: {
+                goal: { type: 'string', maxLength: 120 },
+                expected: expectedField,
+                requestIds: requestIdsField,
+                priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+                dependsOn: dependsField,
+              },
+              required: ['goal', 'expected'],
+            }),
+            execute: (input, { toolCallId }) =>
+              call({
+                operation: { ...input, name: 'create_project_task' },
+                toolCallId,
+                toolName: 'create_project_task',
+                input,
+              }),
+          }),
+          update_project_task: tool({
+            description:
+              'Use the latest version. Activate before working here. Before switching, yield (ready again) or pause with checkpoint and next. A pause always says what it waits for: ask, for something only the person can settle, or waitFor and until, for anything else. Pause again to change it. Take_back a settled assignment to work here. Return_to_thread restores its owner, then send message_thread. Finish only with a verified result. Reopen for changes. Without action, edit notes, request IDs, prerequisites or priority.',
+            inputSchema: jsonSchema<
+              Omit<Extract<ScheduleOperation, { name: 'update_project_task' }>, 'name'>
+            >({
+              type: 'object',
+              properties: {
+                taskId: { type: 'string' },
+                version: { type: 'integer' },
+                action: {
+                  type: 'string',
+                  enum: [
+                    'activate',
+                    'pause',
+                    'yield',
+                    'resume',
+                    'take_back',
+                    'return_to_thread',
+                    'finish',
+                    'reopen',
+                  ],
+                },
+                checkpoint: {
+                  type: 'string',
+                  description:
+                    'Last verified effects, paths and uncertainties. Never put secrets here.',
+                  maxLength: 700,
+                },
+                next: {
+                  type: 'string',
+                  maxLength: 500,
+                  description: 'Next step when resuming. Omit on finish.',
+                },
+                decision: { type: 'string', maxLength: 500 },
+                result: { type: 'string', maxLength: 500 },
+                ask: {
+                  type: 'string',
+                  maxLength: 300,
+                  description:
+                    'With pause: what you need from the person, standing alone, as you would ask them ("Approve the four launch emails: they are in Launch/emails.md"). It shows under Needs you until they answer.',
+                },
+                waitFor: {
+                  type: 'string',
+                  maxLength: 300,
+                  description:
+                    'With pause: the date or outside event it waits for ("Google indexes the new pages"). Not a report or a merge of your threads: those reach you by themselves.',
+                },
+                until: {
+                  type: 'string',
+                  description:
+                    'With waitFor: when to look again, ISO 8601 with its time zone. You are woken then.',
+                },
+                expected: expectedField,
+                priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+                dependsOn: dependsField,
+                requestIds: requestIdsField,
+              },
+              required: ['taskId', 'version'],
+            }),
+            execute: (input, { toolCallId }) => {
+              const operation = { ...input, name: 'update_project_task' as const }
+              // Finish clears the next step on the server. Codex may send an empty
+              // string to clear it, which would otherwise reject a valid result.
+              if (operation.action === 'finish' || (!operation.action && operation.result))
+                delete operation.next
+              // Nor does an empty string say what it waits for.
+              for (const key of ['ask', 'waitFor', 'until'] as const)
+                if (!operation[key]?.trim()) delete operation[key]
+              if (operation.action === 'pause' && !operation.ask && !operation.waitFor)
+                throw new Error(
+                  'Say what the task waits for: ask, for something only the person can settle, or waitFor and until, for anything else.',
+                )
+              return call({
+                operation,
+                toolCallId,
+                toolName: 'update_project_task',
+                input,
+              })
+            },
+          }),
+          suggest_project_goal: tool({
+            description:
+              'Suggest a goal nobody asked for yet, with a Start button in this chat. For work worth doing next that no task covers: open work is done or running out, or what your threads found points to it. Never work on it before the person starts it.',
+            inputSchema: jsonSchema<
+              Omit<Extract<ScheduleOperation, { name: 'suggest_project_goal' }>, 'name'>
+            >({
+              type: 'object',
+              properties: {
+                goal: {
+                  type: 'string',
+                  maxLength: 120,
+                  description:
+                    'The outcome, in a few words, e.g. "Recover the 12 broken backlinks"',
+                },
+                expected: expectedField,
+                why: {
+                  type: 'string',
+                  maxLength: 300,
+                  description:
+                    'Why now, in a sentence, from what you saw: a number, a report, a link.',
+                },
+              },
+              required: ['goal', 'expected', 'why'],
+            }),
+            execute: (input, { toolCallId }) =>
+              call({
+                operation: { ...input, name: 'suggest_project_goal' },
+                toolCallId,
+                toolName: 'suggest_project_goal',
+                input,
+              }),
+          }),
+          update_project_work: tool({
+            description:
+              'Remember a decision, revised expectation, dependencies or verified result for a thread you lead. read_child shows these notes. They confer no authority.',
+            inputSchema: jsonSchema<{
+              threadId: string
+              decision?: string
+              expected?: string
+              dependsOn?: string[]
+              result?: string
+            }>({
+              type: 'object',
+              properties: {
+                threadId,
+                decision: { type: 'string' },
+                expected: expectedField,
+                dependsOn: dependsField,
+                result: { type: 'string' },
+              },
+              required: ['threadId'],
+            }),
+            execute: (input, { toolCallId }) =>
+              call({
+                operation: { ...input, name: 'update_project_work' },
+                toolCallId,
+                toolName: 'update_project_work',
+                input,
+              }),
+          }),
+        }
+      : {}),
     ...(starts ? { start_child } : {}),
     list_children,
     read_child,
     ...(starts ? { cancel_child } : {}),
     ...(options.child ? { report } : {}),
     // A child follows only where its API says the tree; before, it had no follow_thread.
-    ...(options.follow && (!options.child || tree) ? { follow_thread } : {}),
+    ...(options.follow && (!options.child || tree) ? { follow_thread, unfollow_thread } : {}),
   }
 }
 

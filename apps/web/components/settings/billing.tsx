@@ -372,12 +372,12 @@ export default function BillingPage() {
               {active && tier === 'starter' && (
                 <Button disabled={busy} onClick={() => void go('upgrade', () => upgradeToCloud())}>
                   {opening === 'upgrade' && <ActivityIndicator label="Opening Stripe" />}
-                  Upgrade to Max · $99
+                  <span>Upgrade to Max · $99</span>
                 </Button>
               )}
               <Button variant="outline" disabled={busy} onClick={() => void manage()}>
                 {opening === 'manage' && <ActivityIndicator label="Opening Stripe" />}
-                Manage billing
+                <span>Manage billing</span>
               </Button>
             </div>
           )}
@@ -476,7 +476,7 @@ export default function BillingPage() {
                         onClick={() => void go('trial', () => startTrial('billing'))}
                       >
                         {opening === 'trial' && <ActivityIndicator />}
-                        Start {TRIAL_DAYS}-day free trial
+                        <span>Start {TRIAL_DAYS}-day free trial</span>
                       </Button>
                     </div>
                   ) : (
@@ -490,7 +490,7 @@ export default function BillingPage() {
                         }
                       >
                         {opening === offer.key && <ActivityIndicator label="Opening Stripe" />}
-                        Get {offer.name}
+                        <span>Get {offer.name}</span>
                       </Button>
                     )
                   )}

@@ -58,6 +58,8 @@ export type RunnerConn = RunnerState & {
   queue: Promise<void>
   /** Threads whose events are tried again soon, by id. */
   retries: Map<string, ReturnType<typeof setTimeout>>
+  /** A reconnect can replay whole turns, regardless of the status stored before it. */
+  replayThrough?: Map<string, number>
   /** Said once per connection: a runner that uploads files itself sent one inline. */
   warnedInline: boolean
 }

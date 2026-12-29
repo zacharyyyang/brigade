@@ -58,7 +58,7 @@ This is where the choice gets real.
 
 **OpenClaw is free, but the model isn't.** You pay for an API, plus a machine if you don't use your own. People who run OpenClaw around the clock on a top model report bills from tens to hundreds of dollars a month; heartbeats that check in every 30 minutes add up.
 
-**Using a Claude plan with OpenClaw got complicated.** On April 4, 2026, Anthropic stopped letting Pro and Max limits cover OpenClaw's own Claude sign-in, saying its subscriptions "weren't built for the usage patterns of these third-party tools". Users got a one-time credit and moved to extra usage or an API key. Anthropic later announced, then paused, a separate monthly credit for third-party agents. Today OpenClaw's docs recommend an API key, or a "Claude CLI" route that hands work to the official \`claude\` command on your machine, which uses your plan. Check Anthropic's help center before you rely on any of this; it has changed several times.
+**Using a Claude plan with OpenClaw got complicated.** On April 4, 2026, Anthropic stopped letting Pro and Max limits cover OpenClaw's own Claude sign-in, saying its subscriptions "weren't built for the usage patterns of these third-party tools". Users got a one-time credit and moved to extra usage or an API key. Anthropic later announced, then paused, a separate monthly credit for third-party agents. Today its help center says third-party apps draw on your plan's limits. OpenClaw can reuse a Claude Code login on the same machine, though its docs recommend an API key for new setups. Check Anthropic's help center before you rely on any of this; it has changed several times.
 
 Rule of thumb: **if you already pay for Claude, Anthropic's own tools are the cheapest way to use it.**
 
@@ -103,7 +103,7 @@ It's free on your own computer; Brigade Cloud (from $15 a month per workspace) g
     },
     {
       q: 'Can I use my Claude subscription with OpenClaw?',
-      a: 'Not directly through OpenClaw’s own Claude sign-in since April 2026; that draws on paid extra usage. OpenClaw’s docs recommend an API key or a route that runs the official Claude CLI on your machine, which uses your plan. Anthropic changed these rules several times in 2026, so check its help center.',
+      a: 'Yes. OpenClaw can reuse a Claude Code login on the same machine, and Anthropic’s help center says third-party apps draw on your plan’s limits. OpenClaw’s docs still recommend an API key for new setups. Anthropic changed these rules several times in 2026, so check its help center.',
     },
     {
       q: 'What is Claude Cowork and how is it different from OpenClaw?',

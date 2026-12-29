@@ -134,7 +134,7 @@ import {
 } from '@/components/queued-messages'
 import type { SideAction } from '@/components/side-reply'
 import { EndFollower } from '@/lib/end-follow'
-import { expireAttempt, inThread, useOutgoing } from '@/lib/outgoing-messages'
+import { expireAttempt, inThread, newMessageId, useOutgoing } from '@/lib/outgoing-messages'
 import { onRevealSeq, revealSeq } from '@/lib/reveal'
 import { Takeover } from '@/components/takeover'
 import {
@@ -144,6 +144,9 @@ import {
   ParentLink,
   QueuedReports,
 } from '@/components/thread-children'
+import { ProjectWork, useChatHold, useProjectWork } from '@/components/project-work'
+import { ChatAsks, ChatPaused } from '@/components/project-chat'
+import { SuggestedGoals } from '@/components/task-question'
 import { TicketRow } from '@/components/ticket-row'
 import { ChangesPanel } from '@/components/changes-panel'
 import { useThreadNavigation } from '@/components/thread-panel'
@@ -386,6 +389,9 @@ export function ThreadConversation({
   const fetched = useApi<Thread>(`/threads/${id}`)
   // Taking control or handing it back shows here at once, while the API takes it.
   const thread = { ...fetched, data: useControlled(fetched.data) }
+  const projectChat = !!thread.data?.chatOfProjectId && !!me.features?.includes('project_chat')
+  const hold = useChatHold(projectChat)
+  const projectWork = useProjectWork(projectChat ? id : null)
   const controlPending = useControlPending(id)
   const computers = useApi<ComputersResponse>('/computers')
   const accounts = useApi<Account[]>('/accounts')
@@ -1344,6 +1350,8 @@ export function ThreadConversation({
   const notices = t.tickets.filter(
     (ticket) =>
       ticket.type !== 'approval' &&
+      // A project chat's own show above its box, with its threads' (ChatAsks).
+      !ticket.payload.projectTask &&
       !(ticket.type === 'question' && ticket.payload.source === 'harness') &&
       !(ticket.type === 'request' && ticket.payload.source === 'harness') &&
       !(ticket.type === 'cap' && ticket.payload.connectionId),
@@ -1496,6 +1504,7 @@ export function ThreadConversation({
   }
 
   const ready =
+    !(t.chatOfProjectId && (hold.data?.paused || !me.features?.includes('project_chat'))) &&
     (hasText ||
       excerpts.length > 0 ||
       files.ids.length > 0 ||
@@ -2510,7 +2519,8 @@ export function ThreadConversation({
                         onLoad={(line) => loadGap(gap, line)}
                       />
                     )}
-                    childThreads={t.children}
+                    childThreads={t.chatOfProjectId ? [] : t.children}
+                    projectChildStates={t.chatOfProjectId ? projectWork.childStates : undefined}
                     {...(t.mayPrompt
                       ? {
                           onSideAction: (messageId: string, action: SideAction) =>
@@ -2609,10 +2619,11 @@ export function ThreadConversation({
                   )}
                   {proposals.length > 0 && ticketCard(proposals, 'mt-4')}
                   {/* While its turn runs, they hang under its Working line instead. */}
-                  {!busy && (
+                  {!busy && !t.chatOfProjectId && (
                     <ChildrenWorking className="mt-4" children={t.children} teammate={t.teammate} />
                   )}
-                  <ChildrenWaiting children={t.children} />
+                  {/* A project's chat has them above its box, answered there. */}
+                  {!t.chatOfProjectId && <ChildrenWaiting children={t.children} />}
                 </FileLinksProvider>
               </ThreadLoaded>
             )}
@@ -2643,6 +2654,38 @@ export function ThreadConversation({
                   if (m) discardOutgoing(m)
                 }}
               />
+              {t.chatOfProjectId && (
+                <>
+                  {projectChat && (
+                    <ProjectWork work={projectWork} hold={hold}>
+                      <ChatAsks threadId={t.id} />
+                    </ProjectWork>
+                  )}
+                  {!me.features?.includes('project_chat') && (
+                    <p className="px-2 text-sm text-muted-foreground">
+                      Project chat is disabled. Your threads remain available.
+                    </p>
+                  )}
+                  <ChatAsks threadId={t.id} />
+                  {t.startedBy.id === me.memberId && (
+                    <SuggestedGoals
+                      chatId={t.id}
+                      goals={projectWork.goals}
+                      asking={projectWork.asking}
+                      held={!!hold.data?.paused}
+                      onChange={projectWork.reload}
+                    />
+                  )}
+                  {t.chatPause && !hold.data?.paused && (
+                    <ChatPaused
+                      threadId={t.id}
+                      pause={t.chatPause}
+                      teammateName={t.teammate.name}
+                      onChange={() => thread.reload()}
+                    />
+                  )}
+                </>
+              )}
               {offerCloud && (
                 <Card className="mb-2 gap-2 rounded-xl p-3 text-sm shadow-sm">
                   <p className="flex items-center gap-2 font-medium">
@@ -3184,10 +3227,3 @@ const holdsCall = ({ type, payload }: Pick<Ticket, 'type' | 'payload'>) =>
         !!payload.connectionId ||
         !!payload.credentialAction ||
         !!payload.triggerAction)
-
-const newMessageId = () =>
-  typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-        b.toString(16).padStart(2, '0'),
-      ).join('')

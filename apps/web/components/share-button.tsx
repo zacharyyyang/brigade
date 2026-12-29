@@ -249,7 +249,7 @@ function LinkField({ url }: { url: string }) {
         onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
       >
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-        {copied ? 'Copied' : 'Copy'}
+        <span>{copied ? 'Copied' : 'Copy'}</span>
       </Button>
     </div>
   )

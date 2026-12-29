@@ -47,6 +47,8 @@ import { threadSkills } from './skills.js'
 import { playbookAccount, threadPlaybook } from './playbooks.js'
 import { wantsMachine } from './preview-machines.js'
 import { appOpen, featuresOfMember } from './features.js'
+import { isChat, rosterOf } from './project-chat.js'
+import type { Settling } from './project-dispatch.js'
 import { gitAccess } from './git.js'
 import { specItems } from './lists.js'
 import { folderRules } from './library-folders.js'
@@ -92,7 +94,7 @@ export async function loadThread(db: ScopedDb, id: string) {
       computer: true,
       teammates: { include: { teammate: true }, orderBy: { joinedAt: 'asc' } },
       parent: { select: { id: true, title: true, parentId: true } },
-      startedBy: { select: { suggestions: true } },
+      startedBy: { select: { suggestions: true, autoMerge: true, role: true } },
     },
   })
   if (!thread) throw new HTTPException(404, { message: 'Thread not found' })
@@ -407,7 +409,7 @@ async function antigravityAllowed(thread: LoadedThread) {
 export async function specFor(
   db: ScopedDb,
   thread: LoadedThread,
-  options: { requireUsage?: boolean; teammate?: ThreadTeammate } = {},
+  options: { requireUsage?: boolean; teammate?: ThreadTeammate; settling?: Settling } = {},
 ): Promise<ThreadSpec> {
   // The teammate whose turn it is; by default the one asked last. The one that started the thread
   // runs on the harness and model picked for it in its composer, if any (threadRun).
@@ -625,6 +627,11 @@ export async function specFor(
       thread.origin === 'member' &&
       !playbook &&
       thread.startedBy.suggestions,
+    // Whose pull requests merge on their own (autoMergeHold): owners and admins who turned it on.
+    // Older runners ignore it, and offer the merge button.
+    autoMerge:
+      thread.startedBy.autoMerge &&
+      (thread.startedBy.role === 'owner' || thread.startedBy.role === 'admin'),
     starter: teammate.id === thread.teammateId,
     teammates: thread.teammates.map((t) => ({ id: t.teammate.id, name: t.teammate.name })),
     // In its pass, Chief brings nobody in.
@@ -645,6 +652,10 @@ export async function specFor(
       level: !thread.parent ? 0 : thread.parent.parentId ? 2 : 1,
       rootId: thread.rootId ?? thread.parent?.parentId ?? thread.parent?.id ?? thread.id,
     },
+    // A project's chat (docs/project-chat.md): what its threads are at, read anew for each prompt.
+    ...(isChat(thread)
+      ? { chat: { roster: await rosterOf(db, thread.id, options.settling) } }
+      : {}),
     // Chief's answers in the person's name, by their pass: false when it is off, and the
     // instructions are as before.
     chiefAnswers,
@@ -834,6 +845,7 @@ export function requireMayPrompt(
   scope: WorkspaceScope,
   thread: {
     startedByMemberId: string
+    chatOfProjectId: string | null
     othersMayPrompt: boolean
     computer: { kind: string }
     controlledByMemberId: string | null

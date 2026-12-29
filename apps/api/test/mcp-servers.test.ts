@@ -593,3 +593,62 @@ test('a page that is not an MCP server is not taken for one', async () => {
   })
   await assert.rejects(inspectMcp(`${origin}/`), /does not answer as an MCP server/)
 })
+
+/** A fetch playing a Streamable HTTP server whose tool answers with `result`, in chunks of `size` bytes. */
+const streaming =
+  (result: unknown, size: number, eol = '\n') =>
+  async (_url: string, init: RequestInit = {}) => {
+    const message = JSON.parse(init.body as string)
+    if (message.id === undefined) return new Response(null, { status: 202 })
+    const reply = message.method === 'tools/call' ? result : answer(message)
+    // The answer's JSON over two data lines, as the format allows, after a comment.
+    const text = JSON.stringify({ jsonrpc: '2.0', id: message.id, result: reply })
+    const at = text.indexOf(',') + 1
+    const bytes = new TextEncoder().encode(
+      [': hello', '', 'event: message', `data: ${text.slice(0, at)}`, `data: ${text.slice(at)}`]
+        .concat('', '')
+        .join(eol),
+    )
+    let from = 0
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (from >= bytes.length) return controller.close()
+          controller.enqueue(bytes.slice(from, (from += size)))
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream' } },
+    )
+  }
+
+test('an event stream reads the same however it is cut into chunks', async () => {
+  const value = { text: 'é — 日本語\n\r\n\n"quoted"' }
+  for (const eol of ['\n', '\r\n'])
+    for (const size of [1, 2, 3, 7, 10_000])
+      assert.deepEqual(
+        await callMcpTool(
+          streaming({ structuredContent: value }, size, eol),
+          { url: 'https://mcp.example.com/mcp' },
+          'search',
+          {},
+        ),
+        value,
+        `${JSON.stringify(eol)} in chunks of ${size}`,
+      )
+})
+
+test('an answer of megabytes in small chunks takes time in line with its size', async () => {
+  // Two listings of 2.3 MB from DataForSEO took a hub 30 seconds of CPU each, which reset it.
+  const value = { items: Array.from({ length: 3_000 }, (_, i) => ({ i, text: 'é'.repeat(900) })) }
+  const before = process.cpuUsage()
+  const output = await callMcpTool(
+    streaming({ structuredContent: value }, 1024),
+    { url: 'https://mcp.example.com/mcp' },
+    'search',
+    {},
+  )
+  const { user, system } = process.cpuUsage(before)
+  assert.deepEqual(output, value)
+  // Well under a second read once; searched again whole at each chunk, over ten.
+  assert.ok((user + system) / 1e6 < 4, `${(user + system) / 1e6} s of CPU`)
+})

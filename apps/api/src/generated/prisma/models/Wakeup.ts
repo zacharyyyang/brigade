@@ -38,6 +38,7 @@ export type WakeupMinAggregateOutputType = {
   firedAt: Date | null
   createdAt: Date | null
   sourceId: string | null
+  batchId: string | null
 }
 
 export type WakeupMaxAggregateOutputType = {
@@ -53,6 +54,7 @@ export type WakeupMaxAggregateOutputType = {
   firedAt: Date | null
   createdAt: Date | null
   sourceId: string | null
+  batchId: string | null
 }
 
 export type WakeupCountAggregateOutputType = {
@@ -68,6 +70,7 @@ export type WakeupCountAggregateOutputType = {
   firedAt: number
   createdAt: number
   sourceId: number
+  batchId: number
   _all: number
 }
 
@@ -85,6 +88,7 @@ export type WakeupMinAggregateInputType = {
   firedAt?: true
   createdAt?: true
   sourceId?: true
+  batchId?: true
 }
 
 export type WakeupMaxAggregateInputType = {
@@ -100,6 +104,7 @@ export type WakeupMaxAggregateInputType = {
   firedAt?: true
   createdAt?: true
   sourceId?: true
+  batchId?: true
 }
 
 export type WakeupCountAggregateInputType = {
@@ -115,6 +120,7 @@ export type WakeupCountAggregateInputType = {
   firedAt?: true
   createdAt?: true
   sourceId?: true
+  batchId?: true
   _all?: true
 }
 
@@ -203,6 +209,7 @@ export type WakeupGroupByOutputType = {
   firedAt: Date | null
   createdAt: Date
   sourceId: string | null
+  batchId: string | null
   _count: WakeupCountAggregateOutputType | null
   _min: WakeupMinAggregateOutputType | null
   _max: WakeupMaxAggregateOutputType | null
@@ -239,6 +246,7 @@ export type WakeupWhereInput = {
   firedAt?: Prisma.DateTimeNullableFilter<"Wakeup"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Wakeup"> | Date | string
   sourceId?: Prisma.StringNullableFilter<"Wakeup"> | string | null
+  batchId?: Prisma.StringNullableFilter<"Wakeup"> | string | null
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   session?: Prisma.XOR<Prisma.SessionScalarRelationFilter, Prisma.SessionWhereInput>
   teammate?: Prisma.XOR<Prisma.TeammateScalarRelationFilter, Prisma.TeammateWhereInput>
@@ -257,6 +265,7 @@ export type WakeupOrderByWithRelationInput = {
   firedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   sourceId?: Prisma.SortOrderInput | Prisma.SortOrder
+  batchId?: Prisma.SortOrderInput | Prisma.SortOrder
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
   session?: Prisma.SessionOrderByWithRelationInput
   teammate?: Prisma.TeammateOrderByWithRelationInput
@@ -279,6 +288,7 @@ export type WakeupWhereUniqueInput = Prisma.AtLeast<{
   firedAt?: Prisma.DateTimeNullableFilter<"Wakeup"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Wakeup"> | Date | string
   sourceId?: Prisma.StringNullableFilter<"Wakeup"> | string | null
+  batchId?: Prisma.StringNullableFilter<"Wakeup"> | string | null
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   session?: Prisma.XOR<Prisma.SessionScalarRelationFilter, Prisma.SessionWhereInput>
   teammate?: Prisma.XOR<Prisma.TeammateScalarRelationFilter, Prisma.TeammateWhereInput>
@@ -297,6 +307,7 @@ export type WakeupOrderByWithAggregationInput = {
   firedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   sourceId?: Prisma.SortOrderInput | Prisma.SortOrder
+  batchId?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.WakeupCountOrderByAggregateInput
   _max?: Prisma.WakeupMaxOrderByAggregateInput
   _min?: Prisma.WakeupMinOrderByAggregateInput
@@ -318,6 +329,7 @@ export type WakeupScalarWhereWithAggregatesInput = {
   firedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Wakeup"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Wakeup"> | Date | string
   sourceId?: Prisma.StringNullableWithAggregatesFilter<"Wakeup"> | string | null
+  batchId?: Prisma.StringNullableWithAggregatesFilter<"Wakeup"> | string | null
 }
 
 export type WakeupCreateInput = {
@@ -330,6 +342,7 @@ export type WakeupCreateInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
   workspace: Prisma.WorkspaceCreateNestedOneWithoutWakeupsInput
   session: Prisma.SessionCreateNestedOneWithoutWakeupsInput
   teammate: Prisma.TeammateCreateNestedOneWithoutWakeupsInput
@@ -348,6 +361,7 @@ export type WakeupUncheckedCreateInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupUpdateInput = {
@@ -360,6 +374,7 @@ export type WakeupUpdateInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutWakeupsNestedInput
   session?: Prisma.SessionUpdateOneRequiredWithoutWakeupsNestedInput
   teammate?: Prisma.TeammateUpdateOneRequiredWithoutWakeupsNestedInput
@@ -378,6 +393,7 @@ export type WakeupUncheckedUpdateInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupCreateManyInput = {
@@ -393,6 +409,7 @@ export type WakeupCreateManyInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupUpdateManyMutationInput = {
@@ -405,6 +422,7 @@ export type WakeupUpdateManyMutationInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupUncheckedUpdateManyInput = {
@@ -420,6 +438,7 @@ export type WakeupUncheckedUpdateManyInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupListRelationFilter = {
@@ -450,6 +469,7 @@ export type WakeupCountOrderByAggregateInput = {
   firedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   sourceId?: Prisma.SortOrder
+  batchId?: Prisma.SortOrder
 }
 
 export type WakeupMaxOrderByAggregateInput = {
@@ -465,6 +485,7 @@ export type WakeupMaxOrderByAggregateInput = {
   firedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   sourceId?: Prisma.SortOrder
+  batchId?: Prisma.SortOrder
 }
 
 export type WakeupMinOrderByAggregateInput = {
@@ -480,6 +501,7 @@ export type WakeupMinOrderByAggregateInput = {
   firedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   sourceId?: Prisma.SortOrder
+  batchId?: Prisma.SortOrder
 }
 
 export type WakeupCreateNestedManyWithoutWorkspaceInput = {
@@ -626,6 +648,7 @@ export type WakeupCreateWithoutWorkspaceInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
   session: Prisma.SessionCreateNestedOneWithoutWakeupsInput
   teammate: Prisma.TeammateCreateNestedOneWithoutWakeupsInput
 }
@@ -642,6 +665,7 @@ export type WakeupUncheckedCreateWithoutWorkspaceInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupCreateOrConnectWithoutWorkspaceInput = {
@@ -686,6 +710,7 @@ export type WakeupScalarWhereInput = {
   firedAt?: Prisma.DateTimeNullableFilter<"Wakeup"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Wakeup"> | Date | string
   sourceId?: Prisma.StringNullableFilter<"Wakeup"> | string | null
+  batchId?: Prisma.StringNullableFilter<"Wakeup"> | string | null
 }
 
 export type WakeupCreateWithoutTeammateInput = {
@@ -698,6 +723,7 @@ export type WakeupCreateWithoutTeammateInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
   workspace: Prisma.WorkspaceCreateNestedOneWithoutWakeupsInput
   session: Prisma.SessionCreateNestedOneWithoutWakeupsInput
 }
@@ -714,6 +740,7 @@ export type WakeupUncheckedCreateWithoutTeammateInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupCreateOrConnectWithoutTeammateInput = {
@@ -752,6 +779,7 @@ export type WakeupCreateWithoutSessionInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
   workspace: Prisma.WorkspaceCreateNestedOneWithoutWakeupsInput
   teammate: Prisma.TeammateCreateNestedOneWithoutWakeupsInput
 }
@@ -768,6 +796,7 @@ export type WakeupUncheckedCreateWithoutSessionInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupCreateOrConnectWithoutSessionInput = {
@@ -808,6 +837,7 @@ export type WakeupCreateManyWorkspaceInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupUpdateWithoutWorkspaceInput = {
@@ -820,6 +850,7 @@ export type WakeupUpdateWithoutWorkspaceInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   session?: Prisma.SessionUpdateOneRequiredWithoutWakeupsNestedInput
   teammate?: Prisma.TeammateUpdateOneRequiredWithoutWakeupsNestedInput
 }
@@ -836,6 +867,7 @@ export type WakeupUncheckedUpdateWithoutWorkspaceInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupUncheckedUpdateManyWithoutWorkspaceInput = {
@@ -850,6 +882,7 @@ export type WakeupUncheckedUpdateManyWithoutWorkspaceInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupCreateManyTeammateInput = {
@@ -864,6 +897,7 @@ export type WakeupCreateManyTeammateInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupUpdateWithoutTeammateInput = {
@@ -876,6 +910,7 @@ export type WakeupUpdateWithoutTeammateInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutWakeupsNestedInput
   session?: Prisma.SessionUpdateOneRequiredWithoutWakeupsNestedInput
 }
@@ -892,6 +927,7 @@ export type WakeupUncheckedUpdateWithoutTeammateInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupUncheckedUpdateManyWithoutTeammateInput = {
@@ -906,6 +942,7 @@ export type WakeupUncheckedUpdateManyWithoutTeammateInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupCreateManySessionInput = {
@@ -920,6 +957,7 @@ export type WakeupCreateManySessionInput = {
   firedAt?: Date | string | null
   createdAt?: Date | string
   sourceId?: string | null
+  batchId?: string | null
 }
 
 export type WakeupUpdateWithoutSessionInput = {
@@ -932,6 +970,7 @@ export type WakeupUpdateWithoutSessionInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutWakeupsNestedInput
   teammate?: Prisma.TeammateUpdateOneRequiredWithoutWakeupsNestedInput
 }
@@ -948,6 +987,7 @@ export type WakeupUncheckedUpdateWithoutSessionInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type WakeupUncheckedUpdateManyWithoutSessionInput = {
@@ -962,6 +1002,7 @@ export type WakeupUncheckedUpdateManyWithoutSessionInput = {
   firedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sourceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  batchId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 
@@ -979,6 +1020,7 @@ export type WakeupSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   firedAt?: boolean
   createdAt?: boolean
   sourceId?: boolean
+  batchId?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
   teammate?: boolean | Prisma.TeammateDefaultArgs<ExtArgs>
@@ -997,6 +1039,7 @@ export type WakeupSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
   firedAt?: boolean
   createdAt?: boolean
   sourceId?: boolean
+  batchId?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
   teammate?: boolean | Prisma.TeammateDefaultArgs<ExtArgs>
@@ -1015,6 +1058,7 @@ export type WakeupSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
   firedAt?: boolean
   createdAt?: boolean
   sourceId?: boolean
+  batchId?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
   teammate?: boolean | Prisma.TeammateDefaultArgs<ExtArgs>
@@ -1033,9 +1077,10 @@ export type WakeupSelectScalar = {
   firedAt?: boolean
   createdAt?: boolean
   sourceId?: boolean
+  batchId?: boolean
 }
 
-export type WakeupOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "sessionId" | "teammateId" | "note" | "kind" | "wakeAt" | "status" | "firedAt" | "createdAt" | "sourceId", ExtArgs["result"]["wakeup"]>
+export type WakeupOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "sessionId" | "teammateId" | "note" | "kind" | "wakeAt" | "status" | "firedAt" | "createdAt" | "sourceId" | "batchId", ExtArgs["result"]["wakeup"]>
 export type WakeupInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
@@ -1078,6 +1123,11 @@ export type $WakeupPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
      * What brought it, for a reply: the email's id (gmail:<message id>), so reading it again wakes nobody twice.
      */
     sourceId: string | null
+    /**
+     * In a project's chat: the first wake-up of the group it went with, in one prompt
+     * (src/project-chat.ts), whose id the prompt and its message have. Null: on its own.
+     */
+    batchId: string | null
   }, ExtArgs["result"]["wakeup"]>
   composites: {}
 }
@@ -1516,6 +1566,7 @@ export interface WakeupFieldRefs {
   readonly firedAt: Prisma.FieldRef<"Wakeup", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"Wakeup", 'DateTime'>
   readonly sourceId: Prisma.FieldRef<"Wakeup", 'String'>
+  readonly batchId: Prisma.FieldRef<"Wakeup", 'String'>
 }
     
 

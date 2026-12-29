@@ -104,6 +104,7 @@ import {
 import { fetchFar, keepFar } from '@/lib/far-threads'
 import { affectsSidebarRows, type ListRefresh } from '@/lib/thread-list-requests'
 import { useLive } from '@/lib/use-live'
+import { chatFirst } from '@/lib/project-chat'
 import { latestSave } from '@/lib/latest-save'
 import { useShownThreads, withShown } from '@/lib/optimistic-threads'
 import { groupByList, isListRow, listRowId } from '@/lib/list-groups'
@@ -491,6 +492,8 @@ function SubThreadRow({
                 e.stopPropagation()
                 caret.onToggle()
               }}
+              // Two quick clicks fold and unfold it: not a double-click on the title, which renames.
+              onDoubleClick={(e) => e.stopPropagation()}
             >
               <Play
                 className={cn(
@@ -511,6 +514,8 @@ function SubThreadRow({
               e.stopPropagation()
               openPreview(c.id)
             }}
+            // A double-click on it does not rename the thread.
+            onDoubleClick={(e) => e.stopPropagation()}
           >
             <Globe aria-hidden className="size-3 opacity-50" />
             <span className="sr-only">Preview running</span>
@@ -1253,13 +1258,16 @@ export function SidebarWork({
       ),
     [all, asks, filter, instead, later, onPinnedList],
   )
+  // On one project's threads, the member's chat of it comes first, its threads under it.
+  const chat = instead ? undefined : chatFirst(shown, filter.projectId, memberId)
   const groups = useMemo(() => {
     const by: Record<Group, ThreadSummary[]> = { waiting: [], working: [], rest: [] }
     // The threads on a list's items go under that list, one row for it (lib/list-groups.ts);
     // the archived or later threads stay as they come.
-    for (const t of instead ? shown : groupByList(shown)) by[groupIn(t, asks)].push(t)
+    for (const t of instead ? shown : groupByList(shown.filter((t) => t !== chat)))
+      by[groupIn(t, asks)].push(t)
     return by
-  }, [shown, instead, asks])
+  }, [shown, instead, asks, chat])
   // Another filter starts from the cap again.
   useEffect(() => {
     setExtra(0)
@@ -1279,6 +1287,8 @@ export function SidebarWork({
     const matching = all.filter(
       (t) =>
         !farOnes.has(t.id) &&
+        // A project chat is there however old: not the end of a page either.
+        !t.chatOfProjectId &&
         (!filter.teammateId || inThread(t, filter.teammateId)) &&
         (!filter.projectId || t.projectId === filter.projectId),
     )
@@ -1331,6 +1341,7 @@ export function SidebarWork({
   const inView =
     !!openId &&
     (pinned.some((p) => !!p.thread && holds(p.thread, openId)) ||
+      (!!chat && holds(chat, openId)) ||
       waitingShown.some((t) => holds(t, openId)) ||
       ordered.slice(0, visible).some((t) => holds(t, openId)))
   const loaded = openId ? all.find((t) => holds(t, openId)) : undefined
@@ -1383,8 +1394,9 @@ export function SidebarWork({
       children.some((c) => holds(c, threadId))
         ? threadId
         : null
-    const open = children.length > 0 && (childrenSet[t.id] ?? !!activeChild)
+    const open = children.length > 0 && (childrenSet[t.id] ?? (!!activeChild || t === chat))
     const toggle = () => toggleChildren(t.id, open)
+    const chatProject = t.chatOfProjectId && projects.find((p) => p.id === t.chatOfProjectId)
     if (isListRow(t)) {
       const documentId = t.list!.documentId
       const listHref = `/app/lists/${documentId}`
@@ -1448,6 +1460,9 @@ export function SidebarWork({
           onChanged={changed}
           onDeleted={deleted}
           drag={drag}
+          icon={
+            chatProject && <ProjectIcon project={chatProject} className="size-4 text-[0.625rem]" />
+          }
         />
         {children.length > 0 && (
           <SubThreads
@@ -1462,6 +1477,18 @@ export function SidebarWork({
         )}
       </Fragment>
     )
+  }
+
+  /** The member's chat of a project, a click away from the project's row. */
+  function chatAction(p: ProjectSummary) {
+    const own = chatFirst(threads ?? [], p.id, memberId)
+    return own
+      ? {
+          href: `/app/threads/${own.id}`,
+          label: `${p.name}: open its chat`,
+          icon: <MessagesSquare />,
+        }
+      : undefined
   }
 
   /** A pinned thread or list; a list no thread works on now, alone. */
@@ -1533,6 +1560,7 @@ export function SidebarWork({
               : 'No threads yet.'}
       </li>
     ),
+    chat && row(chat),
     opened && row(opened, undefined, true),
     ...waitingShown.map((t) => row(t)),
     // No dot: a control, not a thread; its text lines up with the titles.
@@ -1952,6 +1980,7 @@ export function SidebarWork({
                   point={preloadProjectOnPoint(p.id, pathname === `/app/projects/${p.id}`)}
                   icon={<ProjectIcon project={p} />}
                   label={p.name}
+                  action={chatAction(p)}
                 />
               ))}
               {live.length === 0 && (

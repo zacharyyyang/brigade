@@ -292,7 +292,7 @@ function PickTeammate({
             }}
           >
             {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-            Start the preview
+            <span>Start the preview</span>
           </Button>
         </DialogFooter>
       </DialogContent>

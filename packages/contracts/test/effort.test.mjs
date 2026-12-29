@@ -67,6 +67,23 @@ test("a thread runs its teammate on another harness's model, or goes back to its
   assert.deepEqual(threadRun(codex, { harness: 'nope', model: 'gpt-6.2-sol' }), codex)
 })
 
+test('Claude Code accepts Opus and Sonnet 5.6 and preserves explicit 5.5 choices', async () => {
+  const { defaultEffort, isHarnessModel, modelLabel, runModel } = await import('../dist/models.js')
+  const { includedHarness } = await import('../dist/included-runs.js')
+  for (const family of ['Opus', 'Sonnet']) {
+    const model = `claude-${family.toLowerCase()}-5-6`
+    const run = { harness: 'claude_code', model }
+    assert.deepEqual(UpdateThread.parse({ run }).run, run)
+    assert.equal(modelLabel(run.harness, model), `${family} 5.6`)
+    assert.equal(defaultEffort(run.harness, model), 'medium')
+    assert.equal(runModel(run.harness, model), model)
+    assert.equal(isHarnessModel('pi', model), false)
+    assert.equal(includedHarness(model), undefined)
+    const previous = `claude-${family.toLowerCase()}-5-5`
+    assert.equal(UpdateThread.parse({ run: { ...run, model: previous } }).run.model, previous)
+  }
+})
+
 test("GPT-6.3 Astra is on Codex, and kept off Pi until Pi's catalog has it", async () => {
   const { HARNESS_MODELS } = await import('../dist/models.js')
   const ids = (harness) => HARNESS_MODELS[harness].map((m) => m.id)

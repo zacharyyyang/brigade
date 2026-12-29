@@ -73,7 +73,10 @@ export async function queuedMessagesOn(computerId: string): Promise<QueuedMessag
     where: {
       type: 'message.queued',
       at: { gte: new Date(Date.now() - QUEUED_FOR_MS) },
-      session: { computerId },
+      // A project chat replays its decisions and queued messages in
+      // sequence after welcome. Listing them here would also let the
+      // runner read (or cancel) a later message before that batch.
+      session: { computerId, chatOfProjectId: null },
     },
     select: { sessionId: true, seq: true },
   })

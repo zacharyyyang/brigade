@@ -323,3 +323,45 @@ test('host-bridge denies cookie/close calls and enforces exclusive lock across t
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a page opened again on a one-thread-at-a-time profile keeps other threads out until it is there', async () => {
+  const lock = new BrowserExclusiveLock()
+  let started = () => {}
+  const startup = new Promise<void>((resolve) => (started = resolve))
+  const reopening = lock.during('p1', 'a', () => startup)
+  // Another thread asks for the profile while its browser still starts.
+  let b = false
+  const waiting = lock.acquire('p1', 'b', 1000).then(() => (b = true))
+  // A turn of the same thread may come and go meanwhile.
+  await lock.acquire('p1', 'a')
+  await lock.release('p1', 'a')
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(b, false)
+  assert.equal(lock.holder('p1'), 'a')
+  started()
+  assert.equal(await reopening, true)
+  await waiting
+  assert.equal(lock.holder('p1'), 'b')
+  // Another thread's: left alone.
+  let ran = false
+  assert.equal(await lock.during('p1', 'a', async () => void (ran = true)), false)
+  assert.equal(ran, false)
+})
+
+test("opening a page again leaves the profile to the thread's own turn", async () => {
+  const lock = new BrowserExclusiveLock()
+  await lock.acquire('p1', 'a')
+  await lock.during('p1', 'a', async () => {})
+  assert.equal(lock.holder('p1'), 'a')
+  await lock.release('p1', 'a')
+  // Its turn starts while the page opens, and goes on after.
+  await lock.during('p1', 'a', () => lock.acquire('p1', 'a'))
+  assert.equal(lock.holder('p1'), 'a')
+  await assert.rejects(
+    lock.during('p1', 'a', async () => {
+      throw new Error('no browser')
+    }),
+  )
+  await lock.release('p1', 'a')
+  assert.equal(lock.holder('p1'), undefined)
+})

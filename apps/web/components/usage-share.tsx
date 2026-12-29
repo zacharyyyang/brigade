@@ -108,7 +108,7 @@ export function UsageShare({ data }: { data: UsageResponse }) {
             {canCopy() && (
               <Button variant="outline" disabled={!image} onClick={() => void copy()}>
                 {copied && <Check />}
-                {copied ? 'Copied' : 'Copy image'}
+                <span>{copied ? 'Copied' : 'Copy image'}</span>
               </Button>
             )}
             <Button disabled={!image} onClick={post}>

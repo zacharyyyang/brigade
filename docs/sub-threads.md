@@ -12,6 +12,9 @@ costs the member. The teammates' instructions say so (see Fanning out), and the 
 
 Decided in `Projects/Brigade/decisions/agent-swarm-spec.md` (library, 28 Nov 2026).
 
+A project's chat leads its sub-threads under other rules: one inbox, limits of its own, quiet turns
+([project-chat.md](project-chat.md)).
+
 Code: `packages/contracts/src/children.ts` (limits, operations, notes, the tree's types),
 `apps/api/src/children.ts` (start, reports, waking, follows, the tree's cap),
 `apps/api/src/started-threads.ts` (`message_thread`, `writableThread`, `treeRelation`),
@@ -127,7 +130,14 @@ it is a teammate of; in a playbook's run, also a child of another run of the sam
 before). Its people must be allowed to write there, as for a message (`peopleMayWrite`), when it
 follows, again when a report is delivered (one no longer allowed is claimed without a wake-up), and
 when `read_child` reads it.
-Its next report wakes the follower, at most `FOLLOWERS_PER_THREAD` (20) each. A thread at the top
+Its next report wakes the follower, at most `FOLLOWERS_PER_THREAD` (20) each. A sub-thread wakes it
+at each report. A thread at the top wakes it once: it ends a turn each time anyone writes in it, so
+a follow made to wait for one answer would otherwise bring all its later news. That first end sets
+`ThreadFollow.endedAt` in the same write as the wake-up; an ended follow wakes nobody and counts for
+nothing, but its row stays, so `read_child` still reads that thread, and `follow_thread` again starts
+from there. `keep: true` (`ThreadFollow.keep`) hears every turn end, for when a person wants that
+thread's news. `unfollow_thread`, or **Stop following** in the thread's panel (Following; `DELETE
+/threads/:id/following/:threadId`, for who may change the thread), deletes the follow. A thread at the top
 keeps no report: the end of each of its turns tells its followers what its last message said
 (`noteFollowedEvents`), once, with the answer of that turn (the last message at or before its
 event). It goes by its events' sequence, never by a computer's clock: a follow keeps the thread's

@@ -11,6 +11,7 @@ import {
   pickedDesignPath,
   bareToolName,
   COMPLETE_THREAD_TOOL,
+  END_TURN_TOOL,
   asksParallel,
   childNote,
   fromParent,
@@ -22,9 +23,11 @@ import {
   PREVIEW_REPLACED,
   PROPOSE_TEAM_TOOL,
   mergedPull,
+  replyCard,
   resolveConflictsNote,
   SHOW_WIDGET_TOOL,
   splitPreviewElements,
+  largeOutput,
   STORED_FILE,
   STORED_FILE_NAME,
   SUGGEST_REPLIES_TOOL,
@@ -206,6 +209,7 @@ import {
   type ChatEntry,
   type ClosingCall,
 } from '@/lib/chat-turn'
+import { newsCount, newsTurn, quietReason, type NewsEntry } from '@/lib/project-chat'
 import { recoveredErrors, TurnTracker } from '@/lib/turn-items'
 import { commandSummary } from '@/lib/command-summary'
 import { SideReply, type SideAction, type SideState } from '@/components/side-reply'
@@ -228,7 +232,7 @@ import { continuedReply } from '@/lib/thread-event-buffer'
 import { messageRuns, runPlace, type RunEntry } from '@/lib/message-runs'
 import { revealSeq } from '@/lib/reveal'
 import { closeOpenMarkdown, useSmoothText } from '@/lib/stream-text'
-import { pauseLabel, pauses } from '@/lib/thread-times'
+import { duration, pauseLabel, pauses } from '@/lib/thread-times'
 import { useMemberNames } from '@/lib/member-names'
 import { cn } from '@/lib/utils'
 import { FirstTurns, runChanged, turnModelLabel, type TurnRun } from '@/lib/turn-run'
@@ -285,6 +289,8 @@ export type Item =
       teammateId?: string
       /** The person's message it answers, given to the running turn (answer_message): it stays in sight. */
       answers?: string
+      /** Told to the person in a turn of a project's chat that news started (message_user). */
+      said?: true
       /** The images it shows, kept with the thread (message.images): by path, as it writes it. */
       images?: Record<string, string>
     }
@@ -368,7 +374,15 @@ export type Item =
   | { kind: 'preparing'; key: string; at: number; teammateId: string }
   /** Its files are ready and no turn followed (a thread taken back that waits on a person). */
   | { kind: 'prepared'; key: string }
-  | { kind: 'turn'; key: string; finishReason: string; startedAt?: number; at: number }
+  | {
+      kind: 'turn'
+      key: string
+      finishReason: string
+      startedAt?: number
+      at: number
+      /** A turn of a project's chat that news started, with nothing to tell the person. */
+      quiet?: true
+    }
   /** Events not loaded here, after the timeline jumped past them: they load as it comes near. */
   | { kind: 'gap'; key: string; gap: EventGap }
   /** signedOutAccountId: the failed turn's account, whose login is gone (signedOut). */
@@ -735,8 +749,11 @@ export function useThreadItems(log: SequencedEvent[], firstSeq = 1, gaps: EventG
           break
         }
         case 'message.done': {
-          const answers = e.answers ? { answers: e.answers } : {}
-          tracker.messageDone(
+          const answers = {
+            ...(e.answers ? { answers: e.answers } : {}),
+            ...(e.said ? { said: true as const } : {}),
+          }
+          const message = tracker.messageDone(
             `m${e.teammateId ?? ''}:${e.id}`,
             shown,
             () => ({
@@ -753,6 +770,23 @@ export function useThreadItems(log: SequencedEvent[], firstSeq = 1, gaps: EventG
               Object.assign(item, { text: e.text, done: true, ...answers })
             },
           )
+          // Older runners left the replies block inside message_user. Reuse the normal
+          // button item so answering, drafting and read-only views hide it as usual.
+          if (shown && e.said && /^ {0,3}(?:`{3,}|~{3,})[ \t]*replies\b/m.test(e.text)) {
+            const { text, replies, choices } = replyCard(e.text, { allowMerge: false })
+            if (!choices) message.text = text
+            if (replies)
+              items.push({
+                kind: 'tool',
+                key: `replies${seq}`,
+                seq,
+                toolName: SUGGEST_REPLIES_TOOL,
+                input: replies,
+                output: { shown: replies.replies.length },
+                finished: true,
+                isError: false,
+              })
+          }
           break
         }
         case 'message.images': {
@@ -868,6 +902,7 @@ export function useThreadItems(log: SequencedEvent[], firstSeq = 1, gaps: EventG
             finishReason: e.finishReason,
             ...(turnStartedAt !== undefined ? { startedAt: turnStartedAt } : {}),
             at: Date.parse(e.at),
+            ...(e.quiet ? { quiet: true as const } : {}),
           })
           turnStartedAt = undefined
           background = new Map()
@@ -1635,12 +1670,27 @@ const chatEntry = (item: Item): ChatEntry =>
   isSteered(item)
     ? 'steered'
     : item.kind === 'assistant'
-      ? item.answers
+      ? item.answers || item.said
         ? 'answer'
         : 'message'
       : isActivity(item) && !isAside(item)
         ? 'step'
         : 'other'
+
+type ToolItem = Extract<Item, { kind: 'tool' }>
+
+/** Brigade's own words to the teammate, that start its turn: a report, an inbox, a wake-up. */
+const isTold = (item: Item) => item.kind === 'user' && item.memberId === null && !item.steeredTo
+
+/** What an item is in a turn of a project's chat (lib/project-chat.ts). */
+const newsEntry = (item: Item): NewsEntry =>
+  item.kind === 'assistant'
+    ? item.said
+      ? 'said'
+      : 'message'
+    : item.kind === 'user' && item.memberId !== null
+      ? 'person'
+      : 'other'
 
 type Node =
   | { type: 'item'; i: number }
@@ -1652,6 +1702,8 @@ type Node =
   | { type: 'activity'; is: number[]; live: boolean }
   | { type: 'control'; is: number[] }
   | { type: 'worked'; key: string; ms: number; steps: number; inner: Node[] }
+  /** Turns in a row of a project's chat that news started and that had nothing to tell the person. */
+  | { type: 'quiet'; key: string; news: number; reason: string; inner: Node[] }
 
 /**
  * How the thread reads: steps in a row fold together, and a long turn that ended
@@ -1686,13 +1738,26 @@ function layoutThread(items: Item[], working: boolean) {
     }
     // A single step needs no line over it.
     return nodes.map((n) =>
-      n.type !== 'item' && n.type !== 'worked' && n.type !== 'asides' && n.is.length === 1
+      n.type !== 'item' &&
+      n.type !== 'worked' &&
+      n.type !== 'quiet' &&
+      n.type !== 'asides' &&
+      n.is.length === 1
         ? { type: 'item', i: n.is[0]! }
         : n,
     )
   }
   /** A turn that worked for `ms`, keyed by the item it ends at; `steered` when that is a message steered into it. */
-  const fold = (all: number[], ms: number, end: string, steered = false): Node[] => {
+  const fold = (
+    all: number[],
+    ms: number,
+    end: string,
+    steered = false,
+    /** In a project's chat, a turn that news started: it folds to what it told the person. */
+    news: 'said' | 'quiet' | null = null,
+    /** What woke it, folded with its steps. */
+    woke: Node[] = [],
+  ): Node[] => {
     // Its asides read together, before its work.
     const sides = all.filter((i) => isSide(items[i]!))
     const head = group(sides)
@@ -1715,31 +1780,50 @@ function layoutThread(items: Item[], working: boolean) {
     const folded = turn.filter((i, at) => {
       const item = items[i]!
       return (
-        !answer.has(at) &&
-        !quick.has(at) &&
-        // An answer to a person's message (answer_message) stays in sight, under what it answers.
-        !(item.kind === 'assistant' && item.answers) &&
-        (final < 0 || at < final || isAside(item)) &&
+        (news !== null || (!answer.has(at) && !quick.has(at))) &&
+        // An answer to a person's message (answer_message) stays in sight, under what it answers;
+        // so does what a project chat's lead told them (message_user).
+        !(item.kind === 'assistant' && (item.answers || item.said)) &&
+        (news !== null || final < 0 || at < final || isAside(item)) &&
         (FOLDS.has(item.kind) ||
           // A preview's earlier outcomes: the last one says where it stands.
           (item.kind === 'preview' && turn.some((j) => j > i && items[j]!.kind === 'preview'))) &&
         (item.kind !== 'tool' || isActivity(item))
       )
     })
-    if (!folded.some((i) => isActivity(items[i]!))) return [...head, ...group(turn)]
+    if (!news && !folded.some((i) => isActivity(items[i]!))) return [...head, ...group(turn)]
     const steps = folded.filter((i) => {
       const item = items[i]!
       return isActivity(item) && !isAside(item) && item.kind !== 'thinking'
     }).length
+    if (news === 'quiet') {
+      const tools = folded.flatMap((i) => (items[i]!.kind === 'tool' ? [items[i] as ToolItem] : []))
+      return [
+        ...head,
+        ...group(turn.filter((i) => !folded.includes(i))),
+        {
+          type: 'quiet',
+          key: `q${end}`,
+          news: newsIn(woke),
+          reason: quietReason(tools),
+          inner: [...woke, ...group(folded)],
+        },
+      ]
+    }
     // Its line goes after all it shows, under its answer: where its Working line was, so nothing
     // moves as the turn ends. It opens there, to the steps and the messages it folds.
     // Keyed by its end: an older page loading above does not close it.
     return [
       ...head,
       ...group(turn.filter((i) => !folded.includes(i))),
-      { type: 'worked', key: `w${end}`, ms, steps, inner: group(folded) },
+      { type: 'worked', key: `w${end}`, ms, steps, inner: [...woke, ...group(folded)] },
     ]
   }
+  const newsIn = (woke: Node[]) =>
+    woke.reduce((n, node) => {
+      const item = node.type === 'item' ? items[node.i]! : undefined
+      return n + (item?.kind === 'user' ? newsCount(item.text) : 0)
+    }, 0)
   const nodes: Node[] = []
   let running: number | undefined
   // Where the running turn began.
@@ -1748,6 +1832,8 @@ function layoutThread(items: Item[], working: boolean) {
   let steered: number | undefined
   // Since the last turn began or ended, or a message was steered into it, or a report woke it.
   let since: number[] = []
+  // What Brigade told the teammate that started the running turn, and where it shows.
+  let woke: { at: number; nodes: Node[] } | undefined
   const worked = (to: number, from?: number) => (from === undefined ? 0 : to - from)
   items.forEach((item, i) => {
     // What came before a gap stands on its own: its turn's end, if any, is in the gap.
@@ -1766,7 +1852,11 @@ function layoutThread(items: Item[], working: boolean) {
     if (item.kind === 'error') running = steered = undefined
     // A turn starting again before it ended (resumed) goes on.
     if (item.kind === 'start' && running === undefined) {
-      nodes.push(...group(since))
+      const told = since.findLastIndex((j) => !isTold(items[j]!)) + 1
+      nodes.push(...group(since.slice(0, told)))
+      const wokeBy = group(since.slice(told))
+      woke = { at: nodes.length, nodes: wokeBy }
+      nodes.push(...wokeBy)
       since = [i]
       running = item.at
       runningFrom = i
@@ -1795,9 +1885,32 @@ function layoutThread(items: Item[], working: boolean) {
     }
     since.push(i)
     if (item.kind === 'turn') {
-      nodes.push(...fold(since, worked(item.at, steered ?? running ?? item.startedAt), item.key))
+      const ms = worked(item.at, steered ?? running ?? item.startedAt)
+      const news = newsTurn(
+        since.map((j) => newsEntry(items[j]!)),
+        !!item.quiet,
+      )
+      if (news) {
+        // What woke it goes in its fold: out of where it showed while the turn ran.
+        const before = woke && running !== undefined ? woke.nodes : []
+        if (before.length) nodes.splice(woke!.at, before.length)
+        for (const node of fold(since, ms, item.key, false, news, before)) {
+          const last = nodes.at(-1)
+          // Quiet turns in a row read as one line.
+          if (node.type === 'quiet' && last?.type === 'quiet')
+            nodes[nodes.length - 1] = {
+              ...last,
+              news: last.news + node.news,
+              reason: node.reason || last.reason,
+              inner: [...last.inner, ...node.inner],
+            }
+          // The turn's end shows nothing: it does not part two quiet ones.
+          else if (node.type !== 'item' || node.i !== i || item.finishReason === 'interrupted')
+            nodes.push(node)
+        }
+      } else nodes.push(...fold(since, ms, item.key))
       since = []
-      running = steered = undefined
+      running = steered = woke = undefined
     }
   })
   // The running turn's steps fold under its Working line, below its messages and cards.
@@ -1808,15 +1921,6 @@ function layoutThread(items: Item[], working: boolean) {
   // The running turn's asides read as one card, at its end, above its Working line.
   const laid = working && running !== undefined ? runningAsides(nodes, items, runningFrom) : nodes
   return Object.assign(laid, { running: steered ?? running, live })
-}
-
-/** "45s", "1m 52s", "2h 5m". */
-function duration(ms: number) {
-  const s = Math.round(ms / 1000)
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`
-  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 60)}h`
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`)
@@ -2010,7 +2114,11 @@ function ToolLine({
 }) {
   // A thread declared done shows as its Done line: a step says only it was not (closingStep).
   const mail =
-    bareToolName(toolName) === COMPLETE_THREAD_TOOL ? closeLine(output) : mailStep(toolName, input)
+    bareToolName(toolName) === COMPLETE_THREAD_TOOL
+      ? closeLine(output)
+      : bareToolName(toolName) === END_TURN_TOOL
+        ? { label: 'Nothing to tell you', detail: quietReason([{ toolName, input }]) }
+        : mailStep(toolName, input)
   if (mail)
     return (
       <>
@@ -2265,6 +2373,21 @@ function ToolDetail({
   threadId: string
   item: Extract<Item, { kind: 'tool' }>
 }) {
+  const large = largeOutput(item.output)
+  if (large)
+    return (
+      <>
+        <ToolOutput item={{ ...item, output: large.start.slice(0, MAX_SHOWN) }} />
+        <a
+          href={storedFileUrl(threadId, large.name)}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          Open the whole output ({large.chars.toLocaleString('en-US')} characters)
+        </a>
+      </>
+    )
   const files = [...storedFiles(item.output)]
   if (!files.length) return <ToolOutput item={item} />
   const input = (item.input ?? {}) as Record<string, unknown>
@@ -2624,6 +2747,41 @@ function RunChanged({ run }: { run: TurnRun }) {
   )
 }
 
+/**
+ * Turns of a project's chat that had nothing to tell the person, as one line: how much news they
+ * went through, and what the last one did with it. It opens to all of it.
+ */
+function NothingToTell({
+  news,
+  reason,
+  children,
+}: {
+  news: number
+  reason: string
+  children: React.ReactNode
+}) {
+  return (
+    <Collapsible className="flex min-w-0 flex-col gap-4">
+      <CollapsibleTrigger className="group flex max-w-full items-center gap-1 self-start text-left text-xs text-muted-foreground hover:text-foreground">
+        <span className="flex-none tabular-nums">
+          {news > 0
+            ? plural(news, '1 background update', 'background updates')
+            : 'Background updates'}
+        </span>
+
+        <ChevronRight
+          className="size-3 flex-none transition-transform group-data-[state=open]:rotate-90"
+          aria-hidden
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4">
+        {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 /** A long turn's work before its answer, folded under how long it took. */
 /**
  * A turn that ended, under its answer where its Working line was: how long it worked and what it
@@ -2911,6 +3069,7 @@ export function ThreadItems({
   eventsWaitingSince,
   computerDown,
   childThreads,
+  projectChildStates,
   drafting = false,
   onRetry,
   admin = false,
@@ -2981,6 +3140,8 @@ export function ThreadItems({
    * Required: left out, every child would show as still working, with no report.
    */
   childThreads: ThreadChild[]
+  /** Project chats show live states inline, with the full list in Project work. */
+  projectChildStates?: ReadonlyMap<string, string>
   /** The person is writing a message: the buttons a teammate suggested step aside, their words win. */
   drafting?: boolean
   /** Tries the turn that failed last again. Unset when they cannot write in the thread. */
@@ -3447,6 +3608,9 @@ export function ThreadItems({
               threadId={child.threadId}
               title={child.title}
               children={childThreads}
+              state={
+                projectChildStates ? (projectChildStates.get(child.threadId) ?? null) : 'working'
+              }
             />
           )
         const restyled = themeChanged(item)
@@ -3857,6 +4021,10 @@ export function ThreadItems({
         >
           {node.is.map((i) => render(items[i]!, i))}
         </Fold>
+      ) : node.type === 'quiet' ? (
+        <NothingToTell key={node.key} news={node.news} reason={node.reason}>
+          {show(node.inner)}
+        </NothingToTell>
       ) : (
         <WorkedFor key={node.key} ms={node.ms} steps={node.steps}>
           {show(node.inner)}

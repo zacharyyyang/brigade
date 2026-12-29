@@ -4,6 +4,15 @@
 // in the API). A schedule made from a thread reports there the same way.
 import { z } from 'zod'
 import { ATTACHMENTS_PER_MESSAGE } from './attachments.js'
+import { EFFORTS } from './models.js'
+import type { Effort } from './runner.js'
+import {
+  INBOX_HEAD,
+  INBOX_HINT,
+  INBOX_HINT_BEFORE,
+  inboxParts,
+  PERSON_WORDS_HEAD,
+} from './project-chat.js'
 
 /**
  * How deep sub-threads go (docs/sub-threads.md): a thread at the top starts sub-threads (level 1),
@@ -115,10 +124,73 @@ export type ReworkPlan = z.infer<typeof ReworkPlan>
 /** The child operations of a teammate's schedule tools, sent by the runner and checked by the API. */
 export const ChildOperations = [
   z.object({
+    name: z.literal('project_tasks'),
+    taskId: Text.max(64).optional(),
+    offset: z.number().int().nonnegative().optional(),
+  }),
+  z.object({
+    name: z.literal('create_project_task'),
+    goal: Text.max(120),
+    expected: Text.max(500),
+    requestIds: z.array(z.number().int().positive()).min(1).max(8).optional(),
+    priority: z.enum(['high', 'normal', 'low']).optional(),
+    dependsOn: z.array(Text.max(64)).max(12).optional(),
+  }),
+  z.object({
+    name: z.literal('update_project_task'),
+    taskId: Text.max(64),
+    version: z.number().int().positive(),
+    action: z
+      .enum([
+        'activate',
+        'pause',
+        'yield',
+        'resume',
+        'take_back',
+        'return_to_thread',
+        'finish',
+        'reopen',
+      ])
+      .optional(),
+    priority: z.enum(['high', 'normal', 'low']).optional(),
+    requestIds: z.array(z.number().int().positive()).min(1).max(8).optional(),
+    checkpoint: Text.max(700).optional(),
+    next: Text.max(500).optional(),
+    decision: Text.max(500).optional(),
+    expected: Text.max(500).optional(),
+    dependsOn: z.array(Text.max(64)).max(12).optional(),
+    result: Text.max(500).optional(),
+    /** With pause: what only the person can settle, shown to them under Needs you. */
+    ask: Text.max(300).optional(),
+    /** With pause: what else it waits for, and when to look at it again. */
+    waitFor: Text.max(300).optional(),
+    until: z.iso.datetime({ offset: true }).optional(),
+  }),
+  z.object({
+    name: z.literal('suggest_project_goal'),
+    goal: Text.max(120),
+    expected: Text.max(500),
+    why: Text.max(300),
+  }),
+  z.object({ name: z.literal('project_requests'), before: z.number().int().positive().optional() }),
+  z.object({
+    name: z.literal('update_project_work'),
+    threadId: Text.max(64),
+    expected: Text.max(500).optional(),
+    decision: Text.max(500).optional(),
+    dependsOn: z.array(Text.max(64)).max(12).optional(),
+    result: Text.max(500).optional(),
+  }),
+  z.object({
     name: z.literal('start_child'),
+    taskId: Text.max(64).optional(),
+    taskVersion: z.number().int().positive().optional(),
     title: Text.max(120),
     instructions: Text.max(20_000),
     rework: ReworkPlan.optional(),
+    requestIds: z.array(z.number().int().positive()).min(1).max(8).optional(),
+    expected: Text.max(500).optional(),
+    dependsOn: z.array(Text.max(64)).max(12).optional(),
     /** A teammate's id or name; unset: the teammate calling. */
     teammate: z.string().max(200).optional(),
     /** Wait for its report with the others: woken once they all reported. */
@@ -133,6 +205,10 @@ export const ChildOperations = [
     repos: z.array(SubthreadRepo).max(SUBTHREAD_REPOS_MAX).optional(),
     /** SUBTHREADS_PROTOCOL: when its reports wake the parent. Unset: all, as before. */
     wake: SubthreadWake.optional(),
+    /** From a project's chat (docs/project-chat.md): the model it runs on, by id. Unset: the teammate's own. */
+    model: z.string().trim().min(1).max(200).optional(),
+    /** From a project's chat: how hard it thinks. Unset: as its parent. */
+    effort: z.enum(EFFORTS.map((e) => e.id) as [Effort, ...Effort[]]).optional(),
   }),
   z.object({ name: z.literal('list_children') }),
   z.object({ name: z.literal('read_child'), threadId: z.string() }),
@@ -142,7 +218,14 @@ export const ChildOperations = [
    * (message_thread's check), e.g. a sub-thread of the same tree or a builder thread; before
    * SUBTHREADS_PROTOCOL, only a child of another run of the same playbook.
    */
-  z.object({ name: z.literal('follow_thread'), threadId: z.string().trim().min(1) }),
+  z.object({
+    name: z.literal('follow_thread'),
+    threadId: z.string().trim().min(1),
+    /** A thread at the top: hear the end of every turn, not only the next one's. */
+    keep: z.boolean().optional(),
+  }),
+  /** Stop being woken by a thread it follows. */
+  z.object({ name: z.literal('unfollow_thread'), threadId: z.string().trim().min(1) }),
   /** In a child: what it found, for its parent. Sent on when its turn ends. */
   z.object({
     name: z.literal('report'),
@@ -203,7 +286,7 @@ export const clipReport = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 
 /** One line of a report, for a note: no line breaks, kept short. */
-const line = (text: string) => clipReport(text.replace(/\s+/g, ' ').trim(), 400)
+const line = (text: string, max = 400) => clipReport(text.replace(/\s+/g, ' ').trim(), max)
 
 /**
  * Where the files a report sent are, for its note: in the parent's working folder. As code,
@@ -283,10 +366,18 @@ export function childPrompt(input: {
   parentTitle: string
   instructions: string
   inputs?: ChildInputs
+  /** From a project's chat: the messages behind this work, quoted by the API. */
+  personWords?: string
 }) {
   return (
     `${input.from} ${CHILD_TASK_MARK} “${input.parentTitle}” and waits for your report.\n\n` +
     `${input.instructions}${inputsText(input.inputs)}\n\n` +
+    (input.personWords
+      ? `${PERSON_WORDS_HEAD}\n\n${input.personWords
+          .split('\n')
+          .map((l) => `> ${l}`.trimEnd())
+          .join('\n')}\n\n`
+      : '') +
     CHILD_HINT
   )
 }
@@ -359,6 +450,29 @@ export function batchNote(
   return lines.join('\n')
 }
 
+/** Longest start of a report in a project chat's inbox: `read_child` gives the rest. */
+const INBOX_LINE = 1_200
+
+/**
+ * One thread's report, as a project chat's inbox tells it (inboxNote): a line like batchNote's,
+ * longer, as each comes on its own.
+ */
+export const inboxLine = (c: {
+  id: string
+  title: string
+  teammate: string
+  report: ChildReport
+  review?: PostedVerdict
+}) =>
+  [
+    `- ${c.teammate} · “${c.title}” (${c.id}): ${STATUS_WORDS[c.report.status]}.`,
+    c.review && verdictLine(c.review),
+    line(c.report.summary, INBOX_LINE),
+    sentFiles(c.report),
+  ]
+    .filter(Boolean)
+    .join(' ')
+
 /**
  * The note for one report nobody was waiting for: a schedule's run, a child started without
  * waiting for it, or one after its wait ran out (late). A review's verdict comes before the
@@ -390,9 +504,23 @@ export function singleNote(child: {
 /** How a note to a thread that follows another begins (followNote): what says it is one. */
 const FOLLOW_HEAD = 'The thread you follow “'
 
-const FOLLOW_HINT =
+/** What a note to a follower ended with before follows ended: notes stored then still do. */
+const FOLLOW_HINT_BEFORE =
   '`read_child` with its threadId gives its full report and what it produced. Go on with your own work ' +
   '(e.g. answer the person who reported it), or tell the person in a line. If it reports again, you hear again.'
+
+const FOLLOW_READ =
+  '`read_child` with its threadId gives its full report and what it produced. Go on with your own work. ' +
+  'Tell the person only what matters to what they asked here; when nothing does, end your turn with one short line. '
+
+/** The follow goes on: a sub-thread's, or one asked to (follow_thread's keep). */
+const FOLLOW_HINT =
+  FOLLOW_READ + 'If it reports again, you hear again: `unfollow_thread` once you no longer need to.'
+
+/** The follow ended with this note. */
+const FOLLOW_ENDED_HINT =
+  FOLLOW_READ +
+  'You no longer follow it: if this is not yet what you waited for, `follow_thread` it again.'
 
 /** The note a thread wakes up to when a thread it follows (follow_thread) has reported. */
 export function followNote(thread: {
@@ -400,11 +528,13 @@ export function followNote(thread: {
   title: string
   teammate: string
   report: ChildReport
+  /** The follow ended with this report: it hears no other. */
+  ended?: boolean
 }) {
   return (
     `${FOLLOW_HEAD}${thread.title}” (${thread.id}, ${thread.teammate}) ${STATUS_WORDS[thread.report.status]}:` +
     `\n\n${reportStart(thread.report)}\n\n` +
-    FOLLOW_HINT
+    (thread.ended ? FOLLOW_ENDED_HINT : FOLLOW_HINT)
   )
 }
 
@@ -422,6 +552,7 @@ const REPORT_HEADS = [
   /^You stopped waiting for your child threads:/,
   /^A run of your schedule “/,
   /^Your child thread “/,
+  new RegExp(`^${INBOX_HEAD}`),
 ]
 
 /** How the note that a playbook's dry run is done begins (src/playbook-dry-runs.ts in the API). */
@@ -563,6 +694,25 @@ export function noteThreads(text: string): { head: string | null; threads: NoteT
         },
       ],
     }
+  const inbox = inboxParts(note)
+  if (inbox) {
+    const told = inbox.lines.flatMap((l) => {
+      const f = FINISHED_LINE.exec(l)
+      return f
+        ? [
+            {
+              id: f[3]!,
+              title: f[2]!,
+              teammate: f[1]!,
+              status: statusOf(f[4]!),
+              summary: f[5]!,
+            },
+          ]
+        : []
+    })
+    // Its other news (a wake-up, a merge) shows as written: only all of it as threads.
+    return told.length && !inbox.rest ? { head: null, threads: told } : null
+  }
   if (!REPORT_HEADS.slice(0, 3).some((h) => h.test(note))) return null
   const [head, ...rest] = note.split('\n')
   const threads: NoteThread[] = []
@@ -614,7 +764,11 @@ export function forPeople(text: string) {
     NEEDS_PARENT_HINT,
     SINGLE_HINT,
     FOLLOW_HINT,
+    FOLLOW_ENDED_HINT,
+    FOLLOW_HINT_BEFORE,
     PARALLEL_HINT,
+    INBOX_HINT,
+    INBOX_HINT_BEFORE,
   ])
     if (text.endsWith(hint)) return text.slice(0, -hint.length).trimEnd()
   return text

@@ -204,7 +204,7 @@ export default function ProfilePage() {
                   className="absolute top-1/2 right-0.5 h-7 -translate-y-1/2 rounded-full"
                 >
                   {savingName && <ActivityIndicator label="Saving" />}
-                  Save
+                  <span>Save</span>
                 </Button>
               )}
             </form>

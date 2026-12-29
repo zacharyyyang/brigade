@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, readlinkSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fakeNativeProgram } from './fixtures/native-program.js'
 
 // The runner's pnpm shim, which the harness's environment writes, somewhere of the test's own.
 process.env.BRIGADE_SHIM_DIR = await mkdtemp(join(tmpdir(), 'shared-bridges-shims-'))
@@ -210,6 +221,40 @@ test("a teammate's turn finds the shared bridge through its link, and writes not
   await prepareAs(other)
   assert.ok(lstatSync(bridgeLink(other, 'claude-code')).isDirectory())
   assert.ok(existsSync(join(bridgeLink(other, 'claude-code'), 'installed.txt')))
+})
+
+test('a shared copy whose native program did not download is not kept as done, and a later start repairs it', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'shared-bridges-native-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  // As pnpm does when the optional package fails: the CLI's own is there, and it ends well.
+  const install = `mkdir -p node_modules/@openai/codex && echo '{}' > node_modules/@openai/codex/package.json && echo ran >> installs.txt`
+  const adapter = {
+    harnessId: 'codex',
+    getBootstrap: async () => ({
+      harnessId: 'codex',
+      bootstrapDir: '.harness-bootstrap/codex',
+      files: [{ path: '.harness-bootstrap/codex/bridge.mjs', content: 'export {}\n' }],
+      commands: [
+        { command: `${install}; if [ -f downloads ]; then cp -R kept/. node_modules/; fi` },
+      ],
+      nativePackages: ['@openai/codex'],
+    }),
+  } as unknown as Adapter
+  await assert.rejects(installInto(root, 'codex', adapter), /Codex is not fully installed/)
+  const [copy] = await readdir(root)
+  const dir = bridgeLink(join(root, copy!), 'codex')
+  const markers = async () => (await readdir(dir)).filter((name) => name.endsWith('.ok'))
+  assert.deepEqual(await markers(), [])
+  assert.equal(await readFile(join(dir, 'installs.txt'), 'utf8'), 'ran\nran\n')
+
+  // The download works from here on.
+  await mkdir(join(dir, 'node_modules', '@openai', 'codex'), { recursive: true })
+  await writeFile(join(dir, 'node_modules', '@openai', 'codex', 'package.json'), '{}')
+  await fakeNativeProgram(dir, '@openai/codex')
+  await rename(join(dir, 'node_modules'), join(dir, 'kept'))
+  await writeFile(join(dir, 'downloads'), '')
+  assert.equal((await installInto(root, 'codex', adapter))?.dir, dir)
+  assert.equal((await markers()).length, 1)
 })
 
 test("a link to a shared copy of another recipe would fail the turn: it is the identity's", async (t) => {

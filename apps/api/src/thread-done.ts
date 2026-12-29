@@ -8,12 +8,13 @@
 // A merge wakes the teammate, to declare it or say what remains.
 import { mergedMessage, parseList, plainItemText, type ScheduleOperation } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
-import { audit } from './audit.js'
+import { audit, type Actor } from './audit.js'
 import { reportOf } from './children.js'
 import { Prisma, scoped, type Scope, type ScopedDb } from './db.js'
 import { hubs, threadUpdated } from './hub.js'
 import { retireAfterMemberDone } from './local-retirement.js'
 import { closeThreadMail } from './mail/outcomes.js'
+import { noteMerge } from './project-chat.js'
 import { refreshOpenPulls } from './pull-requests.js'
 import type { WorkspaceScope } from './scope.js'
 import { rootIdOf } from './thread-root.js'
@@ -247,6 +248,7 @@ export async function completeThread(
     parentId: string | null
     /** A side chat (src/side-chats.ts) is declared done as a thread at the top is. */
     side?: boolean
+    chatOfProjectId?: string | null
     playbookRunId: string | null
     updatedAt: Date
   },
@@ -257,6 +259,8 @@ export async function completeThread(
     return {
       error: 'A child thread is not declared done: call `report` with what you found, once.',
     }
+  if (session.chatOfProjectId)
+    return { error: 'A project chat is never done: it goes on with its project. Just reply.' }
   if (session.playbookRunId)
     return { error: "A playbook's run ends with playbook_report, not complete_thread." }
   if (session.origin === 'schedule')
@@ -432,6 +436,9 @@ export async function reopenThread(scope: Scope, sessionId: string) {
  * not while its teammate works (it merged it itself, or hears of it in its turn), nor once done
  * or archived, nor while another of its pull requests is open. Once per pull request
  * (sourceId), however many times the merge is heard. The wake-up's id, or null.
+ *
+ * In a project chat, or in one of its threads, its lead hears of each merge instead (noteMerge):
+ * the project goes on, whatever else is open.
  */
 export async function wakeOnMerge(
   scope: Scope,
@@ -442,9 +449,19 @@ export async function wakeOnMerge(
     sessionId: string | null
     authorTeammateId?: string | null
   },
+  /** Who merged it, when Brigade did. */
+  by?: Actor,
 ) {
   if (!pull.sessionId) return null
   const db = scoped(scope)
+  const rootId = await rootIdOf(db, pull.sessionId)
+  const chat = rootId
+    ? await db.session.findFirst({
+        where: { id: rootId, chatOfProjectId: { not: null } },
+        select: { id: true, status: true, teammateId: true },
+      })
+    : null
+  if (chat) return noteMerge(db, chat, pull, by)
   const thread = await db.session.findFirst({
     where: { id: pull.sessionId },
     select: {

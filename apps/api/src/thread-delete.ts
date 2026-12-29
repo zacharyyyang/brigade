@@ -15,6 +15,7 @@ import {
 import { forgetPreviewAddress } from './cloud.js'
 import { prisma, type Scope, type ScopedDb } from './db.js'
 import { hubs, scheduleUpdated } from './hub.js'
+import { deleteChat, isChat } from './project-chat.js'
 
 /** While a teammate works in it, the thread's computer is still writing to it. */
 const BUSY = new Set(['starting', 'running'])
@@ -97,20 +98,25 @@ export async function threadObjectKeys(db: ScopedDb, scope: Scope, sessionId: st
 export async function deleteThread(db: ScopedDb, scope: Scope, actor: Actor, sessionId: string) {
   const thread = await db.session.findFirst({
     where: { id: sessionId },
-    select: { id: true, title: true, status: true, computerId: true },
+    select: { id: true, title: true, status: true, computerId: true, chatOfProjectId: true },
   })
   if (!thread) throw new HTTPException(404, { message: 'Thread not found' })
   if (BUSY.has(thread.status))
     throw new HTTPException(409, {
       message: 'A teammate is working in this thread. Stop it first.',
     })
-  // Its child threads go with it, their files too: none may be at work, nor their reviews.
+  // The threads a project chat led are the person's work, not part of it: each stands on its own.
+  const removed = {
+    parentId: sessionId,
+    ...(isChat(thread) ? { NOT: { origin: 'child' as const, chiefDecisionId: null } } : {}),
+  }
+  // Only the remaining children and their reviews go with it.
   const children = await db.session.findMany({
-    where: { parentId: sessionId },
+    where: removed,
     select: { id: true, status: true },
   })
   const below = await db.session.findMany({
-    where: { parent: { parentId: sessionId } },
+    where: { parent: removed },
     select: { status: true },
   })
   if ([...children, ...below].some((c) => BUSY.has(c.status)))
@@ -156,7 +162,8 @@ export async function deleteThread(db: ScopedDb, scope: Scope, actor: Actor, ses
   // Its events, seats, reads, pins, tickets, comments and summary go with it (cascades);
   // the files given only to it are deleted here, as they belong to no other thread.
   await db.attachment.deleteMany({ where: { id: { in: attachmentIds } } })
-  await db.session.delete({ where: { id: sessionId } })
+  if (isChat(thread)) await deleteChat(db, scope, actor, sessionId)
+  else await db.session.delete({ where: { id: sessionId } })
   await audit({
     ...scope,
     actor,

@@ -53,6 +53,7 @@ import { repositories } from './routes/repositories.js'
 import { runnerAttachments } from './routes/runner-attachments.js'
 import { runnerSkillFiles } from './routes/runner-skill-files.js'
 import { runnerCatalogs } from './routes/runner-catalogs.js'
+import { runnerAnswers } from './routes/runner-answers.js'
 import { runnerSpecParts } from './routes/runner-spec-parts.js'
 import { runnerBackups } from './routes/runner-backups.js'
 import { runnerFiles } from './routes/runner-files.js'
@@ -293,6 +294,7 @@ app.route('/runner/files', runnerFiles)
 app.route('/runner/uploads', runnerUploads)
 app.route('/runner/attachments', runnerAttachments)
 app.route('/runner/skill-files', runnerSkillFiles)
+app.route('/runner/answers', runnerAnswers)
 app.route('/runner/spec-parts', runnerSpecParts)
 app.route('/runner/catalogs', runnerCatalogs)
 // AI included's proxy to OpenRouter, for Pi on a cloud computer: the runner's token.

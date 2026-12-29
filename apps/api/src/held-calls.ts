@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import type { ApiToRunner } from '@brigade/contracts'
 import { prisma, scoped, type Scope, type ScopedDb } from './db.js'
 import { currentHub, runningHub } from './hub/context.js'
+import { startOfAnswer } from './large-answers.js'
 import { noteFailure } from './ops/failures.js'
 import { isKept, keepCommand } from './runner-commands.js'
 import { movedOf } from './thread-spec.js'
@@ -361,6 +362,7 @@ async function tellThread(
     sessionId: string
     teammateId: string
     ticketId: string
+    organizationId: string
     workspaceId: string
   },
   decision: Decision,
@@ -373,10 +375,18 @@ async function tellThread(
   })
   const output = result.output as
     { note?: unknown; detached?: boolean; secret?: unknown } | undefined
+  // The tool left while its large answer went to storage: the message quotes its start.
+  const { stored } = result
+  const quoted: Result = stored
+    ? {
+        ...result,
+        output: `${await startOfAnswer(held, held.sessionId, stored, OUTPUT_MAX)}\n[… cut: ${stored.size} characters]`,
+      }
+    : result
   const text = messageFor(
     ticket?.title ?? 'a call',
     decision,
-    result,
+    quoted,
     // A detached call says itself what the teammate does next (a credential: use it again). A
     // released secret is never written in a message.
     output?.detached && typeof output.note === 'string'

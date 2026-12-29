@@ -25,6 +25,7 @@ export type AggregateWorkspace = {
 }
 
 export type WorkspaceMinAggregateOutputType = {
+  projectChatsPaused: boolean | null
   id: string | null
   organizationId: string | null
   name: string | null
@@ -37,6 +38,7 @@ export type WorkspaceMinAggregateOutputType = {
 }
 
 export type WorkspaceMaxAggregateOutputType = {
+  projectChatsPaused: boolean | null
   id: string | null
   organizationId: string | null
   name: string | null
@@ -49,6 +51,7 @@ export type WorkspaceMaxAggregateOutputType = {
 }
 
 export type WorkspaceCountAggregateOutputType = {
+  projectChatsPaused: number
   id: number
   organizationId: number
   name: number
@@ -64,6 +67,7 @@ export type WorkspaceCountAggregateOutputType = {
 
 
 export type WorkspaceMinAggregateInputType = {
+  projectChatsPaused?: true
   id?: true
   organizationId?: true
   name?: true
@@ -76,6 +80,7 @@ export type WorkspaceMinAggregateInputType = {
 }
 
 export type WorkspaceMaxAggregateInputType = {
+  projectChatsPaused?: true
   id?: true
   organizationId?: true
   name?: true
@@ -88,6 +93,7 @@ export type WorkspaceMaxAggregateInputType = {
 }
 
 export type WorkspaceCountAggregateInputType = {
+  projectChatsPaused?: true
   id?: true
   organizationId?: true
   name?: true
@@ -174,6 +180,7 @@ export type WorkspaceGroupByArgs<ExtArgs extends runtime.Types.Extensions.Intern
 }
 
 export type WorkspaceGroupByOutputType = {
+  projectChatsPaused: boolean
   id: string
   organizationId: string
   name: string
@@ -208,6 +215,7 @@ export type WorkspaceWhereInput = {
   AND?: Prisma.WorkspaceWhereInput | Prisma.WorkspaceWhereInput[]
   OR?: Prisma.WorkspaceWhereInput[]
   NOT?: Prisma.WorkspaceWhereInput | Prisma.WorkspaceWhereInput[]
+  projectChatsPaused?: Prisma.BoolFilter<"Workspace"> | boolean
   id?: Prisma.StringFilter<"Workspace"> | string
   organizationId?: Prisma.StringFilter<"Workspace"> | string
   name?: Prisma.StringFilter<"Workspace"> | string
@@ -253,6 +261,7 @@ export type WorkspaceWhereInput = {
   pullRequestReviews?: Prisma.PullRequestReviewListRelationFilter
   tasks?: Prisma.TaskListRelationFilter
   schedules?: Prisma.ScheduleListRelationFilter
+  chatTasks?: Prisma.ProjectChatTaskListRelationFilter
   wakeups?: Prisma.WakeupListRelationFilter
   chiefDecisions?: Prisma.ChiefDecisionListRelationFilter
   chiefPasses?: Prisma.ChiefPassListRelationFilter
@@ -310,6 +319,7 @@ export type WorkspaceWhereInput = {
 }
 
 export type WorkspaceOrderByWithRelationInput = {
+  projectChatsPaused?: Prisma.SortOrder
   id?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -355,6 +365,7 @@ export type WorkspaceOrderByWithRelationInput = {
   pullRequestReviews?: Prisma.PullRequestReviewOrderByRelationAggregateInput
   tasks?: Prisma.TaskOrderByRelationAggregateInput
   schedules?: Prisma.ScheduleOrderByRelationAggregateInput
+  chatTasks?: Prisma.ProjectChatTaskOrderByRelationAggregateInput
   wakeups?: Prisma.WakeupOrderByRelationAggregateInput
   chiefDecisions?: Prisma.ChiefDecisionOrderByRelationAggregateInput
   chiefPasses?: Prisma.ChiefPassOrderByRelationAggregateInput
@@ -416,6 +427,7 @@ export type WorkspaceWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.WorkspaceWhereInput | Prisma.WorkspaceWhereInput[]
   OR?: Prisma.WorkspaceWhereInput[]
   NOT?: Prisma.WorkspaceWhereInput | Prisma.WorkspaceWhereInput[]
+  projectChatsPaused?: Prisma.BoolFilter<"Workspace"> | boolean
   organizationId?: Prisma.StringFilter<"Workspace"> | string
   name?: Prisma.StringFilter<"Workspace"> | string
   logo?: Prisma.StringNullableFilter<"Workspace"> | string | null
@@ -460,6 +472,7 @@ export type WorkspaceWhereUniqueInput = Prisma.AtLeast<{
   pullRequestReviews?: Prisma.PullRequestReviewListRelationFilter
   tasks?: Prisma.TaskListRelationFilter
   schedules?: Prisma.ScheduleListRelationFilter
+  chatTasks?: Prisma.ProjectChatTaskListRelationFilter
   wakeups?: Prisma.WakeupListRelationFilter
   chiefDecisions?: Prisma.ChiefDecisionListRelationFilter
   chiefPasses?: Prisma.ChiefPassListRelationFilter
@@ -517,6 +530,7 @@ export type WorkspaceWhereUniqueInput = Prisma.AtLeast<{
 }, "id">
 
 export type WorkspaceOrderByWithAggregationInput = {
+  projectChatsPaused?: Prisma.SortOrder
   id?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -536,6 +550,7 @@ export type WorkspaceScalarWhereWithAggregatesInput = {
   AND?: Prisma.WorkspaceScalarWhereWithAggregatesInput | Prisma.WorkspaceScalarWhereWithAggregatesInput[]
   OR?: Prisma.WorkspaceScalarWhereWithAggregatesInput[]
   NOT?: Prisma.WorkspaceScalarWhereWithAggregatesInput | Prisma.WorkspaceScalarWhereWithAggregatesInput[]
+  projectChatsPaused?: Prisma.BoolWithAggregatesFilter<"Workspace"> | boolean
   id?: Prisma.StringWithAggregatesFilter<"Workspace"> | string
   organizationId?: Prisma.StringWithAggregatesFilter<"Workspace"> | string
   name?: Prisma.StringWithAggregatesFilter<"Workspace"> | string
@@ -549,6 +564,7 @@ export type WorkspaceScalarWhereWithAggregatesInput = {
 }
 
 export type WorkspaceCreateInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -593,6 +609,7 @@ export type WorkspaceCreateInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -650,6 +667,7 @@ export type WorkspaceCreateInput = {
 }
 
 export type WorkspaceUncheckedCreateInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -694,6 +712,7 @@ export type WorkspaceUncheckedCreateInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -751,6 +770,7 @@ export type WorkspaceUncheckedCreateInput = {
 }
 
 export type WorkspaceUpdateInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -795,6 +815,7 @@ export type WorkspaceUpdateInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -852,6 +873,7 @@ export type WorkspaceUpdateInput = {
 }
 
 export type WorkspaceUncheckedUpdateInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -896,6 +918,7 @@ export type WorkspaceUncheckedUpdateInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -953,6 +976,7 @@ export type WorkspaceUncheckedUpdateInput = {
 }
 
 export type WorkspaceCreateManyInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -966,6 +990,7 @@ export type WorkspaceCreateManyInput = {
 }
 
 export type WorkspaceUpdateManyMutationInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -978,6 +1003,7 @@ export type WorkspaceUpdateManyMutationInput = {
 }
 
 export type WorkspaceUncheckedUpdateManyInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1006,6 +1032,7 @@ export type WorkspaceOrderByRelationAggregateInput = {
 }
 
 export type WorkspaceCountOrderByAggregateInput = {
+  projectChatsPaused?: Prisma.SortOrder
   id?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -1019,6 +1046,7 @@ export type WorkspaceCountOrderByAggregateInput = {
 }
 
 export type WorkspaceMaxOrderByAggregateInput = {
+  projectChatsPaused?: Prisma.SortOrder
   id?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -1031,6 +1059,7 @@ export type WorkspaceMaxOrderByAggregateInput = {
 }
 
 export type WorkspaceMinOrderByAggregateInput = {
+  projectChatsPaused?: Prisma.SortOrder
   id?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -1226,6 +1255,20 @@ export type WorkspaceUpdateOneRequiredWithoutHomeDismissalsNestedInput = {
   upsert?: Prisma.WorkspaceUpsertWithoutHomeDismissalsInput
   connect?: Prisma.WorkspaceWhereUniqueInput
   update?: Prisma.XOR<Prisma.XOR<Prisma.WorkspaceUpdateToOneWithWhereWithoutHomeDismissalsInput, Prisma.WorkspaceUpdateWithoutHomeDismissalsInput>, Prisma.WorkspaceUncheckedUpdateWithoutHomeDismissalsInput>
+}
+
+export type WorkspaceCreateNestedOneWithoutChatTasksInput = {
+  create?: Prisma.XOR<Prisma.WorkspaceCreateWithoutChatTasksInput, Prisma.WorkspaceUncheckedCreateWithoutChatTasksInput>
+  connectOrCreate?: Prisma.WorkspaceCreateOrConnectWithoutChatTasksInput
+  connect?: Prisma.WorkspaceWhereUniqueInput
+}
+
+export type WorkspaceUpdateOneRequiredWithoutChatTasksNestedInput = {
+  create?: Prisma.XOR<Prisma.WorkspaceCreateWithoutChatTasksInput, Prisma.WorkspaceUncheckedCreateWithoutChatTasksInput>
+  connectOrCreate?: Prisma.WorkspaceCreateOrConnectWithoutChatTasksInput
+  upsert?: Prisma.WorkspaceUpsertWithoutChatTasksInput
+  connect?: Prisma.WorkspaceWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.WorkspaceUpdateToOneWithWhereWithoutChatTasksInput, Prisma.WorkspaceUpdateWithoutChatTasksInput>, Prisma.WorkspaceUncheckedUpdateWithoutChatTasksInput>
 }
 
 export type WorkspaceCreateNestedOneWithoutSessionsInput = {
@@ -2337,6 +2380,7 @@ export type WorkspaceUpdateOneRequiredWithoutIncludedAiCallsNestedInput = {
 }
 
 export type WorkspaceCreateWithoutBillingSubscriptionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -2381,6 +2425,7 @@ export type WorkspaceCreateWithoutBillingSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -2437,6 +2482,7 @@ export type WorkspaceCreateWithoutBillingSubscriptionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutBillingSubscriptionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -2481,6 +2527,7 @@ export type WorkspaceUncheckedCreateWithoutBillingSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -2553,6 +2600,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutBillingSubscriptionsInput = {
 }
 
 export type WorkspaceUpdateWithoutBillingSubscriptionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2597,6 +2645,7 @@ export type WorkspaceUpdateWithoutBillingSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -2653,6 +2702,7 @@ export type WorkspaceUpdateWithoutBillingSubscriptionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutBillingSubscriptionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2697,6 +2747,7 @@ export type WorkspaceUncheckedUpdateWithoutBillingSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -2753,6 +2804,7 @@ export type WorkspaceUncheckedUpdateWithoutBillingSubscriptionsInput = {
 }
 
 export type WorkspaceCreateWithoutOrganizationInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -2796,6 +2848,7 @@ export type WorkspaceCreateWithoutOrganizationInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -2853,6 +2906,7 @@ export type WorkspaceCreateWithoutOrganizationInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutOrganizationInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -2896,6 +2950,7 @@ export type WorkspaceUncheckedCreateWithoutOrganizationInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -2982,6 +3037,7 @@ export type WorkspaceScalarWhereInput = {
   AND?: Prisma.WorkspaceScalarWhereInput | Prisma.WorkspaceScalarWhereInput[]
   OR?: Prisma.WorkspaceScalarWhereInput[]
   NOT?: Prisma.WorkspaceScalarWhereInput | Prisma.WorkspaceScalarWhereInput[]
+  projectChatsPaused?: Prisma.BoolFilter<"Workspace"> | boolean
   id?: Prisma.StringFilter<"Workspace"> | string
   organizationId?: Prisma.StringFilter<"Workspace"> | string
   name?: Prisma.StringFilter<"Workspace"> | string
@@ -2995,6 +3051,7 @@ export type WorkspaceScalarWhereInput = {
 }
 
 export type WorkspaceCreateWithoutComputersInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -3038,6 +3095,7 @@ export type WorkspaceCreateWithoutComputersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -3095,6 +3153,7 @@ export type WorkspaceCreateWithoutComputersInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutComputersInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -3138,6 +3197,7 @@ export type WorkspaceUncheckedCreateWithoutComputersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -3211,6 +3271,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutComputersInput = {
 }
 
 export type WorkspaceUpdateWithoutComputersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3254,6 +3315,7 @@ export type WorkspaceUpdateWithoutComputersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -3311,6 +3373,7 @@ export type WorkspaceUpdateWithoutComputersInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutComputersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3354,6 +3417,7 @@ export type WorkspaceUncheckedUpdateWithoutComputersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -3411,6 +3475,7 @@ export type WorkspaceUncheckedUpdateWithoutComputersInput = {
 }
 
 export type WorkspaceCreateWithoutRunnersInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -3454,6 +3519,7 @@ export type WorkspaceCreateWithoutRunnersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -3511,6 +3577,7 @@ export type WorkspaceCreateWithoutRunnersInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutRunnersInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -3554,6 +3621,7 @@ export type WorkspaceUncheckedCreateWithoutRunnersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -3627,6 +3695,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutRunnersInput = {
 }
 
 export type WorkspaceUpdateWithoutRunnersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3670,6 +3739,7 @@ export type WorkspaceUpdateWithoutRunnersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -3727,6 +3797,7 @@ export type WorkspaceUpdateWithoutRunnersInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutRunnersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3770,6 +3841,7 @@ export type WorkspaceUncheckedUpdateWithoutRunnersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -3827,6 +3899,7 @@ export type WorkspaceUncheckedUpdateWithoutRunnersInput = {
 }
 
 export type WorkspaceCreateWithoutTeammatesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -3870,6 +3943,7 @@ export type WorkspaceCreateWithoutTeammatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -3927,6 +4001,7 @@ export type WorkspaceCreateWithoutTeammatesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutTeammatesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -3970,6 +4045,7 @@ export type WorkspaceUncheckedCreateWithoutTeammatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -4043,6 +4119,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutTeammatesInput = {
 }
 
 export type WorkspaceUpdateWithoutTeammatesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4086,6 +4163,7 @@ export type WorkspaceUpdateWithoutTeammatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -4143,6 +4221,7 @@ export type WorkspaceUpdateWithoutTeammatesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutTeammatesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -4186,6 +4265,7 @@ export type WorkspaceUncheckedUpdateWithoutTeammatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -4243,6 +4323,7 @@ export type WorkspaceUncheckedUpdateWithoutTeammatesInput = {
 }
 
 export type WorkspaceCreateWithoutThreadReadsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -4287,6 +4368,7 @@ export type WorkspaceCreateWithoutThreadReadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -4343,6 +4425,7 @@ export type WorkspaceCreateWithoutThreadReadsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThreadReadsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -4387,6 +4470,7 @@ export type WorkspaceUncheckedCreateWithoutThreadReadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -4459,6 +4543,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThreadReadsInput = {
 }
 
 export type WorkspaceUpdateWithoutThreadReadsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4503,6 +4588,7 @@ export type WorkspaceUpdateWithoutThreadReadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -4559,6 +4645,7 @@ export type WorkspaceUpdateWithoutThreadReadsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThreadReadsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -4603,6 +4690,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadReadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -4659,6 +4747,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadReadsInput = {
 }
 
 export type WorkspaceCreateWithoutThreadPinsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -4703,6 +4792,7 @@ export type WorkspaceCreateWithoutThreadPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -4759,6 +4849,7 @@ export type WorkspaceCreateWithoutThreadPinsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThreadPinsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -4803,6 +4894,7 @@ export type WorkspaceUncheckedCreateWithoutThreadPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -4875,6 +4967,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThreadPinsInput = {
 }
 
 export type WorkspaceUpdateWithoutThreadPinsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4919,6 +5012,7 @@ export type WorkspaceUpdateWithoutThreadPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -4975,6 +5069,7 @@ export type WorkspaceUpdateWithoutThreadPinsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThreadPinsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -5019,6 +5114,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -5075,6 +5171,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadPinsInput = {
 }
 
 export type WorkspaceCreateWithoutSidebarOrdersInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -5119,6 +5216,7 @@ export type WorkspaceCreateWithoutSidebarOrdersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -5175,6 +5273,7 @@ export type WorkspaceCreateWithoutSidebarOrdersInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSidebarOrdersInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -5219,6 +5318,7 @@ export type WorkspaceUncheckedCreateWithoutSidebarOrdersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -5291,6 +5391,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSidebarOrdersInput = {
 }
 
 export type WorkspaceUpdateWithoutSidebarOrdersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5335,6 +5436,7 @@ export type WorkspaceUpdateWithoutSidebarOrdersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -5391,6 +5493,7 @@ export type WorkspaceUpdateWithoutSidebarOrdersInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSidebarOrdersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -5435,6 +5538,7 @@ export type WorkspaceUncheckedUpdateWithoutSidebarOrdersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -5491,6 +5595,7 @@ export type WorkspaceUncheckedUpdateWithoutSidebarOrdersInput = {
 }
 
 export type WorkspaceCreateWithoutThreadLatersInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -5535,6 +5640,7 @@ export type WorkspaceCreateWithoutThreadLatersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -5591,6 +5697,7 @@ export type WorkspaceCreateWithoutThreadLatersInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThreadLatersInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -5635,6 +5742,7 @@ export type WorkspaceUncheckedCreateWithoutThreadLatersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -5707,6 +5815,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThreadLatersInput = {
 }
 
 export type WorkspaceUpdateWithoutThreadLatersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5751,6 +5860,7 @@ export type WorkspaceUpdateWithoutThreadLatersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -5807,6 +5917,7 @@ export type WorkspaceUpdateWithoutThreadLatersInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThreadLatersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -5851,6 +5962,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadLatersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -5907,6 +6019,431 @@ export type WorkspaceUncheckedUpdateWithoutThreadLatersInput = {
 }
 
 export type WorkspaceCreateWithoutHomeDismissalsInput = {
+  projectChatsPaused?: boolean
+  id?: string
+  name: string
+  logo?: string | null
+  stripeCustomerId?: string | null
+  hubMode?: $Enums.HubMode
+  deletingAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  builtinSkillsOff?: Prisma.WorkspaceCreatebuiltinSkillsOffInput | string[]
+  organization: Prisma.OrganizationCreateNestedOneWithoutWorkspacesInput
+  computers?: Prisma.ComputerCreateNestedManyWithoutWorkspaceInput
+  runners?: Prisma.RunnerCreateNestedManyWithoutWorkspaceInput
+  teammates?: Prisma.TeammateCreateNestedManyWithoutWorkspaceInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutWorkspaceInput
+  sessionEvents?: Prisma.SessionEventCreateNestedManyWithoutWorkspaceInput
+  tokenUsage?: Prisma.TokenUsageCreateNestedManyWithoutWorkspaceInput
+  threadSeats?: Prisma.ThreadTeammateCreateNestedManyWithoutWorkspaceInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutWorkspaceInput
+  includedAiPeriods?: Prisma.IncludedAiPeriodCreateNestedManyWithoutWorkspaceInput
+  includedAiCalls?: Prisma.IncludedAiCallCreateNestedManyWithoutWorkspaceInput
+  comments?: Prisma.CommentCreateNestedManyWithoutWorkspaceInput
+  connections?: Prisma.ConnectionCreateNestedManyWithoutWorkspaceInput
+  apps?: Prisma.AppCreateNestedManyWithoutWorkspaceInput
+  vaultSecrets?: Prisma.VaultSecretCreateNestedManyWithoutWorkspaceInput
+  credentials?: Prisma.CredentialCreateNestedManyWithoutWorkspaceInput
+  credentialGrants?: Prisma.CredentialGrantCreateNestedManyWithoutWorkspaceInput
+  browserProfiles?: Prisma.BrowserProfileCreateNestedManyWithoutWorkspaceInput
+  browserProfileGrants?: Prisma.BrowserProfileGrantCreateNestedManyWithoutWorkspaceInput
+  browserProfileBackups?: Prisma.BrowserProfileBackupCreateNestedManyWithoutWorkspaceInput
+  grants?: Prisma.GrantCreateNestedManyWithoutWorkspaceInput
+  connectionCalls?: Prisma.ConnectionCallCreateNestedManyWithoutWorkspaceInput
+  triggers?: Prisma.TriggerCreateNestedManyWithoutWorkspaceInput
+  subscriptions?: Prisma.SubscriptionCreateNestedManyWithoutWorkspaceInput
+  tickets?: Prisma.TicketCreateNestedManyWithoutWorkspaceInput
+  documents?: Prisma.DocumentCreateNestedManyWithoutWorkspaceInput
+  libraryFolders?: Prisma.LibraryFolderCreateNestedManyWithoutWorkspaceInput
+  libraryFolderGrants?: Prisma.LibraryFolderGrantCreateNestedManyWithoutWorkspaceInput
+  attachments?: Prisma.AttachmentCreateNestedManyWithoutWorkspaceInput
+  threadAttachments?: Prisma.ThreadAttachmentCreateNestedManyWithoutWorkspaceInput
+  feedback?: Prisma.FeedbackCreateNestedManyWithoutWorkspaceInput
+  pullRequests?: Prisma.PullRequestCreateNestedManyWithoutWorkspaceInput
+  pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
+  tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
+  schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
+  wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
+  chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
+  chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
+  goals?: Prisma.GoalCreateNestedManyWithoutWorkspaceInput
+  connectorLeases?: Prisma.ConnectorLeaseCreateNestedManyWithoutWorkspaceInput
+  replyWatches?: Prisma.ReplyWatchCreateNestedManyWithoutWorkspaceInput
+  heldCalls?: Prisma.HeldCallCreateNestedManyWithoutWorkspaceInput
+  runnerCommands?: Prisma.RunnerCommandCreateNestedManyWithoutWorkspaceInput
+  specParts?: Prisma.SpecPartCreateNestedManyWithoutWorkspaceInput
+  eventDays?: Prisma.WorkspaceEventDayCreateNestedManyWithoutWorkspaceInput
+  triggerDeliveries?: Prisma.TriggerDeliveryCreateNestedManyWithoutWorkspaceInput
+  projects?: Prisma.ProjectCreateNestedManyWithoutWorkspaceInput
+  projectRepositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutWorkspaceInput
+  auditEntries?: Prisma.AuditEntryCreateNestedManyWithoutWorkspaceInput
+  designSystems?: Prisma.DesignSystemCreateNestedManyWithoutWorkspaceInput
+  skills?: Prisma.SkillCreateNestedManyWithoutWorkspaceInput
+  skillPacks?: Prisma.SkillPackCreateNestedManyWithoutWorkspaceInput
+  previewRecipes?: Prisma.PreviewRecipeCreateNestedManyWithoutWorkspaceInput
+  previewVariables?: Prisma.PreviewVariableCreateNestedManyWithoutWorkspaceInput
+  threadReads?: Prisma.ThreadReadCreateNestedManyWithoutWorkspaceInput
+  threadPins?: Prisma.ThreadPinCreateNestedManyWithoutWorkspaceInput
+  documentPins?: Prisma.DocumentPinCreateNestedManyWithoutWorkspaceInput
+  libraryShares?: Prisma.LibraryShareCreateNestedManyWithoutWorkspaceInput
+  toolStates?: Prisma.ToolStateCreateNestedManyWithoutWorkspaceInput
+  themes?: Prisma.ThemeCreateNestedManyWithoutWorkspaceInput
+  themeChanges?: Prisma.ThemeChangeCreateNestedManyWithoutWorkspaceInput
+  toolAccounts?: Prisma.ToolAccountCreateNestedManyWithoutWorkspaceInput
+  listPins?: Prisma.ListPinCreateNestedManyWithoutWorkspaceInput
+  sidebarOrders?: Prisma.SidebarOrderCreateNestedManyWithoutWorkspaceInput
+  threadLaters?: Prisma.ThreadLaterCreateNestedManyWithoutWorkspaceInput
+  pushNotices?: Prisma.PushNoticeCreateNestedManyWithoutWorkspaceInput
+  playbookInstallations?: Prisma.PlaybookInstallationCreateNestedManyWithoutWorkspaceInput
+  playbookActions?: Prisma.PlaybookActionCreateNestedManyWithoutWorkspaceInput
+  playbookRuns?: Prisma.PlaybookRunCreateNestedManyWithoutWorkspaceInput
+  playbookDryRuns?: Prisma.PlaybookDryRunCreateNestedManyWithoutWorkspaceInput
+  threadFollows?: Prisma.ThreadFollowCreateNestedManyWithoutWorkspaceInput
+  billingSubscriptions?: Prisma.BillingSubscriptionCreateNestedManyWithoutWorkspaceInput
+  mailProjects?: Prisma.MailProjectCreateNestedManyWithoutWorkspaceInput
+  mailAliases?: Prisma.MailAliasCreateNestedManyWithoutWorkspaceInput
+  mailMessages?: Prisma.MailMessageCreateNestedManyWithoutWorkspaceInput
+  mailDomains?: Prisma.MailDomainCreateNestedManyWithoutWorkspaceInput
+  contacts?: Prisma.ContactCreateNestedManyWithoutWorkspaceInput
+  contactHandles?: Prisma.ContactHandleCreateNestedManyWithoutWorkspaceInput
+  mailMutes?: Prisma.MailMuteCreateNestedManyWithoutWorkspaceInput
+  listItems?: Prisma.ListItemCreateNestedManyWithoutWorkspaceInput
+  listItemThreads?: Prisma.ListItemThreadCreateNestedManyWithoutWorkspaceInput
+  listItemPulls?: Prisma.ListItemPullCreateNestedManyWithoutWorkspaceInput
+  specPulls?: Prisma.SpecPullCreateNestedManyWithoutWorkspaceInput
+  vmRuns?: Prisma.VmRunCreateNestedManyWithoutWorkspaceInput
+  initiatives?: Prisma.InitiativeCreateNestedManyWithoutWorkspaceInput
+  initiativeActions?: Prisma.InitiativeActionCreateNestedManyWithoutWorkspaceInput
+  initiativeOutputs?: Prisma.InitiativeOutputCreateNestedManyWithoutWorkspaceInput
+  initiativeValues?: Prisma.InitiativeValueCreateNestedManyWithoutWorkspaceInput
+}
+
+export type WorkspaceUncheckedCreateWithoutHomeDismissalsInput = {
+  projectChatsPaused?: boolean
+  id?: string
+  organizationId: string
+  name: string
+  logo?: string | null
+  stripeCustomerId?: string | null
+  hubMode?: $Enums.HubMode
+  deletingAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  builtinSkillsOff?: Prisma.WorkspaceCreatebuiltinSkillsOffInput | string[]
+  computers?: Prisma.ComputerUncheckedCreateNestedManyWithoutWorkspaceInput
+  runners?: Prisma.RunnerUncheckedCreateNestedManyWithoutWorkspaceInput
+  teammates?: Prisma.TeammateUncheckedCreateNestedManyWithoutWorkspaceInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutWorkspaceInput
+  sessionEvents?: Prisma.SessionEventUncheckedCreateNestedManyWithoutWorkspaceInput
+  tokenUsage?: Prisma.TokenUsageUncheckedCreateNestedManyWithoutWorkspaceInput
+  threadSeats?: Prisma.ThreadTeammateUncheckedCreateNestedManyWithoutWorkspaceInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutWorkspaceInput
+  includedAiPeriods?: Prisma.IncludedAiPeriodUncheckedCreateNestedManyWithoutWorkspaceInput
+  includedAiCalls?: Prisma.IncludedAiCallUncheckedCreateNestedManyWithoutWorkspaceInput
+  comments?: Prisma.CommentUncheckedCreateNestedManyWithoutWorkspaceInput
+  connections?: Prisma.ConnectionUncheckedCreateNestedManyWithoutWorkspaceInput
+  apps?: Prisma.AppUncheckedCreateNestedManyWithoutWorkspaceInput
+  vaultSecrets?: Prisma.VaultSecretUncheckedCreateNestedManyWithoutWorkspaceInput
+  credentials?: Prisma.CredentialUncheckedCreateNestedManyWithoutWorkspaceInput
+  credentialGrants?: Prisma.CredentialGrantUncheckedCreateNestedManyWithoutWorkspaceInput
+  browserProfiles?: Prisma.BrowserProfileUncheckedCreateNestedManyWithoutWorkspaceInput
+  browserProfileGrants?: Prisma.BrowserProfileGrantUncheckedCreateNestedManyWithoutWorkspaceInput
+  browserProfileBackups?: Prisma.BrowserProfileBackupUncheckedCreateNestedManyWithoutWorkspaceInput
+  grants?: Prisma.GrantUncheckedCreateNestedManyWithoutWorkspaceInput
+  connectionCalls?: Prisma.ConnectionCallUncheckedCreateNestedManyWithoutWorkspaceInput
+  triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutWorkspaceInput
+  subscriptions?: Prisma.SubscriptionUncheckedCreateNestedManyWithoutWorkspaceInput
+  tickets?: Prisma.TicketUncheckedCreateNestedManyWithoutWorkspaceInput
+  documents?: Prisma.DocumentUncheckedCreateNestedManyWithoutWorkspaceInput
+  libraryFolders?: Prisma.LibraryFolderUncheckedCreateNestedManyWithoutWorkspaceInput
+  libraryFolderGrants?: Prisma.LibraryFolderGrantUncheckedCreateNestedManyWithoutWorkspaceInput
+  attachments?: Prisma.AttachmentUncheckedCreateNestedManyWithoutWorkspaceInput
+  threadAttachments?: Prisma.ThreadAttachmentUncheckedCreateNestedManyWithoutWorkspaceInput
+  feedback?: Prisma.FeedbackUncheckedCreateNestedManyWithoutWorkspaceInput
+  pullRequests?: Prisma.PullRequestUncheckedCreateNestedManyWithoutWorkspaceInput
+  pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
+  tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
+  schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
+  wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
+  chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
+  chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutWorkspaceInput
+  connectorLeases?: Prisma.ConnectorLeaseUncheckedCreateNestedManyWithoutWorkspaceInput
+  replyWatches?: Prisma.ReplyWatchUncheckedCreateNestedManyWithoutWorkspaceInput
+  heldCalls?: Prisma.HeldCallUncheckedCreateNestedManyWithoutWorkspaceInput
+  runnerCommands?: Prisma.RunnerCommandUncheckedCreateNestedManyWithoutWorkspaceInput
+  specParts?: Prisma.SpecPartUncheckedCreateNestedManyWithoutWorkspaceInput
+  eventDays?: Prisma.WorkspaceEventDayUncheckedCreateNestedManyWithoutWorkspaceInput
+  triggerDeliveries?: Prisma.TriggerDeliveryUncheckedCreateNestedManyWithoutWorkspaceInput
+  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutWorkspaceInput
+  projectRepositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutWorkspaceInput
+  auditEntries?: Prisma.AuditEntryUncheckedCreateNestedManyWithoutWorkspaceInput
+  designSystems?: Prisma.DesignSystemUncheckedCreateNestedManyWithoutWorkspaceInput
+  skills?: Prisma.SkillUncheckedCreateNestedManyWithoutWorkspaceInput
+  skillPacks?: Prisma.SkillPackUncheckedCreateNestedManyWithoutWorkspaceInput
+  previewRecipes?: Prisma.PreviewRecipeUncheckedCreateNestedManyWithoutWorkspaceInput
+  previewVariables?: Prisma.PreviewVariableUncheckedCreateNestedManyWithoutWorkspaceInput
+  threadReads?: Prisma.ThreadReadUncheckedCreateNestedManyWithoutWorkspaceInput
+  threadPins?: Prisma.ThreadPinUncheckedCreateNestedManyWithoutWorkspaceInput
+  documentPins?: Prisma.DocumentPinUncheckedCreateNestedManyWithoutWorkspaceInput
+  libraryShares?: Prisma.LibraryShareUncheckedCreateNestedManyWithoutWorkspaceInput
+  toolStates?: Prisma.ToolStateUncheckedCreateNestedManyWithoutWorkspaceInput
+  themes?: Prisma.ThemeUncheckedCreateNestedManyWithoutWorkspaceInput
+  themeChanges?: Prisma.ThemeChangeUncheckedCreateNestedManyWithoutWorkspaceInput
+  toolAccounts?: Prisma.ToolAccountUncheckedCreateNestedManyWithoutWorkspaceInput
+  listPins?: Prisma.ListPinUncheckedCreateNestedManyWithoutWorkspaceInput
+  sidebarOrders?: Prisma.SidebarOrderUncheckedCreateNestedManyWithoutWorkspaceInput
+  threadLaters?: Prisma.ThreadLaterUncheckedCreateNestedManyWithoutWorkspaceInput
+  pushNotices?: Prisma.PushNoticeUncheckedCreateNestedManyWithoutWorkspaceInput
+  playbookInstallations?: Prisma.PlaybookInstallationUncheckedCreateNestedManyWithoutWorkspaceInput
+  playbookActions?: Prisma.PlaybookActionUncheckedCreateNestedManyWithoutWorkspaceInput
+  playbookRuns?: Prisma.PlaybookRunUncheckedCreateNestedManyWithoutWorkspaceInput
+  playbookDryRuns?: Prisma.PlaybookDryRunUncheckedCreateNestedManyWithoutWorkspaceInput
+  threadFollows?: Prisma.ThreadFollowUncheckedCreateNestedManyWithoutWorkspaceInput
+  billingSubscriptions?: Prisma.BillingSubscriptionUncheckedCreateNestedManyWithoutWorkspaceInput
+  mailProjects?: Prisma.MailProjectUncheckedCreateNestedManyWithoutWorkspaceInput
+  mailAliases?: Prisma.MailAliasUncheckedCreateNestedManyWithoutWorkspaceInput
+  mailMessages?: Prisma.MailMessageUncheckedCreateNestedManyWithoutWorkspaceInput
+  mailDomains?: Prisma.MailDomainUncheckedCreateNestedManyWithoutWorkspaceInput
+  contacts?: Prisma.ContactUncheckedCreateNestedManyWithoutWorkspaceInput
+  contactHandles?: Prisma.ContactHandleUncheckedCreateNestedManyWithoutWorkspaceInput
+  mailMutes?: Prisma.MailMuteUncheckedCreateNestedManyWithoutWorkspaceInput
+  listItems?: Prisma.ListItemUncheckedCreateNestedManyWithoutWorkspaceInput
+  listItemThreads?: Prisma.ListItemThreadUncheckedCreateNestedManyWithoutWorkspaceInput
+  listItemPulls?: Prisma.ListItemPullUncheckedCreateNestedManyWithoutWorkspaceInput
+  specPulls?: Prisma.SpecPullUncheckedCreateNestedManyWithoutWorkspaceInput
+  vmRuns?: Prisma.VmRunUncheckedCreateNestedManyWithoutWorkspaceInput
+  initiatives?: Prisma.InitiativeUncheckedCreateNestedManyWithoutWorkspaceInput
+  initiativeActions?: Prisma.InitiativeActionUncheckedCreateNestedManyWithoutWorkspaceInput
+  initiativeOutputs?: Prisma.InitiativeOutputUncheckedCreateNestedManyWithoutWorkspaceInput
+  initiativeValues?: Prisma.InitiativeValueUncheckedCreateNestedManyWithoutWorkspaceInput
+}
+
+export type WorkspaceCreateOrConnectWithoutHomeDismissalsInput = {
+  where: Prisma.WorkspaceWhereUniqueInput
+  create: Prisma.XOR<Prisma.WorkspaceCreateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedCreateWithoutHomeDismissalsInput>
+}
+
+export type WorkspaceUpsertWithoutHomeDismissalsInput = {
+  update: Prisma.XOR<Prisma.WorkspaceUpdateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedUpdateWithoutHomeDismissalsInput>
+  create: Prisma.XOR<Prisma.WorkspaceCreateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedCreateWithoutHomeDismissalsInput>
+  where?: Prisma.WorkspaceWhereInput
+}
+
+export type WorkspaceUpdateToOneWithWhereWithoutHomeDismissalsInput = {
+  where?: Prisma.WorkspaceWhereInput
+  data: Prisma.XOR<Prisma.WorkspaceUpdateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedUpdateWithoutHomeDismissalsInput>
+}
+
+export type WorkspaceUpdateWithoutHomeDismissalsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stripeCustomerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  hubMode?: Prisma.EnumHubModeFieldUpdateOperationsInput | $Enums.HubMode
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  builtinSkillsOff?: Prisma.WorkspaceUpdatebuiltinSkillsOffInput | string[]
+  organization?: Prisma.OrganizationUpdateOneRequiredWithoutWorkspacesNestedInput
+  computers?: Prisma.ComputerUpdateManyWithoutWorkspaceNestedInput
+  runners?: Prisma.RunnerUpdateManyWithoutWorkspaceNestedInput
+  teammates?: Prisma.TeammateUpdateManyWithoutWorkspaceNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutWorkspaceNestedInput
+  sessionEvents?: Prisma.SessionEventUpdateManyWithoutWorkspaceNestedInput
+  tokenUsage?: Prisma.TokenUsageUpdateManyWithoutWorkspaceNestedInput
+  threadSeats?: Prisma.ThreadTeammateUpdateManyWithoutWorkspaceNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutWorkspaceNestedInput
+  includedAiPeriods?: Prisma.IncludedAiPeriodUpdateManyWithoutWorkspaceNestedInput
+  includedAiCalls?: Prisma.IncludedAiCallUpdateManyWithoutWorkspaceNestedInput
+  comments?: Prisma.CommentUpdateManyWithoutWorkspaceNestedInput
+  connections?: Prisma.ConnectionUpdateManyWithoutWorkspaceNestedInput
+  apps?: Prisma.AppUpdateManyWithoutWorkspaceNestedInput
+  vaultSecrets?: Prisma.VaultSecretUpdateManyWithoutWorkspaceNestedInput
+  credentials?: Prisma.CredentialUpdateManyWithoutWorkspaceNestedInput
+  credentialGrants?: Prisma.CredentialGrantUpdateManyWithoutWorkspaceNestedInput
+  browserProfiles?: Prisma.BrowserProfileUpdateManyWithoutWorkspaceNestedInput
+  browserProfileGrants?: Prisma.BrowserProfileGrantUpdateManyWithoutWorkspaceNestedInput
+  browserProfileBackups?: Prisma.BrowserProfileBackupUpdateManyWithoutWorkspaceNestedInput
+  grants?: Prisma.GrantUpdateManyWithoutWorkspaceNestedInput
+  connectionCalls?: Prisma.ConnectionCallUpdateManyWithoutWorkspaceNestedInput
+  triggers?: Prisma.TriggerUpdateManyWithoutWorkspaceNestedInput
+  subscriptions?: Prisma.SubscriptionUpdateManyWithoutWorkspaceNestedInput
+  tickets?: Prisma.TicketUpdateManyWithoutWorkspaceNestedInput
+  documents?: Prisma.DocumentUpdateManyWithoutWorkspaceNestedInput
+  libraryFolders?: Prisma.LibraryFolderUpdateManyWithoutWorkspaceNestedInput
+  libraryFolderGrants?: Prisma.LibraryFolderGrantUpdateManyWithoutWorkspaceNestedInput
+  attachments?: Prisma.AttachmentUpdateManyWithoutWorkspaceNestedInput
+  threadAttachments?: Prisma.ThreadAttachmentUpdateManyWithoutWorkspaceNestedInput
+  feedback?: Prisma.FeedbackUpdateManyWithoutWorkspaceNestedInput
+  pullRequests?: Prisma.PullRequestUpdateManyWithoutWorkspaceNestedInput
+  pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
+  tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
+  schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
+  wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
+  chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
+  chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutWorkspaceNestedInput
+  connectorLeases?: Prisma.ConnectorLeaseUpdateManyWithoutWorkspaceNestedInput
+  replyWatches?: Prisma.ReplyWatchUpdateManyWithoutWorkspaceNestedInput
+  heldCalls?: Prisma.HeldCallUpdateManyWithoutWorkspaceNestedInput
+  runnerCommands?: Prisma.RunnerCommandUpdateManyWithoutWorkspaceNestedInput
+  specParts?: Prisma.SpecPartUpdateManyWithoutWorkspaceNestedInput
+  eventDays?: Prisma.WorkspaceEventDayUpdateManyWithoutWorkspaceNestedInput
+  triggerDeliveries?: Prisma.TriggerDeliveryUpdateManyWithoutWorkspaceNestedInput
+  projects?: Prisma.ProjectUpdateManyWithoutWorkspaceNestedInput
+  projectRepositories?: Prisma.ProjectRepositoryUpdateManyWithoutWorkspaceNestedInput
+  auditEntries?: Prisma.AuditEntryUpdateManyWithoutWorkspaceNestedInput
+  designSystems?: Prisma.DesignSystemUpdateManyWithoutWorkspaceNestedInput
+  skills?: Prisma.SkillUpdateManyWithoutWorkspaceNestedInput
+  skillPacks?: Prisma.SkillPackUpdateManyWithoutWorkspaceNestedInput
+  previewRecipes?: Prisma.PreviewRecipeUpdateManyWithoutWorkspaceNestedInput
+  previewVariables?: Prisma.PreviewVariableUpdateManyWithoutWorkspaceNestedInput
+  threadReads?: Prisma.ThreadReadUpdateManyWithoutWorkspaceNestedInput
+  threadPins?: Prisma.ThreadPinUpdateManyWithoutWorkspaceNestedInput
+  documentPins?: Prisma.DocumentPinUpdateManyWithoutWorkspaceNestedInput
+  libraryShares?: Prisma.LibraryShareUpdateManyWithoutWorkspaceNestedInput
+  toolStates?: Prisma.ToolStateUpdateManyWithoutWorkspaceNestedInput
+  themes?: Prisma.ThemeUpdateManyWithoutWorkspaceNestedInput
+  themeChanges?: Prisma.ThemeChangeUpdateManyWithoutWorkspaceNestedInput
+  toolAccounts?: Prisma.ToolAccountUpdateManyWithoutWorkspaceNestedInput
+  listPins?: Prisma.ListPinUpdateManyWithoutWorkspaceNestedInput
+  sidebarOrders?: Prisma.SidebarOrderUpdateManyWithoutWorkspaceNestedInput
+  threadLaters?: Prisma.ThreadLaterUpdateManyWithoutWorkspaceNestedInput
+  pushNotices?: Prisma.PushNoticeUpdateManyWithoutWorkspaceNestedInput
+  playbookInstallations?: Prisma.PlaybookInstallationUpdateManyWithoutWorkspaceNestedInput
+  playbookActions?: Prisma.PlaybookActionUpdateManyWithoutWorkspaceNestedInput
+  playbookRuns?: Prisma.PlaybookRunUpdateManyWithoutWorkspaceNestedInput
+  playbookDryRuns?: Prisma.PlaybookDryRunUpdateManyWithoutWorkspaceNestedInput
+  threadFollows?: Prisma.ThreadFollowUpdateManyWithoutWorkspaceNestedInput
+  billingSubscriptions?: Prisma.BillingSubscriptionUpdateManyWithoutWorkspaceNestedInput
+  mailProjects?: Prisma.MailProjectUpdateManyWithoutWorkspaceNestedInput
+  mailAliases?: Prisma.MailAliasUpdateManyWithoutWorkspaceNestedInput
+  mailMessages?: Prisma.MailMessageUpdateManyWithoutWorkspaceNestedInput
+  mailDomains?: Prisma.MailDomainUpdateManyWithoutWorkspaceNestedInput
+  contacts?: Prisma.ContactUpdateManyWithoutWorkspaceNestedInput
+  contactHandles?: Prisma.ContactHandleUpdateManyWithoutWorkspaceNestedInput
+  mailMutes?: Prisma.MailMuteUpdateManyWithoutWorkspaceNestedInput
+  listItems?: Prisma.ListItemUpdateManyWithoutWorkspaceNestedInput
+  listItemThreads?: Prisma.ListItemThreadUpdateManyWithoutWorkspaceNestedInput
+  listItemPulls?: Prisma.ListItemPullUpdateManyWithoutWorkspaceNestedInput
+  specPulls?: Prisma.SpecPullUpdateManyWithoutWorkspaceNestedInput
+  vmRuns?: Prisma.VmRunUpdateManyWithoutWorkspaceNestedInput
+  initiatives?: Prisma.InitiativeUpdateManyWithoutWorkspaceNestedInput
+  initiativeActions?: Prisma.InitiativeActionUpdateManyWithoutWorkspaceNestedInput
+  initiativeOutputs?: Prisma.InitiativeOutputUpdateManyWithoutWorkspaceNestedInput
+  initiativeValues?: Prisma.InitiativeValueUpdateManyWithoutWorkspaceNestedInput
+}
+
+export type WorkspaceUncheckedUpdateWithoutHomeDismissalsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stripeCustomerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  hubMode?: Prisma.EnumHubModeFieldUpdateOperationsInput | $Enums.HubMode
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  builtinSkillsOff?: Prisma.WorkspaceUpdatebuiltinSkillsOffInput | string[]
+  computers?: Prisma.ComputerUncheckedUpdateManyWithoutWorkspaceNestedInput
+  runners?: Prisma.RunnerUncheckedUpdateManyWithoutWorkspaceNestedInput
+  teammates?: Prisma.TeammateUncheckedUpdateManyWithoutWorkspaceNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  sessionEvents?: Prisma.SessionEventUncheckedUpdateManyWithoutWorkspaceNestedInput
+  tokenUsage?: Prisma.TokenUsageUncheckedUpdateManyWithoutWorkspaceNestedInput
+  threadSeats?: Prisma.ThreadTeammateUncheckedUpdateManyWithoutWorkspaceNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutWorkspaceNestedInput
+  includedAiPeriods?: Prisma.IncludedAiPeriodUncheckedUpdateManyWithoutWorkspaceNestedInput
+  includedAiCalls?: Prisma.IncludedAiCallUncheckedUpdateManyWithoutWorkspaceNestedInput
+  comments?: Prisma.CommentUncheckedUpdateManyWithoutWorkspaceNestedInput
+  connections?: Prisma.ConnectionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  apps?: Prisma.AppUncheckedUpdateManyWithoutWorkspaceNestedInput
+  vaultSecrets?: Prisma.VaultSecretUncheckedUpdateManyWithoutWorkspaceNestedInput
+  credentials?: Prisma.CredentialUncheckedUpdateManyWithoutWorkspaceNestedInput
+  credentialGrants?: Prisma.CredentialGrantUncheckedUpdateManyWithoutWorkspaceNestedInput
+  browserProfiles?: Prisma.BrowserProfileUncheckedUpdateManyWithoutWorkspaceNestedInput
+  browserProfileGrants?: Prisma.BrowserProfileGrantUncheckedUpdateManyWithoutWorkspaceNestedInput
+  browserProfileBackups?: Prisma.BrowserProfileBackupUncheckedUpdateManyWithoutWorkspaceNestedInput
+  grants?: Prisma.GrantUncheckedUpdateManyWithoutWorkspaceNestedInput
+  connectionCalls?: Prisma.ConnectionCallUncheckedUpdateManyWithoutWorkspaceNestedInput
+  triggers?: Prisma.TriggerUncheckedUpdateManyWithoutWorkspaceNestedInput
+  subscriptions?: Prisma.SubscriptionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  tickets?: Prisma.TicketUncheckedUpdateManyWithoutWorkspaceNestedInput
+  documents?: Prisma.DocumentUncheckedUpdateManyWithoutWorkspaceNestedInput
+  libraryFolders?: Prisma.LibraryFolderUncheckedUpdateManyWithoutWorkspaceNestedInput
+  libraryFolderGrants?: Prisma.LibraryFolderGrantUncheckedUpdateManyWithoutWorkspaceNestedInput
+  attachments?: Prisma.AttachmentUncheckedUpdateManyWithoutWorkspaceNestedInput
+  threadAttachments?: Prisma.ThreadAttachmentUncheckedUpdateManyWithoutWorkspaceNestedInput
+  feedback?: Prisma.FeedbackUncheckedUpdateManyWithoutWorkspaceNestedInput
+  pullRequests?: Prisma.PullRequestUncheckedUpdateManyWithoutWorkspaceNestedInput
+  pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
+  tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
+  schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
+  wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutWorkspaceNestedInput
+  connectorLeases?: Prisma.ConnectorLeaseUncheckedUpdateManyWithoutWorkspaceNestedInput
+  replyWatches?: Prisma.ReplyWatchUncheckedUpdateManyWithoutWorkspaceNestedInput
+  heldCalls?: Prisma.HeldCallUncheckedUpdateManyWithoutWorkspaceNestedInput
+  runnerCommands?: Prisma.RunnerCommandUncheckedUpdateManyWithoutWorkspaceNestedInput
+  specParts?: Prisma.SpecPartUncheckedUpdateManyWithoutWorkspaceNestedInput
+  eventDays?: Prisma.WorkspaceEventDayUncheckedUpdateManyWithoutWorkspaceNestedInput
+  triggerDeliveries?: Prisma.TriggerDeliveryUncheckedUpdateManyWithoutWorkspaceNestedInput
+  projects?: Prisma.ProjectUncheckedUpdateManyWithoutWorkspaceNestedInput
+  projectRepositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutWorkspaceNestedInput
+  auditEntries?: Prisma.AuditEntryUncheckedUpdateManyWithoutWorkspaceNestedInput
+  designSystems?: Prisma.DesignSystemUncheckedUpdateManyWithoutWorkspaceNestedInput
+  skills?: Prisma.SkillUncheckedUpdateManyWithoutWorkspaceNestedInput
+  skillPacks?: Prisma.SkillPackUncheckedUpdateManyWithoutWorkspaceNestedInput
+  previewRecipes?: Prisma.PreviewRecipeUncheckedUpdateManyWithoutWorkspaceNestedInput
+  previewVariables?: Prisma.PreviewVariableUncheckedUpdateManyWithoutWorkspaceNestedInput
+  threadReads?: Prisma.ThreadReadUncheckedUpdateManyWithoutWorkspaceNestedInput
+  threadPins?: Prisma.ThreadPinUncheckedUpdateManyWithoutWorkspaceNestedInput
+  documentPins?: Prisma.DocumentPinUncheckedUpdateManyWithoutWorkspaceNestedInput
+  libraryShares?: Prisma.LibraryShareUncheckedUpdateManyWithoutWorkspaceNestedInput
+  toolStates?: Prisma.ToolStateUncheckedUpdateManyWithoutWorkspaceNestedInput
+  themes?: Prisma.ThemeUncheckedUpdateManyWithoutWorkspaceNestedInput
+  themeChanges?: Prisma.ThemeChangeUncheckedUpdateManyWithoutWorkspaceNestedInput
+  toolAccounts?: Prisma.ToolAccountUncheckedUpdateManyWithoutWorkspaceNestedInput
+  listPins?: Prisma.ListPinUncheckedUpdateManyWithoutWorkspaceNestedInput
+  sidebarOrders?: Prisma.SidebarOrderUncheckedUpdateManyWithoutWorkspaceNestedInput
+  threadLaters?: Prisma.ThreadLaterUncheckedUpdateManyWithoutWorkspaceNestedInput
+  pushNotices?: Prisma.PushNoticeUncheckedUpdateManyWithoutWorkspaceNestedInput
+  playbookInstallations?: Prisma.PlaybookInstallationUncheckedUpdateManyWithoutWorkspaceNestedInput
+  playbookActions?: Prisma.PlaybookActionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  playbookRuns?: Prisma.PlaybookRunUncheckedUpdateManyWithoutWorkspaceNestedInput
+  playbookDryRuns?: Prisma.PlaybookDryRunUncheckedUpdateManyWithoutWorkspaceNestedInput
+  threadFollows?: Prisma.ThreadFollowUncheckedUpdateManyWithoutWorkspaceNestedInput
+  billingSubscriptions?: Prisma.BillingSubscriptionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  mailProjects?: Prisma.MailProjectUncheckedUpdateManyWithoutWorkspaceNestedInput
+  mailAliases?: Prisma.MailAliasUncheckedUpdateManyWithoutWorkspaceNestedInput
+  mailMessages?: Prisma.MailMessageUncheckedUpdateManyWithoutWorkspaceNestedInput
+  mailDomains?: Prisma.MailDomainUncheckedUpdateManyWithoutWorkspaceNestedInput
+  contacts?: Prisma.ContactUncheckedUpdateManyWithoutWorkspaceNestedInput
+  contactHandles?: Prisma.ContactHandleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  mailMutes?: Prisma.MailMuteUncheckedUpdateManyWithoutWorkspaceNestedInput
+  listItems?: Prisma.ListItemUncheckedUpdateManyWithoutWorkspaceNestedInput
+  listItemThreads?: Prisma.ListItemThreadUncheckedUpdateManyWithoutWorkspaceNestedInput
+  listItemPulls?: Prisma.ListItemPullUncheckedUpdateManyWithoutWorkspaceNestedInput
+  specPulls?: Prisma.SpecPullUncheckedUpdateManyWithoutWorkspaceNestedInput
+  vmRuns?: Prisma.VmRunUncheckedUpdateManyWithoutWorkspaceNestedInput
+  initiatives?: Prisma.InitiativeUncheckedUpdateManyWithoutWorkspaceNestedInput
+  initiativeActions?: Prisma.InitiativeActionUncheckedUpdateManyWithoutWorkspaceNestedInput
+  initiativeOutputs?: Prisma.InitiativeOutputUncheckedUpdateManyWithoutWorkspaceNestedInput
+  initiativeValues?: Prisma.InitiativeValueUncheckedUpdateManyWithoutWorkspaceNestedInput
+}
+
+export type WorkspaceCreateWithoutChatTasksInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -5981,6 +6518,7 @@ export type WorkspaceCreateWithoutHomeDismissalsInput = {
   listPins?: Prisma.ListPinCreateNestedManyWithoutWorkspaceInput
   sidebarOrders?: Prisma.SidebarOrderCreateNestedManyWithoutWorkspaceInput
   threadLaters?: Prisma.ThreadLaterCreateNestedManyWithoutWorkspaceInput
+  homeDismissals?: Prisma.HomeDismissalCreateNestedManyWithoutWorkspaceInput
   pushNotices?: Prisma.PushNoticeCreateNestedManyWithoutWorkspaceInput
   playbookInstallations?: Prisma.PlaybookInstallationCreateNestedManyWithoutWorkspaceInput
   playbookActions?: Prisma.PlaybookActionCreateNestedManyWithoutWorkspaceInput
@@ -6006,7 +6544,8 @@ export type WorkspaceCreateWithoutHomeDismissalsInput = {
   initiativeValues?: Prisma.InitiativeValueCreateNestedManyWithoutWorkspaceInput
 }
 
-export type WorkspaceUncheckedCreateWithoutHomeDismissalsInput = {
+export type WorkspaceUncheckedCreateWithoutChatTasksInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -6081,6 +6620,7 @@ export type WorkspaceUncheckedCreateWithoutHomeDismissalsInput = {
   listPins?: Prisma.ListPinUncheckedCreateNestedManyWithoutWorkspaceInput
   sidebarOrders?: Prisma.SidebarOrderUncheckedCreateNestedManyWithoutWorkspaceInput
   threadLaters?: Prisma.ThreadLaterUncheckedCreateNestedManyWithoutWorkspaceInput
+  homeDismissals?: Prisma.HomeDismissalUncheckedCreateNestedManyWithoutWorkspaceInput
   pushNotices?: Prisma.PushNoticeUncheckedCreateNestedManyWithoutWorkspaceInput
   playbookInstallations?: Prisma.PlaybookInstallationUncheckedCreateNestedManyWithoutWorkspaceInput
   playbookActions?: Prisma.PlaybookActionUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -6106,23 +6646,24 @@ export type WorkspaceUncheckedCreateWithoutHomeDismissalsInput = {
   initiativeValues?: Prisma.InitiativeValueUncheckedCreateNestedManyWithoutWorkspaceInput
 }
 
-export type WorkspaceCreateOrConnectWithoutHomeDismissalsInput = {
+export type WorkspaceCreateOrConnectWithoutChatTasksInput = {
   where: Prisma.WorkspaceWhereUniqueInput
-  create: Prisma.XOR<Prisma.WorkspaceCreateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedCreateWithoutHomeDismissalsInput>
+  create: Prisma.XOR<Prisma.WorkspaceCreateWithoutChatTasksInput, Prisma.WorkspaceUncheckedCreateWithoutChatTasksInput>
 }
 
-export type WorkspaceUpsertWithoutHomeDismissalsInput = {
-  update: Prisma.XOR<Prisma.WorkspaceUpdateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedUpdateWithoutHomeDismissalsInput>
-  create: Prisma.XOR<Prisma.WorkspaceCreateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedCreateWithoutHomeDismissalsInput>
+export type WorkspaceUpsertWithoutChatTasksInput = {
+  update: Prisma.XOR<Prisma.WorkspaceUpdateWithoutChatTasksInput, Prisma.WorkspaceUncheckedUpdateWithoutChatTasksInput>
+  create: Prisma.XOR<Prisma.WorkspaceCreateWithoutChatTasksInput, Prisma.WorkspaceUncheckedCreateWithoutChatTasksInput>
   where?: Prisma.WorkspaceWhereInput
 }
 
-export type WorkspaceUpdateToOneWithWhereWithoutHomeDismissalsInput = {
+export type WorkspaceUpdateToOneWithWhereWithoutChatTasksInput = {
   where?: Prisma.WorkspaceWhereInput
-  data: Prisma.XOR<Prisma.WorkspaceUpdateWithoutHomeDismissalsInput, Prisma.WorkspaceUncheckedUpdateWithoutHomeDismissalsInput>
+  data: Prisma.XOR<Prisma.WorkspaceUpdateWithoutChatTasksInput, Prisma.WorkspaceUncheckedUpdateWithoutChatTasksInput>
 }
 
-export type WorkspaceUpdateWithoutHomeDismissalsInput = {
+export type WorkspaceUpdateWithoutChatTasksInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6197,6 +6738,7 @@ export type WorkspaceUpdateWithoutHomeDismissalsInput = {
   listPins?: Prisma.ListPinUpdateManyWithoutWorkspaceNestedInput
   sidebarOrders?: Prisma.SidebarOrderUpdateManyWithoutWorkspaceNestedInput
   threadLaters?: Prisma.ThreadLaterUpdateManyWithoutWorkspaceNestedInput
+  homeDismissals?: Prisma.HomeDismissalUpdateManyWithoutWorkspaceNestedInput
   pushNotices?: Prisma.PushNoticeUpdateManyWithoutWorkspaceNestedInput
   playbookInstallations?: Prisma.PlaybookInstallationUpdateManyWithoutWorkspaceNestedInput
   playbookActions?: Prisma.PlaybookActionUpdateManyWithoutWorkspaceNestedInput
@@ -6222,7 +6764,8 @@ export type WorkspaceUpdateWithoutHomeDismissalsInput = {
   initiativeValues?: Prisma.InitiativeValueUpdateManyWithoutWorkspaceNestedInput
 }
 
-export type WorkspaceUncheckedUpdateWithoutHomeDismissalsInput = {
+export type WorkspaceUncheckedUpdateWithoutChatTasksInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -6297,6 +6840,7 @@ export type WorkspaceUncheckedUpdateWithoutHomeDismissalsInput = {
   listPins?: Prisma.ListPinUncheckedUpdateManyWithoutWorkspaceNestedInput
   sidebarOrders?: Prisma.SidebarOrderUncheckedUpdateManyWithoutWorkspaceNestedInput
   threadLaters?: Prisma.ThreadLaterUncheckedUpdateManyWithoutWorkspaceNestedInput
+  homeDismissals?: Prisma.HomeDismissalUncheckedUpdateManyWithoutWorkspaceNestedInput
   pushNotices?: Prisma.PushNoticeUncheckedUpdateManyWithoutWorkspaceNestedInput
   playbookInstallations?: Prisma.PlaybookInstallationUncheckedUpdateManyWithoutWorkspaceNestedInput
   playbookActions?: Prisma.PlaybookActionUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -6323,6 +6867,7 @@ export type WorkspaceUncheckedUpdateWithoutHomeDismissalsInput = {
 }
 
 export type WorkspaceCreateWithoutSessionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -6366,6 +6911,7 @@ export type WorkspaceCreateWithoutSessionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -6423,6 +6969,7 @@ export type WorkspaceCreateWithoutSessionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSessionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -6466,6 +7013,7 @@ export type WorkspaceUncheckedCreateWithoutSessionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -6539,6 +7087,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSessionsInput = {
 }
 
 export type WorkspaceUpdateWithoutSessionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6582,6 +7131,7 @@ export type WorkspaceUpdateWithoutSessionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -6639,6 +7189,7 @@ export type WorkspaceUpdateWithoutSessionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSessionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -6682,6 +7233,7 @@ export type WorkspaceUncheckedUpdateWithoutSessionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -6739,6 +7291,7 @@ export type WorkspaceUncheckedUpdateWithoutSessionsInput = {
 }
 
 export type WorkspaceCreateWithoutTasksInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -6782,6 +7335,7 @@ export type WorkspaceCreateWithoutTasksInput = {
   pullRequests?: Prisma.PullRequestCreateNestedManyWithoutWorkspaceInput
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -6839,6 +7393,7 @@ export type WorkspaceCreateWithoutTasksInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutTasksInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -6882,6 +7437,7 @@ export type WorkspaceUncheckedCreateWithoutTasksInput = {
   pullRequests?: Prisma.PullRequestUncheckedCreateNestedManyWithoutWorkspaceInput
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -6955,6 +7511,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutTasksInput = {
 }
 
 export type WorkspaceUpdateWithoutTasksInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6998,6 +7555,7 @@ export type WorkspaceUpdateWithoutTasksInput = {
   pullRequests?: Prisma.PullRequestUpdateManyWithoutWorkspaceNestedInput
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -7055,6 +7613,7 @@ export type WorkspaceUpdateWithoutTasksInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutTasksInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -7098,6 +7657,7 @@ export type WorkspaceUncheckedUpdateWithoutTasksInput = {
   pullRequests?: Prisma.PullRequestUncheckedUpdateManyWithoutWorkspaceNestedInput
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -7155,6 +7715,7 @@ export type WorkspaceUncheckedUpdateWithoutTasksInput = {
 }
 
 export type WorkspaceCreateWithoutSchedulesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -7198,6 +7759,7 @@ export type WorkspaceCreateWithoutSchedulesInput = {
   pullRequests?: Prisma.PullRequestCreateNestedManyWithoutWorkspaceInput
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -7255,6 +7817,7 @@ export type WorkspaceCreateWithoutSchedulesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSchedulesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -7298,6 +7861,7 @@ export type WorkspaceUncheckedCreateWithoutSchedulesInput = {
   pullRequests?: Prisma.PullRequestUncheckedCreateNestedManyWithoutWorkspaceInput
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -7371,6 +7935,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSchedulesInput = {
 }
 
 export type WorkspaceUpdateWithoutSchedulesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7414,6 +7979,7 @@ export type WorkspaceUpdateWithoutSchedulesInput = {
   pullRequests?: Prisma.PullRequestUpdateManyWithoutWorkspaceNestedInput
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -7471,6 +8037,7 @@ export type WorkspaceUpdateWithoutSchedulesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSchedulesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -7514,6 +8081,7 @@ export type WorkspaceUncheckedUpdateWithoutSchedulesInput = {
   pullRequests?: Prisma.PullRequestUncheckedUpdateManyWithoutWorkspaceNestedInput
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -7571,6 +8139,7 @@ export type WorkspaceUncheckedUpdateWithoutSchedulesInput = {
 }
 
 export type WorkspaceCreateWithoutChiefDecisionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -7615,6 +8184,7 @@ export type WorkspaceCreateWithoutChiefDecisionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
   goals?: Prisma.GoalCreateNestedManyWithoutWorkspaceInput
@@ -7671,6 +8241,7 @@ export type WorkspaceCreateWithoutChiefDecisionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutChiefDecisionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -7715,6 +8286,7 @@ export type WorkspaceUncheckedCreateWithoutChiefDecisionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
   goals?: Prisma.GoalUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -7787,6 +8359,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutChiefDecisionsInput = {
 }
 
 export type WorkspaceUpdateWithoutChiefDecisionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7831,6 +8404,7 @@ export type WorkspaceUpdateWithoutChiefDecisionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
   goals?: Prisma.GoalUpdateManyWithoutWorkspaceNestedInput
@@ -7887,6 +8461,7 @@ export type WorkspaceUpdateWithoutChiefDecisionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutChiefDecisionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -7931,6 +8506,7 @@ export type WorkspaceUncheckedUpdateWithoutChiefDecisionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
   goals?: Prisma.GoalUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -7987,6 +8563,7 @@ export type WorkspaceUncheckedUpdateWithoutChiefDecisionsInput = {
 }
 
 export type WorkspaceCreateWithoutChiefPassesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -8031,6 +8608,7 @@ export type WorkspaceCreateWithoutChiefPassesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   goals?: Prisma.GoalCreateNestedManyWithoutWorkspaceInput
@@ -8087,6 +8665,7 @@ export type WorkspaceCreateWithoutChiefPassesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutChiefPassesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -8131,6 +8710,7 @@ export type WorkspaceUncheckedCreateWithoutChiefPassesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   goals?: Prisma.GoalUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -8203,6 +8783,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutChiefPassesInput = {
 }
 
 export type WorkspaceUpdateWithoutChiefPassesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8247,6 +8828,7 @@ export type WorkspaceUpdateWithoutChiefPassesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   goals?: Prisma.GoalUpdateManyWithoutWorkspaceNestedInput
@@ -8303,6 +8885,7 @@ export type WorkspaceUpdateWithoutChiefPassesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutChiefPassesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -8347,6 +8930,7 @@ export type WorkspaceUncheckedUpdateWithoutChiefPassesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   goals?: Prisma.GoalUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -8403,6 +8987,7 @@ export type WorkspaceUncheckedUpdateWithoutChiefPassesInput = {
 }
 
 export type WorkspaceCreateWithoutGoalsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -8447,6 +9032,7 @@ export type WorkspaceCreateWithoutGoalsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -8503,6 +9089,7 @@ export type WorkspaceCreateWithoutGoalsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutGoalsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -8547,6 +9134,7 @@ export type WorkspaceUncheckedCreateWithoutGoalsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -8619,6 +9207,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutGoalsInput = {
 }
 
 export type WorkspaceUpdateWithoutGoalsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8663,6 +9252,7 @@ export type WorkspaceUpdateWithoutGoalsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -8719,6 +9309,7 @@ export type WorkspaceUpdateWithoutGoalsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutGoalsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -8763,6 +9354,7 @@ export type WorkspaceUncheckedUpdateWithoutGoalsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -8819,6 +9411,7 @@ export type WorkspaceUncheckedUpdateWithoutGoalsInput = {
 }
 
 export type WorkspaceCreateWithoutWakeupsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -8863,6 +9456,7 @@ export type WorkspaceCreateWithoutWakeupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
   goals?: Prisma.GoalCreateNestedManyWithoutWorkspaceInput
@@ -8919,6 +9513,7 @@ export type WorkspaceCreateWithoutWakeupsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutWakeupsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -8963,6 +9558,7 @@ export type WorkspaceUncheckedCreateWithoutWakeupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
   goals?: Prisma.GoalUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -9035,6 +9631,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutWakeupsInput = {
 }
 
 export type WorkspaceUpdateWithoutWakeupsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9079,6 +9676,7 @@ export type WorkspaceUpdateWithoutWakeupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
   goals?: Prisma.GoalUpdateManyWithoutWorkspaceNestedInput
@@ -9135,6 +9733,7 @@ export type WorkspaceUpdateWithoutWakeupsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutWakeupsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -9179,6 +9778,7 @@ export type WorkspaceUncheckedUpdateWithoutWakeupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
   goals?: Prisma.GoalUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -9235,6 +9835,7 @@ export type WorkspaceUncheckedUpdateWithoutWakeupsInput = {
 }
 
 export type WorkspaceCreateWithoutConnectorLeasesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -9279,6 +9880,7 @@ export type WorkspaceCreateWithoutConnectorLeasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -9335,6 +9937,7 @@ export type WorkspaceCreateWithoutConnectorLeasesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutConnectorLeasesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -9379,6 +9982,7 @@ export type WorkspaceUncheckedCreateWithoutConnectorLeasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -9451,6 +10055,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutConnectorLeasesInput = {
 }
 
 export type WorkspaceUpdateWithoutConnectorLeasesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9495,6 +10100,7 @@ export type WorkspaceUpdateWithoutConnectorLeasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -9551,6 +10157,7 @@ export type WorkspaceUpdateWithoutConnectorLeasesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutConnectorLeasesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -9595,6 +10202,7 @@ export type WorkspaceUncheckedUpdateWithoutConnectorLeasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -9651,6 +10259,7 @@ export type WorkspaceUncheckedUpdateWithoutConnectorLeasesInput = {
 }
 
 export type WorkspaceCreateWithoutReplyWatchesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -9695,6 +10304,7 @@ export type WorkspaceCreateWithoutReplyWatchesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -9751,6 +10361,7 @@ export type WorkspaceCreateWithoutReplyWatchesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutReplyWatchesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -9795,6 +10406,7 @@ export type WorkspaceUncheckedCreateWithoutReplyWatchesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -9867,6 +10479,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutReplyWatchesInput = {
 }
 
 export type WorkspaceUpdateWithoutReplyWatchesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9911,6 +10524,7 @@ export type WorkspaceUpdateWithoutReplyWatchesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -9967,6 +10581,7 @@ export type WorkspaceUpdateWithoutReplyWatchesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutReplyWatchesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -10011,6 +10626,7 @@ export type WorkspaceUncheckedUpdateWithoutReplyWatchesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -10067,6 +10683,7 @@ export type WorkspaceUncheckedUpdateWithoutReplyWatchesInput = {
 }
 
 export type WorkspaceCreateWithoutThreadSeatsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -10110,6 +10727,7 @@ export type WorkspaceCreateWithoutThreadSeatsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -10167,6 +10785,7 @@ export type WorkspaceCreateWithoutThreadSeatsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThreadSeatsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -10210,6 +10829,7 @@ export type WorkspaceUncheckedCreateWithoutThreadSeatsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -10283,6 +10903,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThreadSeatsInput = {
 }
 
 export type WorkspaceUpdateWithoutThreadSeatsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10326,6 +10947,7 @@ export type WorkspaceUpdateWithoutThreadSeatsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -10383,6 +11005,7 @@ export type WorkspaceUpdateWithoutThreadSeatsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThreadSeatsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -10426,6 +11049,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadSeatsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -10483,6 +11107,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadSeatsInput = {
 }
 
 export type WorkspaceCreateWithoutSessionEventsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -10526,6 +11151,7 @@ export type WorkspaceCreateWithoutSessionEventsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -10583,6 +11209,7 @@ export type WorkspaceCreateWithoutSessionEventsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSessionEventsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -10626,6 +11253,7 @@ export type WorkspaceUncheckedCreateWithoutSessionEventsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -10699,6 +11327,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSessionEventsInput = {
 }
 
 export type WorkspaceUpdateWithoutSessionEventsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10742,6 +11371,7 @@ export type WorkspaceUpdateWithoutSessionEventsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -10799,6 +11429,7 @@ export type WorkspaceUpdateWithoutSessionEventsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSessionEventsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -10842,6 +11473,7 @@ export type WorkspaceUncheckedUpdateWithoutSessionEventsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -10899,6 +11531,7 @@ export type WorkspaceUncheckedUpdateWithoutSessionEventsInput = {
 }
 
 export type WorkspaceCreateWithoutEventDaysInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -10943,6 +11576,7 @@ export type WorkspaceCreateWithoutEventDaysInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -10999,6 +11633,7 @@ export type WorkspaceCreateWithoutEventDaysInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutEventDaysInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -11043,6 +11678,7 @@ export type WorkspaceUncheckedCreateWithoutEventDaysInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -11115,6 +11751,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutEventDaysInput = {
 }
 
 export type WorkspaceUpdateWithoutEventDaysInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11159,6 +11796,7 @@ export type WorkspaceUpdateWithoutEventDaysInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -11215,6 +11853,7 @@ export type WorkspaceUpdateWithoutEventDaysInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutEventDaysInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -11259,6 +11898,7 @@ export type WorkspaceUncheckedUpdateWithoutEventDaysInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -11315,6 +11955,7 @@ export type WorkspaceUncheckedUpdateWithoutEventDaysInput = {
 }
 
 export type WorkspaceCreateWithoutTokenUsageInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -11358,6 +11999,7 @@ export type WorkspaceCreateWithoutTokenUsageInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -11415,6 +12057,7 @@ export type WorkspaceCreateWithoutTokenUsageInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutTokenUsageInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -11458,6 +12101,7 @@ export type WorkspaceUncheckedCreateWithoutTokenUsageInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -11531,6 +12175,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutTokenUsageInput = {
 }
 
 export type WorkspaceUpdateWithoutTokenUsageInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11574,6 +12219,7 @@ export type WorkspaceUpdateWithoutTokenUsageInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -11631,6 +12277,7 @@ export type WorkspaceUpdateWithoutTokenUsageInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutTokenUsageInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -11674,6 +12321,7 @@ export type WorkspaceUncheckedUpdateWithoutTokenUsageInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -11731,6 +12379,7 @@ export type WorkspaceUncheckedUpdateWithoutTokenUsageInput = {
 }
 
 export type WorkspaceCreateWithoutAccountsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -11774,6 +12423,7 @@ export type WorkspaceCreateWithoutAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -11831,6 +12481,7 @@ export type WorkspaceCreateWithoutAccountsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutAccountsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -11874,6 +12525,7 @@ export type WorkspaceUncheckedCreateWithoutAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -11947,6 +12599,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutAccountsInput = {
 }
 
 export type WorkspaceUpdateWithoutAccountsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11990,6 +12643,7 @@ export type WorkspaceUpdateWithoutAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -12047,6 +12701,7 @@ export type WorkspaceUpdateWithoutAccountsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutAccountsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -12090,6 +12745,7 @@ export type WorkspaceUncheckedUpdateWithoutAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -12147,6 +12803,7 @@ export type WorkspaceUncheckedUpdateWithoutAccountsInput = {
 }
 
 export type WorkspaceCreateWithoutPullRequestsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -12190,6 +12847,7 @@ export type WorkspaceCreateWithoutPullRequestsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -12247,6 +12905,7 @@ export type WorkspaceCreateWithoutPullRequestsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPullRequestsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -12290,6 +12949,7 @@ export type WorkspaceUncheckedCreateWithoutPullRequestsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -12363,6 +13023,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPullRequestsInput = {
 }
 
 export type WorkspaceUpdateWithoutPullRequestsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -12406,6 +13067,7 @@ export type WorkspaceUpdateWithoutPullRequestsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -12463,6 +13125,7 @@ export type WorkspaceUpdateWithoutPullRequestsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPullRequestsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -12506,6 +13169,7 @@ export type WorkspaceUncheckedUpdateWithoutPullRequestsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -12563,6 +13227,7 @@ export type WorkspaceUncheckedUpdateWithoutPullRequestsInput = {
 }
 
 export type WorkspaceCreateWithoutPullRequestReviewsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -12606,6 +13271,7 @@ export type WorkspaceCreateWithoutPullRequestReviewsInput = {
   pullRequests?: Prisma.PullRequestCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -12663,6 +13329,7 @@ export type WorkspaceCreateWithoutPullRequestReviewsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPullRequestReviewsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -12706,6 +13373,7 @@ export type WorkspaceUncheckedCreateWithoutPullRequestReviewsInput = {
   pullRequests?: Prisma.PullRequestUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -12779,6 +13447,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPullRequestReviewsInput = {
 }
 
 export type WorkspaceUpdateWithoutPullRequestReviewsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -12822,6 +13491,7 @@ export type WorkspaceUpdateWithoutPullRequestReviewsInput = {
   pullRequests?: Prisma.PullRequestUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -12879,6 +13549,7 @@ export type WorkspaceUpdateWithoutPullRequestReviewsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPullRequestReviewsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -12922,6 +13593,7 @@ export type WorkspaceUncheckedUpdateWithoutPullRequestReviewsInput = {
   pullRequests?: Prisma.PullRequestUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -12979,6 +13651,7 @@ export type WorkspaceUncheckedUpdateWithoutPullRequestReviewsInput = {
 }
 
 export type WorkspaceCreateWithoutCommentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -13022,6 +13695,7 @@ export type WorkspaceCreateWithoutCommentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -13079,6 +13753,7 @@ export type WorkspaceCreateWithoutCommentsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutCommentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -13122,6 +13797,7 @@ export type WorkspaceUncheckedCreateWithoutCommentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -13195,6 +13871,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutCommentsInput = {
 }
 
 export type WorkspaceUpdateWithoutCommentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13238,6 +13915,7 @@ export type WorkspaceUpdateWithoutCommentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -13295,6 +13973,7 @@ export type WorkspaceUpdateWithoutCommentsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutCommentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -13338,6 +14017,7 @@ export type WorkspaceUncheckedUpdateWithoutCommentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -13395,6 +14075,7 @@ export type WorkspaceUncheckedUpdateWithoutCommentsInput = {
 }
 
 export type WorkspaceCreateWithoutAppsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -13438,6 +14119,7 @@ export type WorkspaceCreateWithoutAppsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -13495,6 +14177,7 @@ export type WorkspaceCreateWithoutAppsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutAppsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -13538,6 +14221,7 @@ export type WorkspaceUncheckedCreateWithoutAppsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -13611,6 +14295,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutAppsInput = {
 }
 
 export type WorkspaceUpdateWithoutAppsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13654,6 +14339,7 @@ export type WorkspaceUpdateWithoutAppsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -13711,6 +14397,7 @@ export type WorkspaceUpdateWithoutAppsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutAppsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -13754,6 +14441,7 @@ export type WorkspaceUncheckedUpdateWithoutAppsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -13811,6 +14499,7 @@ export type WorkspaceUncheckedUpdateWithoutAppsInput = {
 }
 
 export type WorkspaceCreateWithoutConnectionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -13854,6 +14543,7 @@ export type WorkspaceCreateWithoutConnectionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -13911,6 +14601,7 @@ export type WorkspaceCreateWithoutConnectionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutConnectionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -13954,6 +14645,7 @@ export type WorkspaceUncheckedCreateWithoutConnectionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -14027,6 +14719,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutConnectionsInput = {
 }
 
 export type WorkspaceUpdateWithoutConnectionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14070,6 +14763,7 @@ export type WorkspaceUpdateWithoutConnectionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -14127,6 +14821,7 @@ export type WorkspaceUpdateWithoutConnectionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutConnectionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -14170,6 +14865,7 @@ export type WorkspaceUncheckedUpdateWithoutConnectionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -14227,6 +14923,7 @@ export type WorkspaceUncheckedUpdateWithoutConnectionsInput = {
 }
 
 export type WorkspaceCreateWithoutVaultSecretsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -14270,6 +14967,7 @@ export type WorkspaceCreateWithoutVaultSecretsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -14327,6 +15025,7 @@ export type WorkspaceCreateWithoutVaultSecretsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutVaultSecretsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -14370,6 +15069,7 @@ export type WorkspaceUncheckedCreateWithoutVaultSecretsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -14443,6 +15143,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutVaultSecretsInput = {
 }
 
 export type WorkspaceUpdateWithoutVaultSecretsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14486,6 +15187,7 @@ export type WorkspaceUpdateWithoutVaultSecretsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -14543,6 +15245,7 @@ export type WorkspaceUpdateWithoutVaultSecretsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutVaultSecretsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -14586,6 +15289,7 @@ export type WorkspaceUncheckedUpdateWithoutVaultSecretsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -14643,6 +15347,7 @@ export type WorkspaceUncheckedUpdateWithoutVaultSecretsInput = {
 }
 
 export type WorkspaceCreateWithoutCredentialsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -14686,6 +15391,7 @@ export type WorkspaceCreateWithoutCredentialsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -14743,6 +15449,7 @@ export type WorkspaceCreateWithoutCredentialsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutCredentialsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -14786,6 +15493,7 @@ export type WorkspaceUncheckedCreateWithoutCredentialsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -14859,6 +15567,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutCredentialsInput = {
 }
 
 export type WorkspaceUpdateWithoutCredentialsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14902,6 +15611,7 @@ export type WorkspaceUpdateWithoutCredentialsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -14959,6 +15669,7 @@ export type WorkspaceUpdateWithoutCredentialsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutCredentialsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -15002,6 +15713,7 @@ export type WorkspaceUncheckedUpdateWithoutCredentialsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -15059,6 +15771,7 @@ export type WorkspaceUncheckedUpdateWithoutCredentialsInput = {
 }
 
 export type WorkspaceCreateWithoutCredentialGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -15102,6 +15815,7 @@ export type WorkspaceCreateWithoutCredentialGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -15159,6 +15873,7 @@ export type WorkspaceCreateWithoutCredentialGrantsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutCredentialGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -15202,6 +15917,7 @@ export type WorkspaceUncheckedCreateWithoutCredentialGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -15275,6 +15991,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutCredentialGrantsInput = {
 }
 
 export type WorkspaceUpdateWithoutCredentialGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15318,6 +16035,7 @@ export type WorkspaceUpdateWithoutCredentialGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -15375,6 +16093,7 @@ export type WorkspaceUpdateWithoutCredentialGrantsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutCredentialGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -15418,6 +16137,7 @@ export type WorkspaceUncheckedUpdateWithoutCredentialGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -15475,6 +16195,7 @@ export type WorkspaceUncheckedUpdateWithoutCredentialGrantsInput = {
 }
 
 export type WorkspaceCreateWithoutGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -15518,6 +16239,7 @@ export type WorkspaceCreateWithoutGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -15575,6 +16297,7 @@ export type WorkspaceCreateWithoutGrantsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -15618,6 +16341,7 @@ export type WorkspaceUncheckedCreateWithoutGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -15691,6 +16415,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutGrantsInput = {
 }
 
 export type WorkspaceUpdateWithoutGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15734,6 +16459,7 @@ export type WorkspaceUpdateWithoutGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -15791,6 +16517,7 @@ export type WorkspaceUpdateWithoutGrantsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -15834,6 +16561,7 @@ export type WorkspaceUncheckedUpdateWithoutGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -15891,6 +16619,7 @@ export type WorkspaceUncheckedUpdateWithoutGrantsInput = {
 }
 
 export type WorkspaceCreateWithoutConnectionCallsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -15934,6 +16663,7 @@ export type WorkspaceCreateWithoutConnectionCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -15991,6 +16721,7 @@ export type WorkspaceCreateWithoutConnectionCallsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutConnectionCallsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -16034,6 +16765,7 @@ export type WorkspaceUncheckedCreateWithoutConnectionCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -16107,6 +16839,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutConnectionCallsInput = {
 }
 
 export type WorkspaceUpdateWithoutConnectionCallsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16150,6 +16883,7 @@ export type WorkspaceUpdateWithoutConnectionCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -16207,6 +16941,7 @@ export type WorkspaceUpdateWithoutConnectionCallsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutConnectionCallsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -16250,6 +16985,7 @@ export type WorkspaceUncheckedUpdateWithoutConnectionCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -16307,6 +17043,7 @@ export type WorkspaceUncheckedUpdateWithoutConnectionCallsInput = {
 }
 
 export type WorkspaceCreateWithoutTriggersInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -16350,6 +17087,7 @@ export type WorkspaceCreateWithoutTriggersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -16407,6 +17145,7 @@ export type WorkspaceCreateWithoutTriggersInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutTriggersInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -16450,6 +17189,7 @@ export type WorkspaceUncheckedCreateWithoutTriggersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -16523,6 +17263,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutTriggersInput = {
 }
 
 export type WorkspaceUpdateWithoutTriggersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16566,6 +17307,7 @@ export type WorkspaceUpdateWithoutTriggersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -16623,6 +17365,7 @@ export type WorkspaceUpdateWithoutTriggersInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutTriggersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -16666,6 +17409,7 @@ export type WorkspaceUncheckedUpdateWithoutTriggersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -16723,6 +17467,7 @@ export type WorkspaceUncheckedUpdateWithoutTriggersInput = {
 }
 
 export type WorkspaceCreateWithoutSubscriptionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -16766,6 +17511,7 @@ export type WorkspaceCreateWithoutSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -16823,6 +17569,7 @@ export type WorkspaceCreateWithoutSubscriptionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSubscriptionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -16866,6 +17613,7 @@ export type WorkspaceUncheckedCreateWithoutSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -16939,6 +17687,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSubscriptionsInput = {
 }
 
 export type WorkspaceUpdateWithoutSubscriptionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16982,6 +17731,7 @@ export type WorkspaceUpdateWithoutSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -17039,6 +17789,7 @@ export type WorkspaceUpdateWithoutSubscriptionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSubscriptionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -17082,6 +17833,7 @@ export type WorkspaceUncheckedUpdateWithoutSubscriptionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -17139,6 +17891,7 @@ export type WorkspaceUncheckedUpdateWithoutSubscriptionsInput = {
 }
 
 export type WorkspaceCreateWithoutTicketsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -17182,6 +17935,7 @@ export type WorkspaceCreateWithoutTicketsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -17239,6 +17993,7 @@ export type WorkspaceCreateWithoutTicketsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutTicketsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -17282,6 +18037,7 @@ export type WorkspaceUncheckedCreateWithoutTicketsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -17355,6 +18111,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutTicketsInput = {
 }
 
 export type WorkspaceUpdateWithoutTicketsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -17398,6 +18155,7 @@ export type WorkspaceUpdateWithoutTicketsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -17455,6 +18213,7 @@ export type WorkspaceUpdateWithoutTicketsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutTicketsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -17498,6 +18257,7 @@ export type WorkspaceUncheckedUpdateWithoutTicketsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -17555,6 +18315,7 @@ export type WorkspaceUncheckedUpdateWithoutTicketsInput = {
 }
 
 export type WorkspaceCreateWithoutDocumentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -17598,6 +18359,7 @@ export type WorkspaceCreateWithoutDocumentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -17655,6 +18417,7 @@ export type WorkspaceCreateWithoutDocumentsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutDocumentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -17698,6 +18461,7 @@ export type WorkspaceUncheckedCreateWithoutDocumentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -17771,6 +18535,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutDocumentsInput = {
 }
 
 export type WorkspaceUpdateWithoutDocumentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -17814,6 +18579,7 @@ export type WorkspaceUpdateWithoutDocumentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -17871,6 +18637,7 @@ export type WorkspaceUpdateWithoutDocumentsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutDocumentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -17914,6 +18681,7 @@ export type WorkspaceUncheckedUpdateWithoutDocumentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -17971,6 +18739,7 @@ export type WorkspaceUncheckedUpdateWithoutDocumentsInput = {
 }
 
 export type WorkspaceCreateWithoutListItemsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -18015,6 +18784,7 @@ export type WorkspaceCreateWithoutListItemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -18071,6 +18841,7 @@ export type WorkspaceCreateWithoutListItemsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutListItemsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -18115,6 +18886,7 @@ export type WorkspaceUncheckedCreateWithoutListItemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -18187,6 +18959,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutListItemsInput = {
 }
 
 export type WorkspaceUpdateWithoutListItemsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -18231,6 +19004,7 @@ export type WorkspaceUpdateWithoutListItemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -18287,6 +19061,7 @@ export type WorkspaceUpdateWithoutListItemsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutListItemsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -18331,6 +19106,7 @@ export type WorkspaceUncheckedUpdateWithoutListItemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -18387,6 +19163,7 @@ export type WorkspaceUncheckedUpdateWithoutListItemsInput = {
 }
 
 export type WorkspaceCreateWithoutListItemThreadsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -18431,6 +19208,7 @@ export type WorkspaceCreateWithoutListItemThreadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -18487,6 +19265,7 @@ export type WorkspaceCreateWithoutListItemThreadsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutListItemThreadsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -18531,6 +19310,7 @@ export type WorkspaceUncheckedCreateWithoutListItemThreadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -18603,6 +19383,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutListItemThreadsInput = {
 }
 
 export type WorkspaceUpdateWithoutListItemThreadsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -18647,6 +19428,7 @@ export type WorkspaceUpdateWithoutListItemThreadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -18703,6 +19485,7 @@ export type WorkspaceUpdateWithoutListItemThreadsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutListItemThreadsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -18747,6 +19530,7 @@ export type WorkspaceUncheckedUpdateWithoutListItemThreadsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -18803,6 +19587,7 @@ export type WorkspaceUncheckedUpdateWithoutListItemThreadsInput = {
 }
 
 export type WorkspaceCreateWithoutListItemPullsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -18847,6 +19632,7 @@ export type WorkspaceCreateWithoutListItemPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -18903,6 +19689,7 @@ export type WorkspaceCreateWithoutListItemPullsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutListItemPullsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -18947,6 +19734,7 @@ export type WorkspaceUncheckedCreateWithoutListItemPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -19019,6 +19807,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutListItemPullsInput = {
 }
 
 export type WorkspaceUpdateWithoutListItemPullsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -19063,6 +19852,7 @@ export type WorkspaceUpdateWithoutListItemPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -19119,6 +19909,7 @@ export type WorkspaceUpdateWithoutListItemPullsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutListItemPullsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -19163,6 +19954,7 @@ export type WorkspaceUncheckedUpdateWithoutListItemPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -19219,6 +20011,7 @@ export type WorkspaceUncheckedUpdateWithoutListItemPullsInput = {
 }
 
 export type WorkspaceCreateWithoutListPinsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -19263,6 +20056,7 @@ export type WorkspaceCreateWithoutListPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -19319,6 +20113,7 @@ export type WorkspaceCreateWithoutListPinsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutListPinsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -19363,6 +20158,7 @@ export type WorkspaceUncheckedCreateWithoutListPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -19435,6 +20231,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutListPinsInput = {
 }
 
 export type WorkspaceUpdateWithoutListPinsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -19479,6 +20276,7 @@ export type WorkspaceUpdateWithoutListPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -19535,6 +20333,7 @@ export type WorkspaceUpdateWithoutListPinsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutListPinsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -19579,6 +20378,7 @@ export type WorkspaceUncheckedUpdateWithoutListPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -19635,6 +20435,7 @@ export type WorkspaceUncheckedUpdateWithoutListPinsInput = {
 }
 
 export type WorkspaceCreateWithoutDocumentPinsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -19679,6 +20480,7 @@ export type WorkspaceCreateWithoutDocumentPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -19735,6 +20537,7 @@ export type WorkspaceCreateWithoutDocumentPinsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutDocumentPinsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -19779,6 +20582,7 @@ export type WorkspaceUncheckedCreateWithoutDocumentPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -19851,6 +20655,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutDocumentPinsInput = {
 }
 
 export type WorkspaceUpdateWithoutDocumentPinsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -19895,6 +20700,7 @@ export type WorkspaceUpdateWithoutDocumentPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -19951,6 +20757,7 @@ export type WorkspaceUpdateWithoutDocumentPinsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutDocumentPinsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -19995,6 +20802,7 @@ export type WorkspaceUncheckedUpdateWithoutDocumentPinsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -20051,6 +20859,7 @@ export type WorkspaceUncheckedUpdateWithoutDocumentPinsInput = {
 }
 
 export type WorkspaceCreateWithoutLibraryFoldersInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -20094,6 +20903,7 @@ export type WorkspaceCreateWithoutLibraryFoldersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -20151,6 +20961,7 @@ export type WorkspaceCreateWithoutLibraryFoldersInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutLibraryFoldersInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -20194,6 +21005,7 @@ export type WorkspaceUncheckedCreateWithoutLibraryFoldersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -20267,6 +21079,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutLibraryFoldersInput = {
 }
 
 export type WorkspaceUpdateWithoutLibraryFoldersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -20310,6 +21123,7 @@ export type WorkspaceUpdateWithoutLibraryFoldersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -20367,6 +21181,7 @@ export type WorkspaceUpdateWithoutLibraryFoldersInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutLibraryFoldersInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -20410,6 +21225,7 @@ export type WorkspaceUncheckedUpdateWithoutLibraryFoldersInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -20467,6 +21283,7 @@ export type WorkspaceUncheckedUpdateWithoutLibraryFoldersInput = {
 }
 
 export type WorkspaceCreateWithoutLibraryFolderGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -20510,6 +21327,7 @@ export type WorkspaceCreateWithoutLibraryFolderGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -20567,6 +21385,7 @@ export type WorkspaceCreateWithoutLibraryFolderGrantsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutLibraryFolderGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -20610,6 +21429,7 @@ export type WorkspaceUncheckedCreateWithoutLibraryFolderGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -20683,6 +21503,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutLibraryFolderGrantsInput = {
 }
 
 export type WorkspaceUpdateWithoutLibraryFolderGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -20726,6 +21547,7 @@ export type WorkspaceUpdateWithoutLibraryFolderGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -20783,6 +21605,7 @@ export type WorkspaceUpdateWithoutLibraryFolderGrantsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutLibraryFolderGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -20826,6 +21649,7 @@ export type WorkspaceUncheckedUpdateWithoutLibraryFolderGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -20883,6 +21707,7 @@ export type WorkspaceUncheckedUpdateWithoutLibraryFolderGrantsInput = {
 }
 
 export type WorkspaceCreateWithoutLibrarySharesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -20927,6 +21752,7 @@ export type WorkspaceCreateWithoutLibrarySharesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -20983,6 +21809,7 @@ export type WorkspaceCreateWithoutLibrarySharesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutLibrarySharesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -21027,6 +21854,7 @@ export type WorkspaceUncheckedCreateWithoutLibrarySharesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -21099,6 +21927,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutLibrarySharesInput = {
 }
 
 export type WorkspaceUpdateWithoutLibrarySharesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -21143,6 +21972,7 @@ export type WorkspaceUpdateWithoutLibrarySharesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -21199,6 +22029,7 @@ export type WorkspaceUpdateWithoutLibrarySharesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutLibrarySharesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -21243,6 +22074,7 @@ export type WorkspaceUncheckedUpdateWithoutLibrarySharesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -21299,6 +22131,7 @@ export type WorkspaceUncheckedUpdateWithoutLibrarySharesInput = {
 }
 
 export type WorkspaceCreateWithoutToolStatesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -21343,6 +22176,7 @@ export type WorkspaceCreateWithoutToolStatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -21399,6 +22233,7 @@ export type WorkspaceCreateWithoutToolStatesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutToolStatesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -21443,6 +22278,7 @@ export type WorkspaceUncheckedCreateWithoutToolStatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -21515,6 +22351,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutToolStatesInput = {
 }
 
 export type WorkspaceUpdateWithoutToolStatesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -21559,6 +22396,7 @@ export type WorkspaceUpdateWithoutToolStatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -21615,6 +22453,7 @@ export type WorkspaceUpdateWithoutToolStatesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutToolStatesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -21659,6 +22498,7 @@ export type WorkspaceUncheckedUpdateWithoutToolStatesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -21715,6 +22555,7 @@ export type WorkspaceUncheckedUpdateWithoutToolStatesInput = {
 }
 
 export type WorkspaceCreateWithoutThemesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -21759,6 +22600,7 @@ export type WorkspaceCreateWithoutThemesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -21815,6 +22657,7 @@ export type WorkspaceCreateWithoutThemesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThemesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -21859,6 +22702,7 @@ export type WorkspaceUncheckedCreateWithoutThemesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -21931,6 +22775,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThemesInput = {
 }
 
 export type WorkspaceUpdateWithoutThemesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -21975,6 +22820,7 @@ export type WorkspaceUpdateWithoutThemesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -22031,6 +22877,7 @@ export type WorkspaceUpdateWithoutThemesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThemesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -22075,6 +22922,7 @@ export type WorkspaceUncheckedUpdateWithoutThemesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -22131,6 +22979,7 @@ export type WorkspaceUncheckedUpdateWithoutThemesInput = {
 }
 
 export type WorkspaceCreateWithoutThemeChangesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -22175,6 +23024,7 @@ export type WorkspaceCreateWithoutThemeChangesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -22231,6 +23081,7 @@ export type WorkspaceCreateWithoutThemeChangesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThemeChangesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -22275,6 +23126,7 @@ export type WorkspaceUncheckedCreateWithoutThemeChangesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -22347,6 +23199,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThemeChangesInput = {
 }
 
 export type WorkspaceUpdateWithoutThemeChangesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -22391,6 +23244,7 @@ export type WorkspaceUpdateWithoutThemeChangesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -22447,6 +23301,7 @@ export type WorkspaceUpdateWithoutThemeChangesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThemeChangesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -22491,6 +23346,7 @@ export type WorkspaceUncheckedUpdateWithoutThemeChangesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -22547,6 +23403,7 @@ export type WorkspaceUncheckedUpdateWithoutThemeChangesInput = {
 }
 
 export type WorkspaceCreateWithoutToolAccountsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -22591,6 +23448,7 @@ export type WorkspaceCreateWithoutToolAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -22647,6 +23505,7 @@ export type WorkspaceCreateWithoutToolAccountsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutToolAccountsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -22691,6 +23550,7 @@ export type WorkspaceUncheckedCreateWithoutToolAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -22763,6 +23623,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutToolAccountsInput = {
 }
 
 export type WorkspaceUpdateWithoutToolAccountsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -22807,6 +23668,7 @@ export type WorkspaceUpdateWithoutToolAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -22863,6 +23725,7 @@ export type WorkspaceUpdateWithoutToolAccountsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutToolAccountsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -22907,6 +23770,7 @@ export type WorkspaceUncheckedUpdateWithoutToolAccountsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -22963,6 +23827,7 @@ export type WorkspaceUncheckedUpdateWithoutToolAccountsInput = {
 }
 
 export type WorkspaceCreateWithoutAuditEntriesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -23007,6 +23872,7 @@ export type WorkspaceCreateWithoutAuditEntriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -23063,6 +23929,7 @@ export type WorkspaceCreateWithoutAuditEntriesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutAuditEntriesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -23107,6 +23974,7 @@ export type WorkspaceUncheckedCreateWithoutAuditEntriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -23179,6 +24047,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutAuditEntriesInput = {
 }
 
 export type WorkspaceUpdateWithoutAuditEntriesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -23223,6 +24092,7 @@ export type WorkspaceUpdateWithoutAuditEntriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -23279,6 +24149,7 @@ export type WorkspaceUpdateWithoutAuditEntriesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutAuditEntriesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -23323,6 +24194,7 @@ export type WorkspaceUncheckedUpdateWithoutAuditEntriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -23379,6 +24251,7 @@ export type WorkspaceUncheckedUpdateWithoutAuditEntriesInput = {
 }
 
 export type WorkspaceCreateWithoutAttachmentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -23422,6 +24295,7 @@ export type WorkspaceCreateWithoutAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -23479,6 +24353,7 @@ export type WorkspaceCreateWithoutAttachmentsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutAttachmentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -23522,6 +24397,7 @@ export type WorkspaceUncheckedCreateWithoutAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -23595,6 +24471,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutAttachmentsInput = {
 }
 
 export type WorkspaceUpdateWithoutAttachmentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -23638,6 +24515,7 @@ export type WorkspaceUpdateWithoutAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -23695,6 +24573,7 @@ export type WorkspaceUpdateWithoutAttachmentsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutAttachmentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -23738,6 +24617,7 @@ export type WorkspaceUncheckedUpdateWithoutAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -23795,6 +24675,7 @@ export type WorkspaceUncheckedUpdateWithoutAttachmentsInput = {
 }
 
 export type WorkspaceCreateWithoutThreadAttachmentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -23838,6 +24719,7 @@ export type WorkspaceCreateWithoutThreadAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -23895,6 +24777,7 @@ export type WorkspaceCreateWithoutThreadAttachmentsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThreadAttachmentsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -23938,6 +24821,7 @@ export type WorkspaceUncheckedCreateWithoutThreadAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -24011,6 +24895,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThreadAttachmentsInput = {
 }
 
 export type WorkspaceUpdateWithoutThreadAttachmentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -24054,6 +24939,7 @@ export type WorkspaceUpdateWithoutThreadAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -24111,6 +24997,7 @@ export type WorkspaceUpdateWithoutThreadAttachmentsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThreadAttachmentsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -24154,6 +25041,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadAttachmentsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -24211,6 +25099,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadAttachmentsInput = {
 }
 
 export type WorkspaceCreateWithoutFeedbackInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -24254,6 +25143,7 @@ export type WorkspaceCreateWithoutFeedbackInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -24311,6 +25201,7 @@ export type WorkspaceCreateWithoutFeedbackInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutFeedbackInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -24354,6 +25245,7 @@ export type WorkspaceUncheckedCreateWithoutFeedbackInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -24427,6 +25319,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutFeedbackInput = {
 }
 
 export type WorkspaceUpdateWithoutFeedbackInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -24470,6 +25363,7 @@ export type WorkspaceUpdateWithoutFeedbackInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -24527,6 +25421,7 @@ export type WorkspaceUpdateWithoutFeedbackInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutFeedbackInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -24570,6 +25465,7 @@ export type WorkspaceUncheckedUpdateWithoutFeedbackInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -24627,6 +25523,7 @@ export type WorkspaceUncheckedUpdateWithoutFeedbackInput = {
 }
 
 export type WorkspaceCreateWithoutDesignSystemsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -24671,6 +25568,7 @@ export type WorkspaceCreateWithoutDesignSystemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -24727,6 +25625,7 @@ export type WorkspaceCreateWithoutDesignSystemsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutDesignSystemsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -24771,6 +25670,7 @@ export type WorkspaceUncheckedCreateWithoutDesignSystemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -24843,6 +25743,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutDesignSystemsInput = {
 }
 
 export type WorkspaceUpdateWithoutDesignSystemsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -24887,6 +25788,7 @@ export type WorkspaceUpdateWithoutDesignSystemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -24943,6 +25845,7 @@ export type WorkspaceUpdateWithoutDesignSystemsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutDesignSystemsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -24987,6 +25890,7 @@ export type WorkspaceUncheckedUpdateWithoutDesignSystemsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -25043,6 +25947,7 @@ export type WorkspaceUncheckedUpdateWithoutDesignSystemsInput = {
 }
 
 export type WorkspaceCreateWithoutSkillsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -25087,6 +25992,7 @@ export type WorkspaceCreateWithoutSkillsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -25143,6 +26049,7 @@ export type WorkspaceCreateWithoutSkillsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSkillsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -25187,6 +26094,7 @@ export type WorkspaceUncheckedCreateWithoutSkillsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -25259,6 +26167,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSkillsInput = {
 }
 
 export type WorkspaceUpdateWithoutSkillsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -25303,6 +26212,7 @@ export type WorkspaceUpdateWithoutSkillsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -25359,6 +26269,7 @@ export type WorkspaceUpdateWithoutSkillsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSkillsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -25403,6 +26314,7 @@ export type WorkspaceUncheckedUpdateWithoutSkillsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -25459,6 +26371,7 @@ export type WorkspaceUncheckedUpdateWithoutSkillsInput = {
 }
 
 export type WorkspaceCreateWithoutSkillPacksInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -25503,6 +26416,7 @@ export type WorkspaceCreateWithoutSkillPacksInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -25559,6 +26473,7 @@ export type WorkspaceCreateWithoutSkillPacksInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSkillPacksInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -25603,6 +26518,7 @@ export type WorkspaceUncheckedCreateWithoutSkillPacksInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -25675,6 +26591,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSkillPacksInput = {
 }
 
 export type WorkspaceUpdateWithoutSkillPacksInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -25719,6 +26636,7 @@ export type WorkspaceUpdateWithoutSkillPacksInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -25775,6 +26693,7 @@ export type WorkspaceUpdateWithoutSkillPacksInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSkillPacksInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -25819,6 +26738,7 @@ export type WorkspaceUncheckedUpdateWithoutSkillPacksInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -25875,6 +26795,7 @@ export type WorkspaceUncheckedUpdateWithoutSkillPacksInput = {
 }
 
 export type WorkspaceCreateWithoutPreviewRecipesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -25919,6 +26840,7 @@ export type WorkspaceCreateWithoutPreviewRecipesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -25975,6 +26897,7 @@ export type WorkspaceCreateWithoutPreviewRecipesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPreviewRecipesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -26019,6 +26942,7 @@ export type WorkspaceUncheckedCreateWithoutPreviewRecipesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -26091,6 +27015,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPreviewRecipesInput = {
 }
 
 export type WorkspaceUpdateWithoutPreviewRecipesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -26135,6 +27060,7 @@ export type WorkspaceUpdateWithoutPreviewRecipesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -26191,6 +27117,7 @@ export type WorkspaceUpdateWithoutPreviewRecipesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPreviewRecipesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -26235,6 +27162,7 @@ export type WorkspaceUncheckedUpdateWithoutPreviewRecipesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -26291,6 +27219,7 @@ export type WorkspaceUncheckedUpdateWithoutPreviewRecipesInput = {
 }
 
 export type WorkspaceCreateWithoutVmRunsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -26335,6 +27264,7 @@ export type WorkspaceCreateWithoutVmRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -26391,6 +27321,7 @@ export type WorkspaceCreateWithoutVmRunsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutVmRunsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -26435,6 +27366,7 @@ export type WorkspaceUncheckedCreateWithoutVmRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -26507,6 +27439,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutVmRunsInput = {
 }
 
 export type WorkspaceUpdateWithoutVmRunsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -26551,6 +27484,7 @@ export type WorkspaceUpdateWithoutVmRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -26607,6 +27541,7 @@ export type WorkspaceUpdateWithoutVmRunsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutVmRunsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -26651,6 +27586,7 @@ export type WorkspaceUncheckedUpdateWithoutVmRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -26707,6 +27643,7 @@ export type WorkspaceUncheckedUpdateWithoutVmRunsInput = {
 }
 
 export type WorkspaceCreateWithoutPreviewVariablesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -26751,6 +27688,7 @@ export type WorkspaceCreateWithoutPreviewVariablesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -26807,6 +27745,7 @@ export type WorkspaceCreateWithoutPreviewVariablesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPreviewVariablesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -26851,6 +27790,7 @@ export type WorkspaceUncheckedCreateWithoutPreviewVariablesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -26923,6 +27863,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPreviewVariablesInput = {
 }
 
 export type WorkspaceUpdateWithoutPreviewVariablesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -26967,6 +27908,7 @@ export type WorkspaceUpdateWithoutPreviewVariablesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -27023,6 +27965,7 @@ export type WorkspaceUpdateWithoutPreviewVariablesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPreviewVariablesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -27067,6 +28010,7 @@ export type WorkspaceUncheckedUpdateWithoutPreviewVariablesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -27123,6 +28067,7 @@ export type WorkspaceUncheckedUpdateWithoutPreviewVariablesInput = {
 }
 
 export type WorkspaceCreateWithoutProjectsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -27167,6 +28112,7 @@ export type WorkspaceCreateWithoutProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -27223,6 +28169,7 @@ export type WorkspaceCreateWithoutProjectsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutProjectsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -27267,6 +28214,7 @@ export type WorkspaceUncheckedCreateWithoutProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -27339,6 +28287,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutProjectsInput = {
 }
 
 export type WorkspaceUpdateWithoutProjectsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -27383,6 +28332,7 @@ export type WorkspaceUpdateWithoutProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -27439,6 +28389,7 @@ export type WorkspaceUpdateWithoutProjectsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutProjectsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -27483,6 +28434,7 @@ export type WorkspaceUncheckedUpdateWithoutProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -27539,6 +28491,7 @@ export type WorkspaceUncheckedUpdateWithoutProjectsInput = {
 }
 
 export type WorkspaceCreateWithoutProjectRepositoriesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -27583,6 +28536,7 @@ export type WorkspaceCreateWithoutProjectRepositoriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -27639,6 +28593,7 @@ export type WorkspaceCreateWithoutProjectRepositoriesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutProjectRepositoriesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -27683,6 +28638,7 @@ export type WorkspaceUncheckedCreateWithoutProjectRepositoriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -27755,6 +28711,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutProjectRepositoriesInput = {
 }
 
 export type WorkspaceUpdateWithoutProjectRepositoriesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -27799,6 +28756,7 @@ export type WorkspaceUpdateWithoutProjectRepositoriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -27855,6 +28813,7 @@ export type WorkspaceUpdateWithoutProjectRepositoriesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutProjectRepositoriesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -27899,6 +28858,7 @@ export type WorkspaceUncheckedUpdateWithoutProjectRepositoriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -27955,6 +28915,7 @@ export type WorkspaceUncheckedUpdateWithoutProjectRepositoriesInput = {
 }
 
 export type WorkspaceCreateWithoutPushNoticesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -27999,6 +28960,7 @@ export type WorkspaceCreateWithoutPushNoticesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -28055,6 +29017,7 @@ export type WorkspaceCreateWithoutPushNoticesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPushNoticesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -28099,6 +29062,7 @@ export type WorkspaceUncheckedCreateWithoutPushNoticesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -28171,6 +29135,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPushNoticesInput = {
 }
 
 export type WorkspaceUpdateWithoutPushNoticesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -28215,6 +29180,7 @@ export type WorkspaceUpdateWithoutPushNoticesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -28271,6 +29237,7 @@ export type WorkspaceUpdateWithoutPushNoticesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPushNoticesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -28315,6 +29282,7 @@ export type WorkspaceUncheckedUpdateWithoutPushNoticesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -28371,6 +29339,7 @@ export type WorkspaceUncheckedUpdateWithoutPushNoticesInput = {
 }
 
 export type WorkspaceCreateWithoutPlaybookInstallationsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -28415,6 +29384,7 @@ export type WorkspaceCreateWithoutPlaybookInstallationsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -28471,6 +29441,7 @@ export type WorkspaceCreateWithoutPlaybookInstallationsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPlaybookInstallationsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -28515,6 +29486,7 @@ export type WorkspaceUncheckedCreateWithoutPlaybookInstallationsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -28587,6 +29559,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPlaybookInstallationsInput = {
 }
 
 export type WorkspaceUpdateWithoutPlaybookInstallationsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -28631,6 +29604,7 @@ export type WorkspaceUpdateWithoutPlaybookInstallationsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -28687,6 +29661,7 @@ export type WorkspaceUpdateWithoutPlaybookInstallationsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPlaybookInstallationsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -28731,6 +29706,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookInstallationsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -28787,6 +29763,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookInstallationsInput = {
 }
 
 export type WorkspaceCreateWithoutPlaybookActionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -28831,6 +29808,7 @@ export type WorkspaceCreateWithoutPlaybookActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -28887,6 +29865,7 @@ export type WorkspaceCreateWithoutPlaybookActionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPlaybookActionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -28931,6 +29910,7 @@ export type WorkspaceUncheckedCreateWithoutPlaybookActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -29003,6 +29983,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPlaybookActionsInput = {
 }
 
 export type WorkspaceUpdateWithoutPlaybookActionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -29047,6 +30028,7 @@ export type WorkspaceUpdateWithoutPlaybookActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -29103,6 +30085,7 @@ export type WorkspaceUpdateWithoutPlaybookActionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPlaybookActionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -29147,6 +30130,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -29203,6 +30187,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookActionsInput = {
 }
 
 export type WorkspaceCreateWithoutPlaybookRunsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -29247,6 +30232,7 @@ export type WorkspaceCreateWithoutPlaybookRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -29303,6 +30289,7 @@ export type WorkspaceCreateWithoutPlaybookRunsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPlaybookRunsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -29347,6 +30334,7 @@ export type WorkspaceUncheckedCreateWithoutPlaybookRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -29419,6 +30407,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPlaybookRunsInput = {
 }
 
 export type WorkspaceUpdateWithoutPlaybookRunsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -29463,6 +30452,7 @@ export type WorkspaceUpdateWithoutPlaybookRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -29519,6 +30509,7 @@ export type WorkspaceUpdateWithoutPlaybookRunsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPlaybookRunsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -29563,6 +30554,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -29619,6 +30611,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookRunsInput = {
 }
 
 export type WorkspaceCreateWithoutPlaybookDryRunsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -29663,6 +30656,7 @@ export type WorkspaceCreateWithoutPlaybookDryRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -29719,6 +30713,7 @@ export type WorkspaceCreateWithoutPlaybookDryRunsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutPlaybookDryRunsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -29763,6 +30758,7 @@ export type WorkspaceUncheckedCreateWithoutPlaybookDryRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -29835,6 +30831,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutPlaybookDryRunsInput = {
 }
 
 export type WorkspaceUpdateWithoutPlaybookDryRunsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -29879,6 +30876,7 @@ export type WorkspaceUpdateWithoutPlaybookDryRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -29935,6 +30933,7 @@ export type WorkspaceUpdateWithoutPlaybookDryRunsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutPlaybookDryRunsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -29979,6 +30978,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookDryRunsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -30035,6 +31035,7 @@ export type WorkspaceUncheckedUpdateWithoutPlaybookDryRunsInput = {
 }
 
 export type WorkspaceCreateWithoutThreadFollowsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -30079,6 +31080,7 @@ export type WorkspaceCreateWithoutThreadFollowsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -30135,6 +31137,7 @@ export type WorkspaceCreateWithoutThreadFollowsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutThreadFollowsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -30179,6 +31182,7 @@ export type WorkspaceUncheckedCreateWithoutThreadFollowsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -30251,6 +31255,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutThreadFollowsInput = {
 }
 
 export type WorkspaceUpdateWithoutThreadFollowsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -30295,6 +31300,7 @@ export type WorkspaceUpdateWithoutThreadFollowsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -30351,6 +31357,7 @@ export type WorkspaceUpdateWithoutThreadFollowsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutThreadFollowsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -30395,6 +31402,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadFollowsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -30451,6 +31459,7 @@ export type WorkspaceUncheckedUpdateWithoutThreadFollowsInput = {
 }
 
 export type WorkspaceCreateWithoutMailProjectsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -30495,6 +31504,7 @@ export type WorkspaceCreateWithoutMailProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -30551,6 +31561,7 @@ export type WorkspaceCreateWithoutMailProjectsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutMailProjectsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -30595,6 +31606,7 @@ export type WorkspaceUncheckedCreateWithoutMailProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -30667,6 +31679,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutMailProjectsInput = {
 }
 
 export type WorkspaceUpdateWithoutMailProjectsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -30711,6 +31724,7 @@ export type WorkspaceUpdateWithoutMailProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -30767,6 +31781,7 @@ export type WorkspaceUpdateWithoutMailProjectsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutMailProjectsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -30811,6 +31826,7 @@ export type WorkspaceUncheckedUpdateWithoutMailProjectsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -30867,6 +31883,7 @@ export type WorkspaceUncheckedUpdateWithoutMailProjectsInput = {
 }
 
 export type WorkspaceCreateWithoutMailAliasesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -30911,6 +31928,7 @@ export type WorkspaceCreateWithoutMailAliasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -30967,6 +31985,7 @@ export type WorkspaceCreateWithoutMailAliasesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutMailAliasesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -31011,6 +32030,7 @@ export type WorkspaceUncheckedCreateWithoutMailAliasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -31083,6 +32103,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutMailAliasesInput = {
 }
 
 export type WorkspaceUpdateWithoutMailAliasesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -31127,6 +32148,7 @@ export type WorkspaceUpdateWithoutMailAliasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -31183,6 +32205,7 @@ export type WorkspaceUpdateWithoutMailAliasesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutMailAliasesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -31227,6 +32250,7 @@ export type WorkspaceUncheckedUpdateWithoutMailAliasesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -31283,6 +32307,7 @@ export type WorkspaceUncheckedUpdateWithoutMailAliasesInput = {
 }
 
 export type WorkspaceCreateWithoutMailMessagesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -31327,6 +32352,7 @@ export type WorkspaceCreateWithoutMailMessagesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -31383,6 +32409,7 @@ export type WorkspaceCreateWithoutMailMessagesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutMailMessagesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -31427,6 +32454,7 @@ export type WorkspaceUncheckedCreateWithoutMailMessagesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -31499,6 +32527,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutMailMessagesInput = {
 }
 
 export type WorkspaceUpdateWithoutMailMessagesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -31543,6 +32572,7 @@ export type WorkspaceUpdateWithoutMailMessagesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -31599,6 +32629,7 @@ export type WorkspaceUpdateWithoutMailMessagesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutMailMessagesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -31643,6 +32674,7 @@ export type WorkspaceUncheckedUpdateWithoutMailMessagesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -31699,6 +32731,7 @@ export type WorkspaceUncheckedUpdateWithoutMailMessagesInput = {
 }
 
 export type WorkspaceCreateWithoutMailDomainsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -31743,6 +32776,7 @@ export type WorkspaceCreateWithoutMailDomainsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -31799,6 +32833,7 @@ export type WorkspaceCreateWithoutMailDomainsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutMailDomainsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -31843,6 +32878,7 @@ export type WorkspaceUncheckedCreateWithoutMailDomainsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -31915,6 +32951,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutMailDomainsInput = {
 }
 
 export type WorkspaceUpdateWithoutMailDomainsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -31959,6 +32996,7 @@ export type WorkspaceUpdateWithoutMailDomainsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -32015,6 +33053,7 @@ export type WorkspaceUpdateWithoutMailDomainsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutMailDomainsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -32059,6 +33098,7 @@ export type WorkspaceUncheckedUpdateWithoutMailDomainsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -32115,6 +33155,7 @@ export type WorkspaceUncheckedUpdateWithoutMailDomainsInput = {
 }
 
 export type WorkspaceCreateWithoutContactsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -32159,6 +33200,7 @@ export type WorkspaceCreateWithoutContactsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -32215,6 +33257,7 @@ export type WorkspaceCreateWithoutContactsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutContactsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -32259,6 +33302,7 @@ export type WorkspaceUncheckedCreateWithoutContactsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -32331,6 +33375,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutContactsInput = {
 }
 
 export type WorkspaceUpdateWithoutContactsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -32375,6 +33420,7 @@ export type WorkspaceUpdateWithoutContactsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -32431,6 +33477,7 @@ export type WorkspaceUpdateWithoutContactsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutContactsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -32475,6 +33522,7 @@ export type WorkspaceUncheckedUpdateWithoutContactsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -32531,6 +33579,7 @@ export type WorkspaceUncheckedUpdateWithoutContactsInput = {
 }
 
 export type WorkspaceCreateWithoutMailMutesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -32575,6 +33624,7 @@ export type WorkspaceCreateWithoutMailMutesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -32631,6 +33681,7 @@ export type WorkspaceCreateWithoutMailMutesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutMailMutesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -32675,6 +33726,7 @@ export type WorkspaceUncheckedCreateWithoutMailMutesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -32747,6 +33799,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutMailMutesInput = {
 }
 
 export type WorkspaceUpdateWithoutMailMutesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -32791,6 +33844,7 @@ export type WorkspaceUpdateWithoutMailMutesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -32847,6 +33901,7 @@ export type WorkspaceUpdateWithoutMailMutesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutMailMutesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -32891,6 +33946,7 @@ export type WorkspaceUncheckedUpdateWithoutMailMutesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -32947,6 +34003,7 @@ export type WorkspaceUncheckedUpdateWithoutMailMutesInput = {
 }
 
 export type WorkspaceCreateWithoutContactHandlesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -32991,6 +34048,7 @@ export type WorkspaceCreateWithoutContactHandlesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -33047,6 +34105,7 @@ export type WorkspaceCreateWithoutContactHandlesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutContactHandlesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -33091,6 +34150,7 @@ export type WorkspaceUncheckedCreateWithoutContactHandlesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -33163,6 +34223,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutContactHandlesInput = {
 }
 
 export type WorkspaceUpdateWithoutContactHandlesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -33207,6 +34268,7 @@ export type WorkspaceUpdateWithoutContactHandlesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -33263,6 +34325,7 @@ export type WorkspaceUpdateWithoutContactHandlesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutContactHandlesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -33307,6 +34370,7 @@ export type WorkspaceUncheckedUpdateWithoutContactHandlesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -33363,6 +34427,7 @@ export type WorkspaceUncheckedUpdateWithoutContactHandlesInput = {
 }
 
 export type WorkspaceCreateWithoutHeldCallsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -33407,6 +34472,7 @@ export type WorkspaceCreateWithoutHeldCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -33463,6 +34529,7 @@ export type WorkspaceCreateWithoutHeldCallsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutHeldCallsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -33507,6 +34574,7 @@ export type WorkspaceUncheckedCreateWithoutHeldCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -33579,6 +34647,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutHeldCallsInput = {
 }
 
 export type WorkspaceUpdateWithoutHeldCallsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -33623,6 +34692,7 @@ export type WorkspaceUpdateWithoutHeldCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -33679,6 +34749,7 @@ export type WorkspaceUpdateWithoutHeldCallsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutHeldCallsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -33723,6 +34794,7 @@ export type WorkspaceUncheckedUpdateWithoutHeldCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -33779,6 +34851,7 @@ export type WorkspaceUncheckedUpdateWithoutHeldCallsInput = {
 }
 
 export type WorkspaceCreateWithoutRunnerCommandsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -33823,6 +34896,7 @@ export type WorkspaceCreateWithoutRunnerCommandsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -33879,6 +34953,7 @@ export type WorkspaceCreateWithoutRunnerCommandsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutRunnerCommandsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -33923,6 +34998,7 @@ export type WorkspaceUncheckedCreateWithoutRunnerCommandsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -33995,6 +35071,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutRunnerCommandsInput = {
 }
 
 export type WorkspaceUpdateWithoutRunnerCommandsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -34039,6 +35116,7 @@ export type WorkspaceUpdateWithoutRunnerCommandsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -34095,6 +35173,7 @@ export type WorkspaceUpdateWithoutRunnerCommandsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutRunnerCommandsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -34139,6 +35218,7 @@ export type WorkspaceUncheckedUpdateWithoutRunnerCommandsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -34195,6 +35275,7 @@ export type WorkspaceUncheckedUpdateWithoutRunnerCommandsInput = {
 }
 
 export type WorkspaceCreateWithoutSpecPartsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -34239,6 +35320,7 @@ export type WorkspaceCreateWithoutSpecPartsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -34295,6 +35377,7 @@ export type WorkspaceCreateWithoutSpecPartsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSpecPartsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -34339,6 +35422,7 @@ export type WorkspaceUncheckedCreateWithoutSpecPartsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -34411,6 +35495,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSpecPartsInput = {
 }
 
 export type WorkspaceUpdateWithoutSpecPartsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -34455,6 +35540,7 @@ export type WorkspaceUpdateWithoutSpecPartsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -34511,6 +35597,7 @@ export type WorkspaceUpdateWithoutSpecPartsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSpecPartsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -34555,6 +35642,7 @@ export type WorkspaceUncheckedUpdateWithoutSpecPartsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -34611,6 +35699,7 @@ export type WorkspaceUncheckedUpdateWithoutSpecPartsInput = {
 }
 
 export type WorkspaceCreateWithoutTriggerDeliveriesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -34655,6 +35744,7 @@ export type WorkspaceCreateWithoutTriggerDeliveriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -34711,6 +35801,7 @@ export type WorkspaceCreateWithoutTriggerDeliveriesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutTriggerDeliveriesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -34755,6 +35846,7 @@ export type WorkspaceUncheckedCreateWithoutTriggerDeliveriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -34827,6 +35919,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutTriggerDeliveriesInput = {
 }
 
 export type WorkspaceUpdateWithoutTriggerDeliveriesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -34871,6 +35964,7 @@ export type WorkspaceUpdateWithoutTriggerDeliveriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -34927,6 +36021,7 @@ export type WorkspaceUpdateWithoutTriggerDeliveriesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutTriggerDeliveriesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -34971,6 +36066,7 @@ export type WorkspaceUncheckedUpdateWithoutTriggerDeliveriesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -35027,6 +36123,7 @@ export type WorkspaceUncheckedUpdateWithoutTriggerDeliveriesInput = {
 }
 
 export type WorkspaceCreateWithoutBrowserProfilesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -35070,6 +36167,7 @@ export type WorkspaceCreateWithoutBrowserProfilesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -35127,6 +36225,7 @@ export type WorkspaceCreateWithoutBrowserProfilesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutBrowserProfilesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -35170,6 +36269,7 @@ export type WorkspaceUncheckedCreateWithoutBrowserProfilesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -35243,6 +36343,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutBrowserProfilesInput = {
 }
 
 export type WorkspaceUpdateWithoutBrowserProfilesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -35286,6 +36387,7 @@ export type WorkspaceUpdateWithoutBrowserProfilesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -35343,6 +36445,7 @@ export type WorkspaceUpdateWithoutBrowserProfilesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutBrowserProfilesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -35386,6 +36489,7 @@ export type WorkspaceUncheckedUpdateWithoutBrowserProfilesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -35443,6 +36547,7 @@ export type WorkspaceUncheckedUpdateWithoutBrowserProfilesInput = {
 }
 
 export type WorkspaceCreateWithoutBrowserProfileGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -35486,6 +36591,7 @@ export type WorkspaceCreateWithoutBrowserProfileGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -35543,6 +36649,7 @@ export type WorkspaceCreateWithoutBrowserProfileGrantsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutBrowserProfileGrantsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -35586,6 +36693,7 @@ export type WorkspaceUncheckedCreateWithoutBrowserProfileGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -35659,6 +36767,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutBrowserProfileGrantsInput = {
 }
 
 export type WorkspaceUpdateWithoutBrowserProfileGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -35702,6 +36811,7 @@ export type WorkspaceUpdateWithoutBrowserProfileGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -35759,6 +36869,7 @@ export type WorkspaceUpdateWithoutBrowserProfileGrantsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutBrowserProfileGrantsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -35802,6 +36913,7 @@ export type WorkspaceUncheckedUpdateWithoutBrowserProfileGrantsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -35859,6 +36971,7 @@ export type WorkspaceUncheckedUpdateWithoutBrowserProfileGrantsInput = {
 }
 
 export type WorkspaceCreateWithoutBrowserProfileBackupsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -35902,6 +37015,7 @@ export type WorkspaceCreateWithoutBrowserProfileBackupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -35959,6 +37073,7 @@ export type WorkspaceCreateWithoutBrowserProfileBackupsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutBrowserProfileBackupsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -36002,6 +37117,7 @@ export type WorkspaceUncheckedCreateWithoutBrowserProfileBackupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -36075,6 +37191,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutBrowserProfileBackupsInput = {
 }
 
 export type WorkspaceUpdateWithoutBrowserProfileBackupsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -36118,6 +37235,7 @@ export type WorkspaceUpdateWithoutBrowserProfileBackupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -36175,6 +37293,7 @@ export type WorkspaceUpdateWithoutBrowserProfileBackupsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutBrowserProfileBackupsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -36218,6 +37337,7 @@ export type WorkspaceUncheckedUpdateWithoutBrowserProfileBackupsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -36275,6 +37395,7 @@ export type WorkspaceUncheckedUpdateWithoutBrowserProfileBackupsInput = {
 }
 
 export type WorkspaceCreateWithoutSpecPullsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -36319,6 +37440,7 @@ export type WorkspaceCreateWithoutSpecPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -36375,6 +37497,7 @@ export type WorkspaceCreateWithoutSpecPullsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutSpecPullsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -36419,6 +37542,7 @@ export type WorkspaceUncheckedCreateWithoutSpecPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -36491,6 +37615,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutSpecPullsInput = {
 }
 
 export type WorkspaceUpdateWithoutSpecPullsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -36535,6 +37660,7 @@ export type WorkspaceUpdateWithoutSpecPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -36591,6 +37717,7 @@ export type WorkspaceUpdateWithoutSpecPullsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutSpecPullsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -36635,6 +37762,7 @@ export type WorkspaceUncheckedUpdateWithoutSpecPullsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -36691,6 +37819,7 @@ export type WorkspaceUncheckedUpdateWithoutSpecPullsInput = {
 }
 
 export type WorkspaceCreateWithoutInitiativesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -36735,6 +37864,7 @@ export type WorkspaceCreateWithoutInitiativesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -36791,6 +37921,7 @@ export type WorkspaceCreateWithoutInitiativesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutInitiativesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -36835,6 +37966,7 @@ export type WorkspaceUncheckedCreateWithoutInitiativesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -36907,6 +38039,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutInitiativesInput = {
 }
 
 export type WorkspaceUpdateWithoutInitiativesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -36951,6 +38084,7 @@ export type WorkspaceUpdateWithoutInitiativesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -37007,6 +38141,7 @@ export type WorkspaceUpdateWithoutInitiativesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutInitiativesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -37051,6 +38186,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -37107,6 +38243,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativesInput = {
 }
 
 export type WorkspaceCreateWithoutInitiativeActionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -37151,6 +38288,7 @@ export type WorkspaceCreateWithoutInitiativeActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -37207,6 +38345,7 @@ export type WorkspaceCreateWithoutInitiativeActionsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutInitiativeActionsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -37251,6 +38390,7 @@ export type WorkspaceUncheckedCreateWithoutInitiativeActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -37323,6 +38463,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutInitiativeActionsInput = {
 }
 
 export type WorkspaceUpdateWithoutInitiativeActionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -37367,6 +38508,7 @@ export type WorkspaceUpdateWithoutInitiativeActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -37423,6 +38565,7 @@ export type WorkspaceUpdateWithoutInitiativeActionsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutInitiativeActionsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -37467,6 +38610,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativeActionsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -37523,6 +38667,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativeActionsInput = {
 }
 
 export type WorkspaceCreateWithoutInitiativeOutputsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -37567,6 +38712,7 @@ export type WorkspaceCreateWithoutInitiativeOutputsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -37623,6 +38769,7 @@ export type WorkspaceCreateWithoutInitiativeOutputsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutInitiativeOutputsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -37667,6 +38814,7 @@ export type WorkspaceUncheckedCreateWithoutInitiativeOutputsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -37739,6 +38887,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutInitiativeOutputsInput = {
 }
 
 export type WorkspaceUpdateWithoutInitiativeOutputsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -37783,6 +38932,7 @@ export type WorkspaceUpdateWithoutInitiativeOutputsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -37839,6 +38989,7 @@ export type WorkspaceUpdateWithoutInitiativeOutputsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutInitiativeOutputsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -37883,6 +39034,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativeOutputsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -37939,6 +39091,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativeOutputsInput = {
 }
 
 export type WorkspaceCreateWithoutInitiativeValuesInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -37983,6 +39136,7 @@ export type WorkspaceCreateWithoutInitiativeValuesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -38039,6 +39193,7 @@ export type WorkspaceCreateWithoutInitiativeValuesInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutInitiativeValuesInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -38083,6 +39238,7 @@ export type WorkspaceUncheckedCreateWithoutInitiativeValuesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -38155,6 +39311,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutInitiativeValuesInput = {
 }
 
 export type WorkspaceUpdateWithoutInitiativeValuesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -38199,6 +39356,7 @@ export type WorkspaceUpdateWithoutInitiativeValuesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -38255,6 +39413,7 @@ export type WorkspaceUpdateWithoutInitiativeValuesInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutInitiativeValuesInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -38299,6 +39458,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativeValuesInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -38355,6 +39515,7 @@ export type WorkspaceUncheckedUpdateWithoutInitiativeValuesInput = {
 }
 
 export type WorkspaceCreateWithoutIncludedAiPeriodsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -38398,6 +39559,7 @@ export type WorkspaceCreateWithoutIncludedAiPeriodsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -38455,6 +39617,7 @@ export type WorkspaceCreateWithoutIncludedAiPeriodsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutIncludedAiPeriodsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -38498,6 +39661,7 @@ export type WorkspaceUncheckedCreateWithoutIncludedAiPeriodsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -38571,6 +39735,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutIncludedAiPeriodsInput = {
 }
 
 export type WorkspaceUpdateWithoutIncludedAiPeriodsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -38614,6 +39779,7 @@ export type WorkspaceUpdateWithoutIncludedAiPeriodsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -38671,6 +39837,7 @@ export type WorkspaceUpdateWithoutIncludedAiPeriodsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutIncludedAiPeriodsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -38714,6 +39881,7 @@ export type WorkspaceUncheckedUpdateWithoutIncludedAiPeriodsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -38771,6 +39939,7 @@ export type WorkspaceUncheckedUpdateWithoutIncludedAiPeriodsInput = {
 }
 
 export type WorkspaceCreateWithoutIncludedAiCallsInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -38814,6 +39983,7 @@ export type WorkspaceCreateWithoutIncludedAiCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassCreateNestedManyWithoutWorkspaceInput
@@ -38871,6 +40041,7 @@ export type WorkspaceCreateWithoutIncludedAiCallsInput = {
 }
 
 export type WorkspaceUncheckedCreateWithoutIncludedAiCallsInput = {
+  projectChatsPaused?: boolean
   id?: string
   organizationId: string
   name: string
@@ -38914,6 +40085,7 @@ export type WorkspaceUncheckedCreateWithoutIncludedAiCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedCreateNestedManyWithoutWorkspaceInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutWorkspaceInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutWorkspaceInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedCreateNestedManyWithoutWorkspaceInput
   wakeups?: Prisma.WakeupUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedCreateNestedManyWithoutWorkspaceInput
   chiefPasses?: Prisma.ChiefPassUncheckedCreateNestedManyWithoutWorkspaceInput
@@ -38987,6 +40159,7 @@ export type WorkspaceUpdateToOneWithWhereWithoutIncludedAiCallsInput = {
 }
 
 export type WorkspaceUpdateWithoutIncludedAiCallsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -39030,6 +40203,7 @@ export type WorkspaceUpdateWithoutIncludedAiCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -39087,6 +40261,7 @@ export type WorkspaceUpdateWithoutIncludedAiCallsInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutIncludedAiCallsInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -39130,6 +40305,7 @@ export type WorkspaceUncheckedUpdateWithoutIncludedAiCallsInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -39187,6 +40363,7 @@ export type WorkspaceUncheckedUpdateWithoutIncludedAiCallsInput = {
 }
 
 export type WorkspaceCreateManyOrganizationInput = {
+  projectChatsPaused?: boolean
   id?: string
   name: string
   logo?: string | null
@@ -39199,6 +40376,7 @@ export type WorkspaceCreateManyOrganizationInput = {
 }
 
 export type WorkspaceUpdateWithoutOrganizationInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -39242,6 +40420,7 @@ export type WorkspaceUpdateWithoutOrganizationInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUpdateManyWithoutWorkspaceNestedInput
@@ -39299,6 +40478,7 @@ export type WorkspaceUpdateWithoutOrganizationInput = {
 }
 
 export type WorkspaceUncheckedUpdateWithoutOrganizationInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -39342,6 +40522,7 @@ export type WorkspaceUncheckedUpdateWithoutOrganizationInput = {
   pullRequestReviews?: Prisma.PullRequestReviewUncheckedUpdateManyWithoutWorkspaceNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutWorkspaceNestedInput
+  chatTasks?: Prisma.ProjectChatTaskUncheckedUpdateManyWithoutWorkspaceNestedInput
   wakeups?: Prisma.WakeupUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefDecisions?: Prisma.ChiefDecisionUncheckedUpdateManyWithoutWorkspaceNestedInput
   chiefPasses?: Prisma.ChiefPassUncheckedUpdateManyWithoutWorkspaceNestedInput
@@ -39399,6 +40580,7 @@ export type WorkspaceUncheckedUpdateWithoutOrganizationInput = {
 }
 
 export type WorkspaceUncheckedUpdateManyWithoutOrganizationInput = {
+  projectChatsPaused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -39450,6 +40632,7 @@ export type WorkspaceCountOutputType = {
   pullRequestReviews: number
   tasks: number
   schedules: number
+  chatTasks: number
   wakeups: number
   chiefDecisions: number
   chiefPasses: number
@@ -39541,6 +40724,7 @@ export type WorkspaceCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensi
   pullRequestReviews?: boolean | WorkspaceCountOutputTypeCountPullRequestReviewsArgs
   tasks?: boolean | WorkspaceCountOutputTypeCountTasksArgs
   schedules?: boolean | WorkspaceCountOutputTypeCountSchedulesArgs
+  chatTasks?: boolean | WorkspaceCountOutputTypeCountChatTasksArgs
   wakeups?: boolean | WorkspaceCountOutputTypeCountWakeupsArgs
   chiefDecisions?: boolean | WorkspaceCountOutputTypeCountChiefDecisionsArgs
   chiefPasses?: boolean | WorkspaceCountOutputTypeCountChiefPassesArgs
@@ -39843,6 +41027,13 @@ export type WorkspaceCountOutputTypeCountTasksArgs<ExtArgs extends runtime.Types
  */
 export type WorkspaceCountOutputTypeCountSchedulesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.ScheduleWhereInput
+}
+
+/**
+ * WorkspaceCountOutputType without action
+ */
+export type WorkspaceCountOutputTypeCountChatTasksArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ProjectChatTaskWhereInput
 }
 
 /**
@@ -40225,6 +41416,7 @@ export type WorkspaceCountOutputTypeCountInitiativeValuesArgs<ExtArgs extends ru
 
 
 export type WorkspaceSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
+  projectChatsPaused?: boolean
   id?: boolean
   organizationId?: boolean
   name?: boolean
@@ -40270,6 +41462,7 @@ export type WorkspaceSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
   pullRequestReviews?: boolean | Prisma.Workspace$pullRequestReviewsArgs<ExtArgs>
   tasks?: boolean | Prisma.Workspace$tasksArgs<ExtArgs>
   schedules?: boolean | Prisma.Workspace$schedulesArgs<ExtArgs>
+  chatTasks?: boolean | Prisma.Workspace$chatTasksArgs<ExtArgs>
   wakeups?: boolean | Prisma.Workspace$wakeupsArgs<ExtArgs>
   chiefDecisions?: boolean | Prisma.Workspace$chiefDecisionsArgs<ExtArgs>
   chiefPasses?: boolean | Prisma.Workspace$chiefPassesArgs<ExtArgs>
@@ -40328,6 +41521,7 @@ export type WorkspaceSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
 }, ExtArgs["result"]["workspace"]>
 
 export type WorkspaceSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
+  projectChatsPaused?: boolean
   id?: boolean
   organizationId?: boolean
   name?: boolean
@@ -40342,6 +41536,7 @@ export type WorkspaceSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ext
 }, ExtArgs["result"]["workspace"]>
 
 export type WorkspaceSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
+  projectChatsPaused?: boolean
   id?: boolean
   organizationId?: boolean
   name?: boolean
@@ -40356,6 +41551,7 @@ export type WorkspaceSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ext
 }, ExtArgs["result"]["workspace"]>
 
 export type WorkspaceSelectScalar = {
+  projectChatsPaused?: boolean
   id?: boolean
   organizationId?: boolean
   name?: boolean
@@ -40368,7 +41564,7 @@ export type WorkspaceSelectScalar = {
   builtinSkillsOff?: boolean
 }
 
-export type WorkspaceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "name" | "logo" | "stripeCustomerId" | "hubMode" | "deletingAt" | "createdAt" | "updatedAt" | "builtinSkillsOff", ExtArgs["result"]["workspace"]>
+export type WorkspaceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"projectChatsPaused" | "id" | "organizationId" | "name" | "logo" | "stripeCustomerId" | "hubMode" | "deletingAt" | "createdAt" | "updatedAt" | "builtinSkillsOff", ExtArgs["result"]["workspace"]>
 export type WorkspaceInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   computers?: boolean | Prisma.Workspace$computersArgs<ExtArgs>
@@ -40405,6 +41601,7 @@ export type WorkspaceInclude<ExtArgs extends runtime.Types.Extensions.InternalAr
   pullRequestReviews?: boolean | Prisma.Workspace$pullRequestReviewsArgs<ExtArgs>
   tasks?: boolean | Prisma.Workspace$tasksArgs<ExtArgs>
   schedules?: boolean | Prisma.Workspace$schedulesArgs<ExtArgs>
+  chatTasks?: boolean | Prisma.Workspace$chatTasksArgs<ExtArgs>
   wakeups?: boolean | Prisma.Workspace$wakeupsArgs<ExtArgs>
   chiefDecisions?: boolean | Prisma.Workspace$chiefDecisionsArgs<ExtArgs>
   chiefPasses?: boolean | Prisma.Workspace$chiefPassesArgs<ExtArgs>
@@ -40506,6 +41703,7 @@ export type $WorkspacePayload<ExtArgs extends runtime.Types.Extensions.InternalA
     pullRequestReviews: Prisma.$PullRequestReviewPayload<ExtArgs>[]
     tasks: Prisma.$TaskPayload<ExtArgs>[]
     schedules: Prisma.$SchedulePayload<ExtArgs>[]
+    chatTasks: Prisma.$ProjectChatTaskPayload<ExtArgs>[]
     wakeups: Prisma.$WakeupPayload<ExtArgs>[]
     chiefDecisions: Prisma.$ChiefDecisionPayload<ExtArgs>[]
     chiefPasses: Prisma.$ChiefPassPayload<ExtArgs>[]
@@ -40565,6 +41763,7 @@ export type $WorkspacePayload<ExtArgs extends runtime.Types.Extensions.InternalA
     initiativeValues: Prisma.$InitiativeValuePayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
+    projectChatsPaused: boolean
     id: string
     organizationId: string
     name: string
@@ -40678,8 +41877,8 @@ export interface WorkspaceDelegate<ExtArgs extends runtime.Types.Extensions.Inte
    * // Get first 10 Workspaces
    * const workspaces = await prisma.workspace.findMany({ take: 10 })
    * 
-   * // Only select the `id`
-   * const workspaceWithIdOnly = await prisma.workspace.findMany({ select: { id: true } })
+   * // Only select the `projectChatsPaused`
+   * const workspaceWithProjectChatsPausedOnly = await prisma.workspace.findMany({ select: { projectChatsPaused: true } })
    * 
    */
   findMany<T extends WorkspaceFindManyArgs>(args?: Prisma.SelectSubset<T, WorkspaceFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WorkspacePayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -40723,9 +41922,9 @@ export interface WorkspaceDelegate<ExtArgs extends runtime.Types.Extensions.Inte
    *   ]
    * })
    * 
-   * // Create many Workspaces and only return the `id`
-   * const workspaceWithIdOnly = await prisma.workspace.createManyAndReturn({
-   *   select: { id: true },
+   * // Create many Workspaces and only return the `projectChatsPaused`
+   * const workspaceWithProjectChatsPausedOnly = await prisma.workspace.createManyAndReturn({
+   *   select: { projectChatsPaused: true },
    *   data: [
    *     // ... provide data here
    *   ]
@@ -40814,9 +42013,9 @@ export interface WorkspaceDelegate<ExtArgs extends runtime.Types.Extensions.Inte
    *   ]
    * })
    * 
-   * // Update zero or more Workspaces and only return the `id`
-   * const workspaceWithIdOnly = await prisma.workspace.updateManyAndReturn({
-   *   select: { id: true },
+   * // Update zero or more Workspaces and only return the `projectChatsPaused`
+   * const workspaceWithProjectChatsPausedOnly = await prisma.workspace.updateManyAndReturn({
+   *   select: { projectChatsPaused: true },
    *   where: {
    *     // ... provide filter here
    *   },
@@ -41024,6 +42223,7 @@ export interface Prisma__WorkspaceClient<T, Null = never, ExtArgs extends runtim
   pullRequestReviews<T extends Prisma.Workspace$pullRequestReviewsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$pullRequestReviewsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PullRequestReviewPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   tasks<T extends Prisma.Workspace$tasksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$tasksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   schedules<T extends Prisma.Workspace$schedulesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$schedulesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SchedulePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  chatTasks<T extends Prisma.Workspace$chatTasksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$chatTasksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ProjectChatTaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   wakeups<T extends Prisma.Workspace$wakeupsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$wakeupsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WakeupPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   chiefDecisions<T extends Prisma.Workspace$chiefDecisionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$chiefDecisionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ChiefDecisionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   chiefPasses<T extends Prisma.Workspace$chiefPassesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Workspace$chiefPassesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ChiefPassPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -41107,6 +42307,7 @@ export interface Prisma__WorkspaceClient<T, Null = never, ExtArgs extends runtim
  * Fields of the Workspace model
  */
 export interface WorkspaceFieldRefs {
+  readonly projectChatsPaused: Prisma.FieldRef<"Workspace", 'Boolean'>
   readonly id: Prisma.FieldRef<"Workspace", 'String'>
   readonly organizationId: Prisma.FieldRef<"Workspace", 'String'>
   readonly name: Prisma.FieldRef<"Workspace", 'String'>
@@ -42331,6 +43532,30 @@ export type Workspace$schedulesArgs<ExtArgs extends runtime.Types.Extensions.Int
   take?: number
   skip?: number
   distinct?: Prisma.ScheduleScalarFieldEnum | Prisma.ScheduleScalarFieldEnum[]
+}
+
+/**
+ * Workspace.chatTasks
+ */
+export type Workspace$chatTasksArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ProjectChatTask
+   */
+  select?: Prisma.ProjectChatTaskSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ProjectChatTask
+   */
+  omit?: Prisma.ProjectChatTaskOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ProjectChatTaskInclude<ExtArgs> | null
+  where?: Prisma.ProjectChatTaskWhereInput
+  orderBy?: Prisma.ProjectChatTaskOrderByWithRelationInput | Prisma.ProjectChatTaskOrderByWithRelationInput[]
+  cursor?: Prisma.ProjectChatTaskWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ProjectChatTaskScalarFieldEnum | Prisma.ProjectChatTaskScalarFieldEnum[]
 }
 
 /**

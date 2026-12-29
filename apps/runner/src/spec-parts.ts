@@ -108,7 +108,7 @@ export class SpecParts {
     }
     if (!('thread' in message)) return message
     const thread = await this.spec(message.thread)
-    if (message.type !== 'thread.prompt') return { ...message, thread }
+    if (!('then' in message) || !message.then) return { ...message, thread }
     return { ...message, thread, then: await Promise.all(message.then.map((s) => this.spec(s))) }
   }
 

@@ -1,6 +1,15 @@
 // When a thread picks up again: a line with the time above a message that comes after a
 // pause, as a chat does, rather than a time on every message (components/thread-view.tsx).
 
+/** "45s", "1m 52s", "2h 5m". */
+export function duration(ms: number) {
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`
+  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 60)}h`
+}
+
 /** A pause this long or longer before a message puts its time above it. */
 export const PAUSE_MS = 60 * 60_000
 

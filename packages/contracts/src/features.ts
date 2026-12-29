@@ -123,6 +123,14 @@ export const FEATURES = {
       'sharing their private browsers. Tried by the team first.',
     default: false,
   },
+  project_chat: {
+    description:
+      'Project chat (docs/project-chat.md): one conversation per person and project, whose ' +
+      'teammate leads: it hands work to threads of its own, hears every report in one inbox, ' +
+      'writes to the person only when it matters, and shows their questions in one place. Tried ' +
+      'by the team first.',
+    default: false,
+  },
 } as const satisfies Record<string, { description: string; default: boolean }>
 
 export type Feature = keyof typeof FEATURES

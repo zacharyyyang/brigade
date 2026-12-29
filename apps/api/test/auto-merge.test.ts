@@ -11,8 +11,7 @@ import { parseEnv } from 'node:util'
 // - on, a teammate's turn ending with its pull request ready merges it: no review under way,
 //   asked for changes or behind its head, checks passed;
 // - not while its thread is at work, nor for a member who may not merge;
-// - checks still running: it merges once they pass; failed, it waits on a person again, with no
-//   ticket and nothing sent to the author; failed already, it is not set merging at all;
+// - checks still running: it merges once they pass (failed ones: test/merge-conflicts.test.ts);
 // - a merge under way gives up when its thread goes back to work, or when what it would merge is
 //   no longer the head its review approved;
 // - checks GitHub fails to list are never taken for none: not set merging, and a merge under way
@@ -310,29 +309,6 @@ describe('auto-merge', { skip: !database && 'no database answers' }, () => {
     await advanceMerges(ids.workspace)
     pr = await row(6)
     assert.equal(pr.state, 'merged')
-  })
-
-  test('checks that fail leave it to a person, with no ticket and nothing sent back', async () => {
-    checks.set(7, 'pending')
-    const thread = await opened(7)
-    await turnEnded(thread)
-    assert.equal((await row(7)).mergeStatus, 'merging')
-    checks.set(7, 'failure')
-    const { needsAttention, advanceMerges } = await import('../src/pull-requests.js')
-    await advanceMerges(ids.workspace)
-    const pr = await row(7)
-    assert.equal(pr.mergeStatus, 'none')
-    assert.equal(pr.autoMergeAt, null)
-    assert.equal(pr.round, 0, 'not sent back to its author')
-    assert.equal(await db.ticket.count({ where: { sessionId: thread } }), 0)
-    assert.ok(
-      (await needsAttention(db)).some((p) => p.number === 7),
-      'waits on a person again',
-    )
-    assert.ok(!merged.has(7))
-    // Failed already: not set merging at all.
-    await turnEnded(thread)
-    assert.equal((await row(7)).mergeStatus, 'none')
   })
 
   test('a merge under way gives up when its thread goes back to work', async () => {

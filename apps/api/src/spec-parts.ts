@@ -129,7 +129,7 @@ export async function packCommand<T extends ApiToRunner>(
   }
   if (!('thread' in message)) return message
   const thread = await packSpec(workspaceId, message.thread)
-  if (message.type !== 'thread.prompt') return { ...message, thread } as T
+  if (!('then' in message) || !message.then) return { ...message, thread } as T
   const then = await Promise.all(message.then.map((spec) => packSpec(workspaceId, spec)))
   return { ...message, thread, then } as T
 }
@@ -138,7 +138,7 @@ export async function packCommand<T extends ApiToRunner>(
 export async function unpackCommand<T extends ApiToRunner>(workspaceId: string, message: T) {
   if (!('thread' in message)) return message
   const thread = await unpackSpec(workspaceId, message.thread)
-  if (message.type !== 'thread.prompt') return { ...message, thread }
+  if (!('then' in message) || !message.then) return { ...message, thread }
   const then = await Promise.all(message.then.map((spec) => unpackSpec(workspaceId, spec)))
   return { ...message, thread, then }
 }

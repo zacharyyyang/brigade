@@ -1,4 +1,9 @@
-import type { PermissionPolicy, ThreadAttachmentRef } from '@brigade/contracts'
+import {
+  redact,
+  type PermissionPolicy,
+  type StoredAnswer,
+  type ThreadAttachmentRef,
+} from '@brigade/contracts'
 import type { z } from 'zod'
 import type { Scope } from '../db.js'
 
@@ -110,6 +115,25 @@ export type ConnectorContext = {
    * provider then. Absent where nothing can overlap (tests).
    */
   exclusive?: <T>(key: string, work: (signal: AbortSignal) => Promise<T>) => Promise<T>
+  /**
+   * Keep a large answer in storage as it arrives, never held whole (large-answers.ts). Absent
+   * where nobody could fetch it there: it is then read whole, up to a limit.
+   */
+  storeAnswer?: StoreAnswer
+}
+
+/** Puts an answer's text in storage as it comes. */
+export type StoreAnswer = (
+  text: AsyncIterable<string>,
+  kind: StoredAnswer['kind'],
+) => Promise<StoredAnswer>
+
+/**
+ * An answer put in storage as it arrived, in place of an operation's output: only its runner
+ * reads it (large-answers.ts).
+ */
+export class KeptApart {
+  constructor(readonly stored: StoredAnswer) {}
 }
 
 export type ConnectorKind =
@@ -330,6 +354,8 @@ export function organizationsName(output: unknown) {
 
 export type McpAuth = 'oauth' | 'api_key' | 'none'
 
+export { redact }
+
 export const op = <I extends z.ZodType>(o: Operation<I>) => o as unknown as Operation
 
 export class ConnectorError extends Error {
@@ -340,24 +366,6 @@ export class ConnectorError extends Error {
   ) {
     super(message)
   }
-}
-
-/**
- * Vendors may echo part of a credential in errors (Stripe shows a masked key).
- * Nothing that looks like a key or token leaves the API, even masked.
- */
-export function redact(text: string) {
-  return (
-    text
-      .replace(/\b(sk|rk|pk|whsec)_(test_|live_)?[A-Za-z0-9*]+/g, '[redacted key]')
-      // Neon API keys, Supabase access tokens and OAuth client secrets.
-      .replace(/\b(napi|sbp|sba)_[A-Za-z0-9]+/g, '[redacted key]')
-      .replace(/\bya29\.[\w-]+/g, '[redacted token]')
-      // Meta user and page tokens.
-      .replace(/\bEA[A-Za-z0-9]{30,}/g, '[redacted token]')
-      .replace(/\b(gh[pousr]_[A-Za-z0-9]+|github_pat_\w+)/g, '[redacted token]')
-      .replace(/\bBearer\s+[\w.*-]+/gi, 'Bearer [redacted]')
-  )
 }
 
 /** Fetch JSON from a vendor API and turn its errors into readable ones. */

@@ -11,6 +11,9 @@ type Handoff = {
   actor: string
   text: string
   plan?: ReworkPlan
+  shared?: boolean
+  requestIds?: number[]
+  task?: { id: string; version: number }
 } & (
   | { child: string }
   | { title: string; assignee: string; computer: string; files: string[]; repos?: unknown }
@@ -41,7 +44,11 @@ function identity(h: Handoff) {
   const attempt = p
     ? key('plan', clean(p.issue).toLowerCase(), clean(p.method).toLowerCase(), clean(p.basis))
     : brief
-  return { brief, attempt }
+  // Keep pre-upgrade fingerprints for ordinary work. Store only digests,
+  // including when ownership or a project task's inputs changed.
+  if (!h.shared && !h.requestIds && !h.task) return { brief, attempt }
+  const context = [h.shared === true, h.requestIds, h.task]
+  return { brief: key(context, brief), attempt: key(context, attempt) }
 }
 
 // A system wake has no member. A closed request might be a rejection or a

@@ -21,6 +21,9 @@ runner-install-windows.ts`) to a file and runs it with Windows PowerShell 5.1, w
   Mode or an administrator. `bundle.sh` lists them in `runner/.symlinks`; install.ps1 extracts the bundle without
   them and makes a junction for each once the runner is in its place (junctions hold absolute paths). Folders that
   hold junctions are removed with Node's `rmSync` (or `rmdir`), which removes a junction, never what it points to.
+- **Pi and the device tools** are installed by the runner with pnpm on first use, in a staging folder then moved
+  into place (`pi-package.ts`, `devices/toolchain.ts`). On Windows that install uses pnpm's `hoisted` linker
+  (`movableInstall` in `windows.ts`): plain folders, since junctions would still point into the staging folder.
 - **Updates** are install.sh's two steps (stage, then swap). The runner runs install.ps1 itself
   (`apps/runner/src/updater.ts`), then exits 75; Brigade.app starts the new one at once.
 - **Starting and stopping**: Brigade.app starts `node runner\dist\index.js start` itself, hidden, with an IPC

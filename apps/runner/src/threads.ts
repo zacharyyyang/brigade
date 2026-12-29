@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   ANSWER_MESSAGE_TOOL,
+  END_TURN_TOOL,
   modelEffort,
   parseEndpointModel,
   runModel,
@@ -87,6 +88,7 @@ import {
   type ThreadInput,
 } from './harness/index.js'
 import { forgetHeldIn } from './harness/held.js'
+import { outOfTurn, turnEnded } from './outbox.js'
 import { NotTaken } from './connection.js'
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
@@ -183,17 +185,6 @@ const TIDY_RESEND_MS = 6 * 60 * 60_000
 const STOP_GRACE_MS = 10_000
 /** Longest a title run may take: past that, the thread keeps its first line. */
 const TITLE_RUN_MS = 60_000
-/** Events after which a thread is no longer running a turn. */
-const OUT_OF_TURN = new Set<AgentEvent['type']>([
-  'turn.completed',
-  'error',
-  'approval.requested',
-  'question.asked',
-  'ticket.opened',
-  'control.changed',
-  'account.switched',
-])
-
 // Errors that pass (PASSING_ERROR, in @brigade/contracts with the waits between tries, which the
 // API reads too): a turn that failed on one is tried again on its own, after RETRY_AFTER_MS.
 // Out of usage is not one of them: that turn moves to another account, or pauses
@@ -270,9 +261,6 @@ function stoppedBackground(background: BackgroundWork[]) {
 /** A queued message's note while a person has control of its thread. */
 const HELD_FOR_HANDBACK = 'A person has control of this thread. It runs once they hand it back.'
 
-/** Events that end a turn: one still on its way to the API says the turn was over. */
-const TURN_ENDED = new Set<AgentEvent['type']>(['turn.completed', 'error'])
-
 /**
  * A thread the API had in progress here when this runner connected. running:
  * the API had it running, else waiting on a person. ended: events on their way
@@ -284,7 +272,11 @@ type Lost = { kind: 'lost'; running: boolean; ended: boolean }
 type Retry = { kind: 'retry'; error: string; background?: BackgroundWork[] }
 
 /** An unstarted prompt retried after a restart: prefers unseen log entries, falls back to the stored text. */
-type RecoverPrompt = { kind: 'recover-prompt'; text?: string }
+type RecoverPrompt = { kind: 'recover-prompt'; text?: string; messageId?: string }
+
+function recoverInput(input: RetryToResume['unstarted']) {
+  return input?.kind === 'prompt' ? { ...input, kind: 'recover-prompt' as const } : input
+}
 
 type Command = Extract<
   ApiToRunner,
@@ -323,6 +315,21 @@ type Seat = {
   told: Set<string>
   /** What the running turn runs in the background now: shells, Monitors, agents. */
   background: BackgroundWork[]
+  /**
+   * In a turn of a project's chat no person's message started (docs/project-chat.md): whether its
+   * lead told the person something (message_user) or that there is nothing to tell (end_turn).
+   */
+  news?: { said: boolean; ended: boolean } | undefined
+}
+
+/** Such a turn's events as they go by: its end is quiet when it had nothing to tell (turn.completed). */
+export function quietTurn(news: NonNullable<Seat['news']>, event: AgentEvent): AgentEvent {
+  if (event.type === 'message.done' && event.said) news.said = true
+  if (event.type === 'tool.started' && bareToolName(event.toolName) === END_TURN_TOOL)
+    news.ended = true
+  return event.type === 'turn.completed' && news.ended && !news.said && !event.waiting
+    ? { ...event, quiet: true }
+    : event
 }
 
 export { backgroundTasks }
@@ -351,6 +358,7 @@ const answerOf = (turn: Seat['turn']) =>
  */
 type Message = {
   id: string
+  decisionCount?: number
   /** The teammate that answers first, then the others, in order. */
   specs: ThreadSpec[]
   text: string
@@ -379,7 +387,7 @@ type Message = {
 type Log = {
   /** Index of entries[0] since the thread began; older entries are dropped. */
   start: number
-  entries: LogEntry[]
+  entries: (LogEntry & { projectMessageId?: string })[]
   /** Per teammate: the index up to which it has been told. */
   seen: Record<string, number>
   /** The first thing a person said, kept once the entries are dropped past it. */
@@ -398,7 +406,7 @@ function firstAsk(log: Log): Indexed | undefined {
 }
 
 /** Add to the log, dropping its oldest entries past LOG_ENTRIES but keeping the first ask. */
-function push(log: Log, entry: LogEntry) {
+function push(log: Log, entry: Log['entries'][number]) {
   log.entries.push(entry)
   const drop = log.entries.length - LOG_ENTRIES
   if (drop > 0) {
@@ -432,6 +440,8 @@ type Thread = {
    * starts with it as notes (sideNote), so it starts empty again.
    */
   sideLog: Map<string, (SideExchange & { messageId: string })[]>
+  /** A person's message is among those the next turn starts with (Seat.news). */
+  fromPerson?: boolean
   /** A memory run is queued or running: a new message waits for it. */
   memorizing: boolean
   /** Set while a person holds control: no teammate acts in the thread. */
@@ -443,6 +453,8 @@ type Thread = {
     memberId: string
     since: number
     teammateId: string
+    /** The shared browser profile the thread uses, if any. */
+    profileId?: string
     paused?: { waiting: boolean }
   }
   log: Promise<Log>
@@ -458,6 +470,14 @@ type Thread = {
   toldNext: string
   /** Answers a person gave to a teammate's ask (a ticket, a question, an approval), by teammate id. */
   answers: Map<string, number>
+  /** Project decisions queued here or already taken by a harness, keyed by their original command. */
+  projectInputs?: Set<string>
+  /** Edits made on this runner before the held batch reached it. */
+  projectEdits?: Map<string, string>
+  /** Consecutive prompts can be joined only on the same side of a decision. */
+  decisionCount?: number
+  /** After an interrupted check, later answers must wait for this one to be retried. */
+  blockedProjectInput?: string
   /** Handoffs since a member last wrote. */
   handoffs: number
   /** Fires when the thread goes quiet, to take its memory. */
@@ -477,6 +497,10 @@ type Thread = {
     timer?: NodeJS.Timeout
     /** Its next try waits for the computer to have memory, said in the thread (tryAgain). */
     shortOfMemory?: boolean
+    /** The API counts this note against the restart budget. Emit only after account admission. */
+    restartNote?: string
+    /** The first model response lets the next automatic retry on this account proceed. */
+    quotaProbe?: { start: () => void; release: () => void; limited: boolean }
     /**
      * The turn never started (its files could not be put back): its try is what it was to be
      * given, a person's answer or approval included, not a note that a turn stopped.
@@ -489,6 +513,8 @@ type Thread = {
 
 export class Threads {
   private threads = new Map<string, Thread>()
+  /** One automatic quota retry per account until the provider responds. No runner slot while waiting. */
+  private readonly quotaRetries = new Map<string, Promise<void>>()
   /** Each thread's held-call decisions being written (forgetHeld), one at a time. */
   private readonly forgetting = new Map<string, Promise<void>>()
   /** Threads whose memory run waits for the computer to have memory (memorize). */
@@ -588,7 +614,7 @@ export class Threads {
     },
   ) {}
 
-  handle(command: Command) {
+  handle(command: Command, unacknowledged: (sessionId: string) => AgentEvent[] = () => []) {
     if (command.type === 'thread.interrupt') {
       const thread = this.threads.get(command.sessionId)
       // An interrupt meant for a turn that already ended does not stop the next one.
@@ -598,9 +624,9 @@ export class Threads {
       if (thread) this.settleFailure(thread)
       return
     }
-    if (command.type === 'thread.queued') return this.queued(command)
+    if (command.type === 'thread.queued') return this.queued(command, unacknowledged)
     const spec = command.thread
-    const specs = command.type === 'thread.prompt' ? [spec, ...command.then] : [spec]
+    const specs = 'then' in command && command.then ? [spec, ...command.then] : [spec]
     if (!SAFE_ID.test(spec.sessionId) || specs.some((s) => !SAFE_ID.test(s.teammate.id)))
       throw new Error('Invalid thread id')
     const at = new Date().toISOString()
@@ -619,7 +645,50 @@ export class Threads {
     }
     // Someone wrote, or a person asked: what goes on now is theirs, not a try planned before.
     if (command.type === 'thread.prompt') this.settleFailure(this.thread(spec.sessionId))
-    if (command.type === 'thread.retry') return this.retry(spec, command.error)
+    if (command.type === 'thread.retry') {
+      if (spec.chat && command.projectInputs?.length) {
+        // Several answers can be waiting at once, independently of the
+        // latest failure. Restore each one to the harness that asked.
+        const responders = new Map(specs.map((s) => [s.teammate.id, s]))
+        const original = (teammateId: string) => {
+          const responder = responders.get(teammateId)
+          if (!responder?.chat || responder.sessionId !== spec.sessionId)
+            throw new Error('Invalid project input')
+          return responder
+        }
+        for (const { id, teammateId, input } of command.projectInputs) {
+          const responder = original(teammateId)
+          if (input.kind === 'queued') {
+            if (
+              this.held(spec.sessionId, input.messageId, unacknowledged) ||
+              this.threads.get(spec.sessionId)?.projectInputs?.has(id)
+            )
+              continue
+            const edit = unacknowledged(spec.sessionId).findLast(
+              (e) => e.type === 'message.queued' && e.messageId === input.messageId,
+            )
+            this.handle({
+              type: 'thread.prompt',
+              commandId: id,
+              thread: responder,
+              then: input.then.map(original),
+              text:
+                this.threads.get(spec.sessionId)?.projectEdits?.get(input.messageId) ??
+                (edit?.type === 'message.queued' ? edit.text : input.text),
+              memberId: input.memberId,
+              messageId: input.messageId,
+              replyTo: input.replyTo,
+              settled: true,
+              attachments: responder.attachments.filter((a) => input.attachmentIds.includes(a.id)),
+            })
+            continue
+          }
+          this.enqueue(responder, recoverInput(input)!, undefined, undefined, false, id)
+        }
+        return
+      }
+      return this.retry(spec, command.error, command.unstarted)
+    }
     if (command.type === 'thread.prompt' && command.handoff) {
       // Nobody wrote anything: each is told what was said since its last turn.
       for (const next of specs) this.enqueue(next, 'prompt', undefined, undefined, true)
@@ -632,9 +701,16 @@ export class Threads {
       const thread = this.thread(spec.sessionId)
       // Sent twice (a person's second click to run a settled message): it waits here already.
       if (command.messageId && thread.messages.has(command.messageId)) return
+      if (spec.chat && command.messageId) {
+        const key = 'queued-' + command.messageId
+        thread.projectInputs ??= new Set()
+        thread.projectInputs.add(key)
+        thread.projectEdits?.delete(command.messageId)
+      }
       thread.handoffs = 0
       const message: Message = {
         id: command.messageId ?? randomUUID(),
+        decisionCount: thread.decisionCount,
         specs,
         text: command.text,
         memberId: command.memberId,
@@ -677,11 +753,14 @@ export class Threads {
       this.harness(thread, spec).harness.holdsAnswer(answer)
         ? { waiting: true }
         : {}
+    const projectInputId = spec.chat ? command.commandId : undefined
+    if (projectInputId && thread.projectInputs?.has(projectInputId)) return
     if (command.type === 'thread.answer') {
       input = { kind: 'answer', questionId: command.questionId, answer: command.answer }
       this.options.emit(spec.sessionId, {
         at,
         type: 'question.answered',
+        ...(projectInputId ? { projectInputId } : {}),
         teammateId: spec.teammate.id,
         questionId: command.questionId,
         answer: command.answer,
@@ -693,6 +772,7 @@ export class Threads {
       this.options.emit(spec.sessionId, {
         at,
         type: 'ticket.answered',
+        ...(projectInputId ? { projectInputId } : {}),
         teammateId: spec.teammate.id,
         requestId: command.requestId,
         answer: command.answer,
@@ -710,6 +790,7 @@ export class Threads {
       this.options.emit(spec.sessionId, {
         at,
         type: 'approval.resolved',
+        ...(projectInputId ? { projectInputId } : {}),
         teammateId: spec.teammate.id,
         approvalId: command.approvalId,
         approved: command.approved,
@@ -724,7 +805,7 @@ export class Threads {
       }
     }
     thread.answers.set(spec.teammate.id, (thread.answers.get(spec.teammate.id) ?? 0) + 1)
-    this.enqueue(spec, input)
+    this.enqueue(spec, input, undefined, undefined, false, projectInputId)
   }
 
   /**
@@ -746,7 +827,7 @@ export class Threads {
       this.enqueue(spec, {
         kind: 'lost',
         running: running.includes(spec.sessionId),
-        ended: !!last && TURN_ENDED.has(last.type),
+        ended: !!last && turnEnded(last),
       })
     }
   }
@@ -856,13 +937,7 @@ export class Threads {
         continue
       }
 
-      const unstarted: NonNullable<Thread['failed']>['unstarted'] =
-        item.unstarted?.kind === 'prompt'
-          ? {
-              kind: 'recover-prompt',
-              ...(item.unstarted.text ? { text: item.unstarted.text } : {}),
-            }
-          : item.unstarted
+      const unstarted = recoverInput(item.unstarted)
       const thread = this.thread(sessionId)
       const failed: NonNullable<Thread['failed']> = {
         spec,
@@ -886,7 +961,9 @@ export class Threads {
           this.settleFailure(thread)
           return
         }
-        this.say(sessionId, `${RESTART_RETRY_NOTE} ${spec.teammate.name} tries again.`)
+        const note = `${RESTART_RETRY_NOTE} ${spec.teammate.name} tries again.`
+        if (RATE_LIMITED.test(failed.error)) failed.restartNote = note
+        else this.say(sessionId, note)
         void this.tryAgain(thread, item.tries)
       }
       if (delay === 0) start()
@@ -907,7 +984,7 @@ export class Threads {
     for (const sessionId of sessionIds) {
       if (!SAFE_ID.test(sessionId) || this.inUse(sessionId)) continue
       const last = lastUnacknowledged(sessionId)
-      if (last && OUT_OF_TURN.has(last.type)) continue
+      if (last && outOfTurn(last)) continue
       this.closeInterrupted(sessionId)
     }
   }
@@ -924,9 +1001,16 @@ export class Threads {
     this.options.emit(sessionId, { at, type: 'turn.completed', finishReason: 'interrupted' })
   }
 
-  /** The teammates of the threads a person has control of now, by id. */
-  controlledTeammates() {
-    return new Set([...this.threads.values()].flatMap((t) => t.takeover?.teammateId ?? []))
+  /** The browsers of the threads a person has control of now: their teammates' and shared profiles'. */
+  controlledBrowsers() {
+    return [...this.threads.values()].flatMap(({ takeover }) =>
+      takeover
+        ? [
+            { id: takeover.teammateId, owner: 'teammate' as const },
+            ...(takeover.profileId ? [{ id: takeover.profileId, owner: 'profile' as const }] : []),
+          ]
+        : [],
+    )
   }
 
   /** Whether a person has control of the thread now (a takeover). */
@@ -942,6 +1026,7 @@ export class Threads {
       memberId,
       since: Date.now(),
       teammateId: spec.teammate.id,
+      ...(spec.browserProfile ? { profileId: spec.browserProfile.id } : {}),
     }
     thread.takeover = takeover
     this.settleFailure(thread)
@@ -1332,8 +1417,19 @@ export class Threads {
     prepare?: () => Promise<number | undefined | null | { upTo: number; spec: ThreadSpec }>,
     moot?: () => boolean,
     follows = false,
+    projectInputId?: string,
+    messageId?: string,
   ) {
     const thread = this.thread(spec.sessionId)
+    // The harness persists a deferred answer and gives it back after approval.
+    if (input !== 'prompt' && (input.kind === 'answer' || input.kind === 'ticket'))
+      projectInputId ??= input.projectInputId
+    if (projectInputId) {
+      thread.projectInputs ??= new Set()
+      if (thread.projectInputs.has(projectInputId)) return
+      thread.projectInputs.add(projectInputId)
+      thread.decisionCount = (thread.decisionCount ?? 0) + 1
+    }
     // A side chat's folder is its parent's: while it works there, that folder is in use (inUse).
     if (spec.side) this.sideParents.set(spec.sessionId, spec.side.parentId)
     const seat = this.harness(thread, spec)
@@ -1366,6 +1462,18 @@ export class Threads {
       // Told it gets its files ready (preparing, below), and whether a turn followed.
       let told = false
       let turnStarted = false
+      let kept = false
+      // A redundant approval is the only decision settled without a turn.
+      const redundantApproval = () => {
+        if (!projectInputId) return
+        this.options.emit(spec.sessionId, {
+          type: 'raw',
+          at: new Date().toISOString(),
+          source: 'project.approval.redundant',
+          value: projectInputId,
+        })
+        kept = true
+      }
       try {
         // Taken over while waiting in the queue: the turn does not happen.
         if (thread.takeover) return
@@ -1449,6 +1557,76 @@ export class Threads {
           return
         }
         await this.placeFiles(spec, seat, preparing)
+        // Admit the lead before catchUp advances the cursor or a harness consumes
+        // a decision. A denied turn keeps its exact input for Retry.
+        let news = false
+        if (spec.chat) {
+          const recovering =
+            input !== 'prompt' && ['retry', 'lost', 'recover-prompt'].includes(input.kind)
+          const behind =
+            (projectInputId || messageId) &&
+            thread.blockedProjectInput &&
+            thread.blockedProjectInput !== projectInputId
+          let permission: { allowed?: boolean; news?: boolean; consumed?: boolean } | undefined
+          // Stop must settle even if the permission RPC never returns. The
+          // RPC only reads state, so a late reply cannot start this turn.
+          const interrupted = aborted(controller.signal)
+          for (const delay of [0, 250, 1000, 2500, 5000]) {
+            if (behind) break
+            if (delay) await sleep(delay, undefined, { signal: controller.signal }).catch(() => {})
+            if (this.stopping || controller.signal.aborted) break
+            try {
+              permission = (await Promise.race([
+                interrupted,
+                this.options.callSchedule(spec.sessionId, me, {
+                  operation: {
+                    name: 'project_turn',
+                    recovering,
+                    ...(projectInputId ? { projectInputId } : {}),
+                  },
+                  toolCallId: turnId,
+                  toolName: 'project_turn',
+                  input: {},
+                }),
+              ])) as typeof permission
+              break
+            } catch {
+              // The runner may be reconnecting while its turn comes off the queue.
+            }
+          }
+          // Shutdown hands the unfinished turn to welcome recovery. A
+          // personal or workspace interrupt leaves a retryable input.
+          if (this.stopping) return
+          if (permission?.consumed) {
+            kept = true
+            return
+          }
+          if (controller.signal.aborted || permission?.allowed !== true) {
+            // Keep the first blocked input at the front even when it was
+            // a message and the next input already has a decision ID.
+            const blockedId = projectInputId ?? (messageId ? randomUUID() : undefined)
+            if (blockedId) thread.blockedProjectInput ??= blockedId
+            const message = behind
+              ? 'An earlier message or decision is waiting. Retry to deliver them in order.'
+              : controller.signal.aborted
+                ? 'Stopped before the project turn started. Retry to deliver the waiting input.'
+                : permission?.allowed === false
+                  ? 'Project chats are paused. Retry after they resume.'
+                  : 'Could not check whether project chats are paused. Retry when connected.'
+            this.failed(thread, spec, message, false, undefined, input)
+            this.options.emit(spec.sessionId, {
+              beforeProjectTurn: true,
+              ...(messageId && blockedId ? { projectMessage: { id: blockedId, messageId } } : {}),
+              type: 'error',
+              at: new Date().toISOString(),
+              teammateId: me,
+              message,
+            })
+            return
+          }
+          news =
+            !thread.fromPerson && (input === 'prompt' || (recovering && permission.news === true))
+        }
         const turn =
           input === 'prompt' || input.kind === 'recover-prompt'
             ? {
@@ -1459,10 +1637,11 @@ export class Threads {
                   const told =
                     input === 'prompt'
                       ? await this.catchUp(spec, upTo)
-                      : (await this.catchUp(spec, undefined, true)) ||
+                      : (await this.catchUp(spec, undefined, true, input.messageId)) ||
                         input.text ||
                         (await this.catchUp(spec, undefined))
-                  return [note, lost, this.memoryNews(spec, seat), told]
+                  // A project chat's lead is told what its threads are at, each turn.
+                  return [note, lost, this.memoryNews(spec, seat), spec.chat?.roster, told]
                     .filter(Boolean)
                     .join('\n\n')
                 })(),
@@ -1474,6 +1653,7 @@ export class Threads {
                     kind: 'prompt' as const,
                     retry: true,
                     text: [
+                      spec.chat?.roster,
                       retried(input.error, input.background),
                       await this.catchUp(spec, undefined, true),
                     ]
@@ -1486,20 +1666,27 @@ export class Threads {
         // continued with it, the turn would sit on whatever it waits on as though it ran.
         if (turn.kind === 'approval' && !(await seat.harness.awaitsApproval(turn.approvalId))) {
           console.warn(`thread ${spec.sessionId}: no turn waits on approval ${turn.approvalId}`)
-          return
+          return redundantApproval()
         }
         // An answer that comes as a message while messages wait on a decision: kept until it is
         // made, then given (answersToGive, below).
         if (
           (turn.kind === 'answer' || turn.kind === 'ticket') &&
-          (await seat.harness.keepsAnswer(turn))
-        )
+          (await seat.harness.keepsAnswer(projectInputId ? { ...turn, projectInputId } : turn))
+        ) {
+          // Still pending until answersToGive returns it and its turn starts.
+          // Let the approval run first, even if this answer failed earlier.
+          if (projectInputId && thread.blockedProjectInput === projectInputId)
+            thread.blockedProjectInput = undefined
           return
+        }
+        thread.failed?.quotaProbe?.start()
         turnStarted = true
         if (thread.running?.turnId === turnId) thread.running.started = true
         this.options.emit(spec.sessionId, {
           at: new Date().toISOString(),
           type: 'turn.started',
+          ...(projectInputId ? { projectInputId } : {}),
           teammateId: spec.teammate.id,
           accountId: spec.account.id,
           turnId,
@@ -1515,11 +1702,15 @@ export class Threads {
         })
         seat.turn = []
         seat.spec = spec
+        // A project chat's turn that no person's message started: whether it had news for them.
+        seat.news = news ? { said: false, ended: false } : undefined
+        thread.fromPerson = false
         thread.memoryStop = undefined
         const outcome = await seat.harness.run(turn, spec, controller.signal, {
           // Limited without a time it ends, the turn fails to be tried again (failed) while tries
           // are left; then it pauses.
           retryLimits: this.retriesOnItsOwn(thread, RATE_LIMITED_ERROR),
+          news: !!seat.news,
         })
         // Who its account is signed in as, now and then, once the turn is over (account-identity.ts).
         this.options.accountUsed?.(spec.account)
@@ -1571,6 +1762,11 @@ export class Threads {
       } catch (error) {
         console.error(`thread ${spec.sessionId}: turn failed`, error)
       } finally {
+        if (projectInputId) {
+          if (!turnStarted && !kept) thread.projectInputs?.delete(projectInputId)
+          else if (thread.blockedProjectInput === projectInputId)
+            thread.blockedProjectInput = undefined
+        }
         started()
         // Its files are ready, and no turn follows (a thread taken back after a restart that
         // waits on a person, say): the thread stops showing them got ready.
@@ -1667,6 +1863,19 @@ export class Threads {
 
   /** A harness's event as the thread gets it: an error says what the runner does about it. */
   private harnessEvent(thread: Thread, event: AgentEvent): AgentEvent {
+    const probe = thread.failed?.quotaProbe
+    if (probe) {
+      if (event.type === 'tool.started' || (event.type === 'message.done' && event.text.trim()))
+        probe.release()
+      // The last try pauses instead of emitting another error.
+      if (
+        (event.type === 'account.switched' &&
+          event.reason === 'usage_limit' &&
+          !event.toAccountId) ||
+        (event.type === 'error' && RATE_LIMITED.test(event.message))
+      )
+        probe.limited = true
+    }
     if (event.type !== 'error') return event
     // Its harness's process gone when the memory guard stopped it: the error says so.
     const message = thread.memoryStop ? memoryStopped(thread.memoryStop) : event.message
@@ -1702,6 +1911,7 @@ export class Threads {
       )
       return
     }
+    if (RATE_LIMITED.test(failed.error)) return this.retryQuota(thread, failed, tries)
     failed.tries = tries
     if (DISK_ERROR.test(failed.error) && !(await roomOnDisk()))
       return this.failed(
@@ -1715,11 +1925,72 @@ export class Threads {
     this.retryTurn(thread, failed)
   }
 
+  /** Only automatic retries for limits without a reset time wait here. Never wait inside the
+   * thread's queue: a new message or manual retry must be able to supersede the failure. */
+  private async retryQuota(thread: Thread, failed: NonNullable<Thread['failed']>, tries: number) {
+    const account = failed.spec.account.id
+    let told = false
+    // Several timers or restart recoveries can be due together. Recheck after each wake.
+    while (true) {
+      const pending = this.quotaRetries.get(account)
+      if (!pending) break
+      if (!told) {
+        this.say(
+          failed.spec.sessionId,
+          'Another thread is retrying on this AI account. This thread will retry automatically when ready.',
+        )
+        told = true
+      }
+      await pending
+      if (thread.failed !== failed || this.stopping || thread.takeover) return
+    }
+
+    if (this.retryBusy(thread)) return
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.quotaRetries.set(account, promise)
+    let timeout: NodeJS.Timeout | undefined
+    const release = () => {
+      if (this.quotaRetries.get(account) !== promise) return
+      this.quotaRetries.delete(account)
+      clearTimeout(timeout)
+      resolve()
+    }
+    const probe = {
+      // Start the bound once the turn actually runs, not while it waits for a slot.
+      start: () => {
+        timeout = setTimeout(release, 5 * 60_000).unref()
+      },
+      limited: false,
+      release,
+    }
+    failed.quotaProbe = probe
+    failed.tries = tries
+    try {
+      if (failed.restartNote) this.say(failed.spec.sessionId, failed.restartNote)
+      this.retryTurn(thread, failed)
+      await thread.queue
+    } finally {
+      // Another refusal before any progress: let the account cool down before the
+      // next waiting thread tries. Each thread also keeps its own longer backoff.
+      if (!this.stopping && probe.limited && this.quotaRetries.get(account) === promise) {
+        clearTimeout(timeout)
+        setTimeout(release, retryAfter(failed.error)[0]).unref()
+      } else release()
+    }
+  }
+
   /** A person asks to try the failed turn again now: the tries on its own start over. */
-  private retry(spec: ThreadSpec, error: string | undefined) {
+  private retry(spec: ThreadSpec, error: string | undefined, pending?: RetryToResume['unstarted']) {
     const thread = this.thread(spec.sessionId)
+    // A due automatic retry already queued for a slot covers this request. Replacing
+    // its failure would cancel the queued turn while retryTurn refuses a second one.
+    if (thread.failed?.quotaProbe && this.retryBusy(thread)) {
+      thread.failed.tries = 0
+      return
+    }
     clearTimeout(thread.failed?.timer)
-    const { background, unstarted } = thread.failed ?? {}
+    const { background, unstarted = spec.chat ? recoverInput(pending) : undefined } =
+      thread.failed ?? {}
     thread.failed = {
       spec,
       error: error ?? thread.failed?.error ?? 'unknown error',
@@ -1730,14 +2001,17 @@ export class Threads {
     this.retryTurn(thread, thread.failed)
   }
 
-  private retryTurn(thread: Thread, failed: NonNullable<Thread['failed']>) {
-    // Busy again (a message came, another turn runs or waits): that goes on instead.
-    if (
+  private retryBusy(thread: Thread) {
+    return Boolean(
       thread.controller ||
       thread.messages.size > 0 ||
-      [...thread.waiting.values()].some((n) => n > 0)
+      [...thread.waiting.values()].some((n) => n > 0),
     )
-      return
+  }
+
+  private retryTurn(thread: Thread, failed: NonNullable<Thread['failed']>) {
+    // Busy again (a message came, another turn runs or waits): that goes on instead.
+    if (this.retryBusy(thread)) return
     this.enqueue(
       failed.spec,
       failed.unstarted ?? {
@@ -1745,6 +2019,7 @@ export class Threads {
         error: failed.error,
         ...(failed.background ? { background: failed.background } : {}),
       },
+      failed.quotaProbe ? async () => (thread.failed === failed ? undefined : null) : undefined,
     )
   }
 
@@ -1826,6 +2101,9 @@ export class Threads {
         message.state === 'steered' ||
         message.state === 'answered' ||
         message.state === 'cancelled',
+      false,
+      undefined,
+      first!.chat ? message.id : undefined,
     )
     // Each teammate after it is told what was said since its last turn, its predecessors' replies too.
     for (const next of then)
@@ -1835,6 +2113,8 @@ export class Threads {
         async () => (message.state === 'held' || message.state === 'cancelled' ? null : undefined),
         undefined,
         true,
+        undefined,
+        next.chat ? message.id : undefined,
       )
   }
 
@@ -1858,6 +2138,7 @@ export class Threads {
     let last: { upTo: number; spec: ThreadSpec } | undefined
     for (const next of [...thread.messages.values()]) {
       if (next === message || next.joined) continue
+      if (next.decisionCount !== message.decisionCount) break
       if (next.state !== 'queued' || next.specs[0]!.teammate.id !== teammateId) break
       chars += this.promptText(next, next.specs[0]!).length
       if (chars > JOIN_CHARS || ++count > JOIN_MESSAGES) break
@@ -1866,7 +2147,7 @@ export class Threads {
       // Cancelled, or settled on the side, meanwhile.
       if (next.state !== 'queued') continue
       next.joined = true
-      last = { upTo: await this.show(thread, next), spec: next.specs[0]! }
+      last = { upTo: await this.show(thread, next, false, message.id), spec: next.specs[0]! }
       if (next.specs.length > 1) break
     }
     return last
@@ -1876,9 +2157,15 @@ export class Threads {
    * The message goes into the thread where its teammate reads it, and into the
    * log the teammates are told from. Resolves to the log's end just after it.
    */
-  private show(thread: Thread, message: Message, steered = false) {
+  private show(thread: Thread, message: Message, steered = false, joinedTo?: string) {
     const spec = message.specs[0]!
+    const projectMessageId = spec.chat ? (joinedTo ?? message.id) : undefined
     message.state = steered ? 'steered' : 'shown'
+    // Theirs once a person writes in it (Seat.news).
+    if (message.memberId !== null) {
+      if (steered) for (const seat of thread.harnesses.values()) seat.news = undefined
+      else thread.fromPerson = true
+    }
     thread.messages.delete(message.id)
     this.options.emit(spec.sessionId, {
       at: new Date().toISOString(),
@@ -1886,6 +2173,7 @@ export class Threads {
       text: message.text,
       memberId: message.memberId,
       messageId: message.id,
+      ...(spec.chat && joinedTo ? { projectJoinedTo: joinedTo } : {}),
       ...(steered ? { steered: true } : {}),
       // Given to the turn from its side reply: a page of the thread starting here still shows it.
       ...(steered && message.reply
@@ -1905,8 +2193,16 @@ export class Threads {
             `Brigade, to ${spec.teammate.name}`,
             this.promptText(message, spec),
             spec.teammate.id,
+            projectMessageId,
           )
-        : this.note(spec, null, 'A member', this.promptText(message, spec))
+        : this.note(
+            spec,
+            null,
+            'A member',
+            this.promptText(message, spec),
+            undefined,
+            projectMessageId,
+          )
     return message.upTo
   }
 
@@ -1966,9 +2262,44 @@ export class Threads {
    * side reply passes to the running turn, keep leaves it for after the turn. (One its side
    * reply settled is no longer queued: the API sends it again to have it run.)
    */
-  private queued(command: Extract<Command, { type: 'thread.queued' }>) {
+  private queued(
+    command: Extract<Command, { type: 'thread.queued' }>,
+    unacknowledged: (sessionId: string) => AgentEvent[],
+  ) {
     const thread = this.threads.get(command.sessionId)
     const message = thread?.messages.get(command.messageId)
+    if (!message && command.projectQueued) {
+      // The API holds this message during a pause. Record the change
+      // without starting a turn or resurrecting a read still in flight.
+      const { sessionId, messageId, memberId } = command
+      if (
+        thread?.projectInputs?.has('queued-' + messageId) ||
+        this.held(sessionId, messageId, unacknowledged)
+      )
+        return
+      const at = new Date().toISOString()
+      // A retry can already be in flight, arriving even after the API
+      // acknowledged this event and the outbox dropped it.
+      const current = this.thread(sessionId)
+      if (command.action === 'cancel') {
+        current.projectInputs ??= new Set()
+        current.projectInputs.add('queued-' + messageId)
+        current.projectEdits?.delete(messageId)
+        this.options.emit(sessionId, { type: 'message.cancelled', at, messageId, memberId })
+      } else if (command.action === 'edit' && command.text?.trim()) {
+        current.projectEdits ??= new Map()
+        current.projectEdits.set(messageId, command.text)
+        this.options.emit(sessionId, {
+          type: 'message.queued',
+          at,
+          messageId,
+          memberId,
+          text: command.text,
+          ...command.projectQueued,
+        })
+      }
+      return
+    }
     // Already read, or never here (a restart): the thread shows what became of it.
     if (!thread || !message || message.state === 'steering') return
     // Brigade's own (a child's report, a wake-up) goes to the teammate as it was.
@@ -2567,12 +2898,19 @@ export class Threads {
    * the thread goes as is, so a thread with one teammate reads as before.
    * `onlyNew`: nothing at all when it has seen everything.
    */
-  private async catchUp(spec: ThreadSpec, upTo?: number, onlyNew = false) {
+  private async catchUp(spec: ThreadSpec, upTo?: number, onlyNew = false, messageId?: string) {
     const thread = this.thread(spec.sessionId)
     const log = await thread.log
     const me = spec.teammate.id
     const known = me in log.seen
     const told = log.seen[me] ?? 0
+    if (messageId) {
+      // A retry reads only through its own group of messages. If the
+      // log didn't move with the runner, use the group's saved text.
+      const last = log.entries.findLastIndex((e) => e.projectMessageId === messageId)
+      if (last < 0) return ''
+      upTo = log.start + last + 1
+    }
     const end = Math.min(upTo ?? Infinity, log.start + log.entries.length)
     const from = Math.max(log.seen[me] ?? 0, log.start)
     const unseen = log.entries
@@ -2617,10 +2955,23 @@ export class Threads {
    * Remember what was said in the thread, for the teammates that did not see
    * it. Resolves to the log's end just after it. `to`: Brigade wrote it, to that teammate.
    */
-  private note(spec: ThreadSpec, by: string | null, name: string, text: string, to?: string) {
+  private note(
+    spec: ThreadSpec,
+    by: string | null,
+    name: string,
+    text: string,
+    to?: string,
+    projectMessageId?: string,
+  ) {
     const thread = this.thread(spec.sessionId)
     const log = thread.log.then((log) => {
-      push(log, to ? { by, name, text, note: true, to } : { by, name, text })
+      push(log, {
+        by,
+        name,
+        text,
+        ...(to ? { note: true as const, to } : {}),
+        ...(projectMessageId ? { projectMessageId } : {}),
+      })
       // What the speaker has seen moves only when it is told (catchUp): a message
       // that came in while it was replying is still unseen. Its own lines are skipped there.
       if (by && !(by in log.seen)) log.seen[by] = log.start + log.entries.length
@@ -2777,6 +3128,7 @@ export class Threads {
         paths.state,
         (event) => {
           event = this.harnessEvent(thread, event)
+          if (seat!.news) event = quietTurn(seat!.news, event)
           // In a thread with several teammates, each event says whose it is.
           this.options.emit(spec.sessionId, { ...event, teammateId })
           // A stream that ended, or a turn cut short: its log has what it spent.

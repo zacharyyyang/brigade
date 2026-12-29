@@ -68,6 +68,12 @@ export const googleMcpConfigured = () =>
   Boolean(env.GOOGLE_MCP_CLIENT_ID && env.GOOGLE_MCP_CLIENT_SECRET)
 export const googleRedirectUri = () => `${env.API_URL}/api/connections/oauth/google/callback`
 
+/**
+ * Never include_granted_scopes: it adds to the request every scope the account granted to any
+ * client of Brigade's Cloud project, the MCP one (Google Cloud) included. Google then warns that
+ * the app is unverified as soon as one of them is, whatever the App being connected. Each
+ * connection keeps its own token, so it needs its own App's scopes only.
+ */
 export function googleAuthUrl(kind: GoogleKind, state: string) {
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID!,
@@ -76,7 +82,6 @@ export function googleAuthUrl(kind: GoogleKind, state: string) {
     scope: GOOGLE_SCOPES[kind].join(' '),
     access_type: 'offline',
     prompt: 'consent',
-    include_granted_scopes: 'true',
     state,
   })
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`

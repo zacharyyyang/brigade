@@ -12,9 +12,13 @@ import {
   setProjectRepositories,
   updateProject,
 } from '../projects.js'
+import { featuresOfMember, requireFeature } from '../features.js'
 import { LOGO_HEADERS } from '../logos.js'
+import { z } from 'zod'
+import { workspaceHold } from '../project-chat-hold.js'
+import { setWorkspaceHold, chatSummary } from '../project-chat.js'
 import { describeSite, readSite } from '../project-sites.js'
-import { parseBody, requireUser, requireWorkspace, type AppEnv } from '../scope.js'
+import { parseBody, requireRole, requireUser, requireWorkspace, type AppEnv } from '../scope.js'
 
 /** Projects: any member makes, edits, archives and deletes them; every change is audited. */
 export const projects = new Hono<AppEnv>()
@@ -23,6 +27,18 @@ export const projects = new Hono<AppEnv>()
   /** Archived ones included; the sidebar leaves them out. ?repository=owner/name: those that link it. */
   .get('/', async (c) => c.json(await listProjects(c.var.db, c.req.query('repository'))))
 
+  .get('/chat/hold', async (c) => {
+    const { scope } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'project_chat')
+    return c.json({ paused: await workspaceHold(scope.workspaceId) })
+  })
+  .put('/chat/hold', async (c) => {
+    const { scope, db } = c.var
+    requireRole(scope, 'owner', 'admin')
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'project_chat')
+    const { paused } = await parseBody(c.req.raw, z.object({ paused: z.boolean() }))
+    return c.json(await setWorkspaceHold(db, scope, paused))
+  })
   .get('/:id', async (c) => c.json(await getProject(c.var.db, c.req.param('id'))))
 
   /** Its specs, notes and designs with their status, read from its library folder (src/decisions.ts). */
@@ -33,6 +49,18 @@ export const projects = new Hono<AppEnv>()
     })
     if (!project) throw new HTTPException(404, { message: 'Project not found' })
     return c.json(project.folder ? await projectDecisions(c.var.scope, project.folder) : [])
+  })
+
+  /** The member's chat of it (docs/project-chat.md), as its page shows it; null: none yet. */
+  .get('/:id/chat', async (c) => {
+    const { db, scope } = c.var
+    requireFeature(await featuresOfMember(scope.memberId, scope.workspaceId), 'project_chat')
+    const project = await db.project.findFirst({
+      where: { id: c.req.param('id') },
+      select: { id: true },
+    })
+    if (!project) throw new HTTPException(404, { message: 'Project not found' })
+    return c.json(await chatSummary(db, project.id, scope.memberId))
   })
 
   /** Its logo. The URL names the version (`?v=`), so a browser keeps it for good. */

@@ -160,6 +160,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/ci/test.mjs apps/runner --import tsx
 
+      # As in the Runner bundle job: here pnpm links packages another way (movableInstall).
+      - name: Pi, installed as runners do
+        if: ${{ !cancelled() }}
+        working-directory: apps/runner
+        run: PI_TEST_INSTALL_ROOT="$RUNNER_TEMP/pi" node --import tsx --import ./test/windows-setup.ts --test test/pi-harness.test.ts
+
       - name: Installer (install.ps1)
         if: ${{ !cancelled() }}
         working-directory: apps/api

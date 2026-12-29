@@ -361,3 +361,14 @@ test('a hand back once the teammate waits on nobody leaves it idle', async () =>
   await t.threads.handback(t.spec, 'm1', '', async () => [])
   assert.deepEqual(controls(t.events), ['human', 'teammate'])
 })
+
+test("a person in control holds the teammate's browser and the thread's shared one", () => {
+  const t = setup('held-browsers', [])
+  const spec = { ...t.spec, browserProfile: { id: 'reddit', name: 'Reddit' } } as ThreadSpec
+  assert.deepEqual(t.threads.controlledBrowsers(), [])
+  t.threads.takeover(spec, 'm1', false)
+  assert.deepEqual(t.threads.controlledBrowsers(), [
+    { id: 'mark', owner: 'teammate' },
+    { id: 'reddit', owner: 'profile' },
+  ])
+})

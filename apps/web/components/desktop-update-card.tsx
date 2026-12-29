@@ -79,7 +79,7 @@ export function DesktopUpdateCard() {
           onClick={() => void restart()}
         >
           {restarting && <ActivityIndicator label="Restarting" />}
-          Restart
+          <span>Restart</span>
         </Button>
       </div>
       <Hint label="Later">

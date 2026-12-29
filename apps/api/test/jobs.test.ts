@@ -168,12 +168,12 @@ describe('due work, by workspace', { skip }, () => {
     assert.ok(!wakeups.includes(ids.quiet))
     // One each, whatever else is due there.
     assert.equal(wakeups.filter((k) => k === ids.busy).length, 1)
-    // A job that is no workspace's goes once; one more often than each minute, twice.
+    // The local desktop notification sweep runs every ten seconds within each minute.
     assert.equal(messages.filter((m) => m.body.job === 'inbound').length, 1)
     const notifications = messages.filter((m) => m.body.job === 'notifications')
     assert.deepEqual(
       notifications.map((m) => m.delaySeconds ?? 0),
-      [0, 30],
+      [0, 10, 20, 30, 40, 50],
     )
     // Hourly sweeps: on the hour only.
     const onTheHour = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000)

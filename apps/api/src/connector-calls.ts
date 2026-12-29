@@ -5,6 +5,7 @@ import type {
   ApiToRunner,
   PermissionPolicy,
   RunnerToApi,
+  StoredAnswer,
   ThreadAttachmentRef,
 } from '@brigade/contracts'
 import { usableIn } from './apps.js'
@@ -14,6 +15,8 @@ import { attachmentKey, directUploads, presignGet } from './bucket.js'
 import { FILE_LINK_SECONDS } from './file-links.js'
 import { connectors } from './connectors/index.js'
 import { leases } from './connector-leases.js'
+import { runningHub } from './hub/context.js'
+import { storeAnswerOf, storeLargeOutput, takesStored } from './large-answers.js'
 import {
   GitHubInstallationGone,
   githubHeaders,
@@ -31,6 +34,7 @@ import { refreshMcp, type McpCredential } from './connectors/mcp.js'
 import { serverOf } from './mcp-servers.js'
 import { isMcp, mcpOperation } from './mcp-tools.js'
 import {
+  KeptApart,
   redact,
   type ApiKeyCredential,
   type ConnectorContext,
@@ -86,6 +90,7 @@ export async function handleConnectorCall(
   const result = (r: {
     ok: boolean
     output?: unknown
+    stored?: StoredAnswer
     error?: string
     decision?: Decision & { ticketId: string }
     attachments?: ThreadAttachmentRef[]
@@ -95,6 +100,7 @@ export async function handleConnectorCall(
       callId: call.callId,
       ok: r.ok,
       ...(r.output === undefined ? {} : { output: r.output }),
+      ...(r.stored ? { stored: r.stored } : {}),
       ...(r.error ? { error: r.error } : {}),
       ...(r.attachments?.length ? { attachments: r.attachments } : {}),
       ...(r.decision
@@ -505,6 +511,13 @@ export async function handleConnectorCall(
 
   // Files the call brings into the thread, put in the teammate's folder before it sees the result.
   const kept: ThreadAttachmentRef[] = []
+  // A large answer goes through storage, never whole through the hub, when a runner that fetches
+  // it there waits for it.
+  const waits = resume ? !resume.detached : Boolean(options.live)
+  const storeAnswer =
+    waits && takesStored(runningHub()?.runnerProtocol(runner.computerId))
+      ? storeAnswerOf(scope, session.id)
+      : undefined
   try {
     const fetch = brigade
       ? (url: string, init?: RequestInit) => globalThis.fetch(url, init)
@@ -517,6 +530,7 @@ export async function handleConnectorCall(
         callId: call.callId,
         settings: connection.settings,
         exclusive: leases(scope, connection.id, call.callId),
+        ...(storeAnswer ? { storeAnswer } : {}),
         keepFile: async (file) => {
           const ref = await keepConnectorFile(db, scope, session, connection.id, file, { fetch })
           kept.push(ref)
@@ -593,9 +607,19 @@ export async function handleConnectorCall(
             return undefined
           })
         : undefined
+    const answered = review ? { ...(output as object), ...review } : output
+    const stored =
+      answered instanceof KeptApart
+        ? answered.stored
+        : storeAnswer &&
+          // Held here already: storage failing, it goes as it is.
+          (await storeLargeOutput(storeAnswer, answered).catch((error: unknown) => {
+            console.warn(`large output of ${call.operation} not stored: ${String(error)}`)
+            return null
+          }))
     return result({
       ok: true,
-      output: review ? { ...(output as object), ...review } : output,
+      ...(stored ? { stored } : { output: answered }),
       attachments: kept,
       ...(decision ? { decision } : {}),
     })

@@ -4,8 +4,20 @@
 // to R2), and the event keeps its name in its place (STORED_FILE), which the dashboard
 // shows from there: the socket never carries the bytes. The outbox keeps the event so
 // rewritten, so a file is uploaded once however often its event is sent.
+//
+// So does a large output (a connected App's answer of megabytes): the event keeps its start, and
+// the whole is a text file of the thread. The hub stores each event, reads it back and sends it to
+// every page that shows the thread, several copies of it at once in the memory it shares.
 import { createHash } from 'node:crypto'
-import { STORED_FILE, THREAD_FILE_MAX, type SequencedEvent } from '@brigade/contracts'
+import {
+  largeOutput,
+  largeOutputNote,
+  maskSecretsIn,
+  STORED_FILE,
+  THREAD_FILE_MAX,
+  type AgentEvent,
+  type SequencedEvent,
+} from '@brigade/contracts'
 import type { StoreImage } from './reply-images.js'
 import { UploadError } from './uploads.js'
 
@@ -109,6 +121,53 @@ function noteRefused(value: unknown, refused: Set<string>): unknown {
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype
 
+/** An output with more JSON than this goes to storage, its start alone in the event. */
+const OUTPUT_CHARS = 256 * 1024
+/** The start it keeps: more than the dashboard shows of an output. */
+const START_CHARS = 32 * 1024
+
+/** What an event carries that may be of any size: a tool's output, or a harness's own message. */
+const bodyOf = (event: AgentEvent): unknown =>
+  event.type === 'tool.finished' ? event.output : event.type === 'raw' ? event.value : undefined
+
+/** Whether an event's output is too large for it. */
+export function hasLargeOutput(event: AgentEvent): boolean {
+  const body = bodyOf(event)
+  if (typeof body === 'string') return body.length > OUTPUT_CHARS
+  return !!body && typeof body === 'object' && JSON.stringify(body).length > OUTPUT_CHARS
+}
+
+/**
+ * The event with only the start of its large output, and the file that holds it whole. Its secrets
+ * are masked first, as the API masks the events it stores: the file is shown to the same people,
+ * and the API does not read it.
+ */
+function cutOutput(event: AgentEvent): { event: AgentEvent; file?: EventFile } {
+  const body = maskSecretsIn(bodyOf(event))
+  const text = typeof body === 'string' ? body : JSON.stringify(body, null, 1)
+  const bytes = Buffer.from(text)
+  const file =
+    bytes.length <= THREAD_FILE_MAX
+      ? {
+          name: `${createHash('sha256').update(bytes).digest('hex')}.txt`,
+          type: 'text/plain',
+          bytes,
+        }
+      : undefined
+  const cut = withOutput(event, outputStart(text, file?.name))
+  return file ? { event: cut, file } : { event: cut }
+}
+
+const outputStart = (text: string, name?: string) =>
+  `${text.slice(0, START_CHARS).toWellFormed()}${largeOutputNote(text.length, name)}`
+
+const withOutput = (event: AgentEvent, output: string): AgentEvent =>
+  event.type === 'tool.finished'
+    ? { ...event, output }
+    : event.type === 'raw'
+      ? { ...event, value: output }
+      : event
+
 /** Files known to be in their thread's folder: not uploaded again. */
 const REMEMBERED = 1000
 
@@ -148,7 +207,7 @@ export class EventFiles {
     for (const event of events) {
       const run = this.runs.get(event.sessionId)
       if (run?.inFlight.has(event.seq)) continue
-      if (!hasFile(event.event)) now.push(event)
+      if (!hasFile(event.event) && !hasLargeOutput(event.event)) now.push(event)
       else if (run) run.queued.set(event.seq, event)
       else held.set(event.sessionId, [...(held.get(event.sessionId) ?? []), event])
     }
@@ -198,6 +257,12 @@ export class EventFiles {
   private async keep(sessionId: string, sequenced: SequencedEvent): Promise<SequencedEvent> {
     const files = new Map<string, EventFile>()
     let event = replaceFiles(sequenced.event, files) as SequencedEvent['event']
+    // After its images and PDFs, which most of a large one may be.
+    if (hasLargeOutput(event)) {
+      const cut = cutOutput(event)
+      event = cut.event
+      if (cut.file) files.set(cut.file.name, cut.file)
+    }
     const refused = new Set<string>()
     for (const file of files.values()) {
       const key = `${sessionId}/${file.name}`
@@ -218,7 +283,12 @@ export class EventFiles {
       this.kept.add(key)
       if (this.kept.size > REMEMBERED) this.kept.delete(this.kept.values().next().value!)
     }
-    if (refused.size > 0) event = noteRefused(event, refused) as SequencedEvent['event']
+    if (refused.size > 0) {
+      event = noteRefused(event, refused) as SequencedEvent['event']
+      const large = largeOutput(bodyOf(event))
+      if (large && refused.has(large.name))
+        event = withOutput(event, `${large.start}${largeOutputNote(large.chars)}`)
+    }
     return { ...sequenced, event }
   }
 }

@@ -7,6 +7,7 @@ import { createClaudeCode } from '@ai-sdk/harness-claude-code'
 import type { ToolSet } from 'ai'
 import { createLocalSandboxSession, freePort } from '../../src/harness/local-sandbox.js'
 import { toNative, WINDOWS } from '../../src/windows.js'
+import { fakeNativeProgram } from './native-program.js'
 
 // Runs of the Claude Code bridge (patched) with a stand-in for the Claude Agent SDK, whose
 // `query` is the module given: what the bridge gives Claude Code, and what it does with what
@@ -31,6 +32,13 @@ export async function fakeInstall(dir: string, sdk: string) {
     }),
   )
   await writeFile(join(modules, '@anthropic-ai', 'claude-agent-sdk', 'index.mjs'), sdk)
+  await fakeNativeProgram(dir, '@anthropic-ai/claude-agent-sdk')
+  await mkdir(join(modules, '@anthropic-ai', 'claude-code'), { recursive: true })
+  await writeFile(
+    join(modules, '@anthropic-ai', 'claude-code', 'package.json'),
+    JSON.stringify({ name: '@anthropic-ai/claude-code' }),
+  )
+  await fakeNativeProgram(dir, '@anthropic-ai/claude-code')
   await mkdir(join(modules, '@modelcontextprotocol'), { recursive: true })
   // Again over an earlier turn's install, in a home kept from it.
   const link = async (target: string, path: string) => {

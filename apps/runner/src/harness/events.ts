@@ -3,6 +3,7 @@
 import { BRIGADE_CALL_TOOL, unwrapProxyCall } from './antigravity-tools.js'
 import {
   ANSWER_MESSAGE_TOOL,
+  MESSAGE_USER_TOOL,
   Ask,
   bareToolName,
   COMPLETE_THREAD_TOOL,
@@ -638,6 +639,48 @@ export class EventMapper {
     this.send(event)
   }
 
+  /** A regular reply or an update sent with message_user. An update never closes the chat. */
+  private reply(at: string, id: string, raw: string, said = false) {
+    const { text, replies, choices, done } = replyCard(raw, { allowMerge: !said })
+    this.emit({ at, type: 'message.done', id, text, ...(said ? { said: true as const } : {}) })
+    // A card written at the end of the reply, recorded as the card tools recorded one: threads read it as before.
+    const card = replies
+      ? { toolName: SUGGEST_REPLIES_TOOL, input: replies, shown: replies.replies.length }
+      : choices && {
+          toolName: OFFER_CHOICES_TOOL,
+          input: choices,
+          shown: choices.options.length,
+        }
+    if (card) {
+      const toolCallId = `${id}:${card.toolName}`
+      this.emit({
+        at,
+        type: 'tool.started',
+        toolCallId,
+        toolName: card.toolName,
+        input: card.input,
+      })
+      this.emit({
+        at,
+        type: 'tool.finished',
+        toolCallId,
+        toolName: card.toolName,
+        output: { shown: card.shown },
+        isError: false,
+      })
+    }
+    // Declared done, after the reply and its card: recorded as complete_thread was, its
+    // result to come from Brigade (declaredDone).
+    if (!said && done !== undefined && this.closes)
+      this.emit({
+        at,
+        type: 'tool.started',
+        toolCallId: `${id}:${COMPLETE_THREAD_TOOL}`,
+        toolName: COMPLETE_THREAD_TOOL,
+        input: { summary: doneLine(done, text) },
+      })
+  }
+
   map(part: Part) {
     const at = new Date().toISOString()
     switch (part.type) {
@@ -690,45 +733,7 @@ export class EventMapper {
           }
           return
         }
-        const { text, replies, choices, done } = replyCard(raw)
-        this.emit({ at, type: 'message.done', id, text })
-        // A card written at the end of the reply, recorded as the card tools recorded one: threads read it as before.
-        const card = replies
-          ? { toolName: SUGGEST_REPLIES_TOOL, input: replies, shown: replies.replies.length }
-          : choices && {
-              toolName: OFFER_CHOICES_TOOL,
-              input: choices,
-              shown: choices.options.length,
-            }
-        if (card) {
-          const toolCallId = `${id}:${card.toolName}`
-          this.emit({
-            at,
-            type: 'tool.started',
-            toolCallId,
-            toolName: card.toolName,
-            input: card.input,
-          })
-          this.emit({
-            at,
-            type: 'tool.finished',
-            toolCallId,
-            toolName: card.toolName,
-            output: { shown: card.shown },
-            isError: false,
-          })
-        }
-        // Declared done, after the reply and its card: recorded as complete_thread was, its
-        // result to come from Brigade (declaredDone).
-        if (done !== undefined && this.closes)
-          this.emit({
-            at,
-            type: 'tool.started',
-            toolCallId: `${id}:${COMPLETE_THREAD_TOOL}`,
-            toolName: COMPLETE_THREAD_TOOL,
-            input: { summary: doneLine(done, text) },
-          })
-        return
+        return this.reply(at, id, raw)
       }
       case 'reasoning-delta':
         return void this.reasoning.set(part.id, (this.reasoning.get(part.id) ?? '') + part.text)
@@ -759,10 +764,14 @@ export class EventMapper {
         this.toolCalls.set(part.toolCallId, { toolName, input })
         // An answer to a person's message given to the turn: the teammate's message, which
         // answers the one given to it last, word for word. Without an answer, an error step.
+        // What a project chat's lead tells the person in a turn their message did not start: its
+        // message too, marked as what that turn says to them.
+        const said = bareToolName(toolName) === MESSAGE_USER_TOOL
         const answer =
-          bareToolName(toolName) === ANSWER_MESSAGE_TOOL ? answerText(input) : undefined
+          said || bareToolName(toolName) === ANSWER_MESSAGE_TOOL ? answerText(input) : undefined
         if (answer) {
           this.answers.add(part.toolCallId)
+          if (said) return this.reply(at, part.toolCallId, answer, true)
           const answers = this.steered()
           return this.emit({
             at,
@@ -908,7 +917,9 @@ export class EventMapper {
       }
       case 'error': {
         const message = errorMessage(part.error)
-        const exhausted = EventMapper.exhaustedBy(message)
+        // What app-server last wrote before it exited is a log, not the provider's answer.
+        const exited = message.startsWith(CODEX_EXITED)
+        const exhausted = exited ? undefined : EventMapper.exhaustedBy(message)
         // Its text rarely says when the limit resets; the rate limit event before it may have.
         if (exhausted)
           return void (this.exhausted = {
@@ -917,6 +928,7 @@ export class EventMapper {
           })
         this.error ??= message
         // No failure of the teammate's: the thread goes on in a new session (HarnessThread.run).
+        if (exited) return this.emit({ at, type: 'error', message })
         if (EventMapper.sessionLost(message)) return void (this.lost = true)
         if (modelRefused(message)) return void (this.refusedModel = true)
         return this.emit({ at, type: 'error', message })
@@ -999,6 +1011,9 @@ export function toolErrorText(error: unknown): string {
   return error == null ? 'Failed' : errorMessage(error)
 }
 
+/** What the error of a Codex that exited during a turn starts with (errorMessage). */
+export const CODEX_EXITED = 'Codex stopped unexpectedly'
+
 export function errorMessage(error: unknown): string {
   // Read the bridge message before formatting the error. A path can include
   // quotes, and neither the path nor the stack belongs in the recovery text.
@@ -1026,7 +1041,28 @@ export function errorMessage(error: unknown): string {
     if (/[/\\]config\.toml: (?:invalid|incomplete) utf-8/i.test(message))
       return 'Codex could not read config.toml. Save it as UTF-8 and retry, or add ChatGPT separately in Settings → AI Accounts and make it the default.'
   }
+  // Why it exited is only in what it last wrote (its secrets already removed by the bridge).
+  const exit =
+    typeof message === 'string' &&
+    /^Codex app-server exited (?:before the turn completed )?\(code (\w+), signal (\w+)\)\.\n?([\s\S]*)$/.exec(
+      message,
+    )
+  if (exit) {
+    const [, code, signal, said] = exit
+    const how = code !== 'null' ? ` (exit code ${code})` : signal !== 'null' ? ` (${signal})` : ''
+    return (
+      `${CODEX_EXITED}${how}. Try again. If it keeps happening, contact Brigade support with this message.` +
+      (said ? `\n\nCodex's last output:\n${said}` : ' Codex gave no reason.')
+    )
+  }
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
+  // An error as a harness's bridge sends it: its message, never its stack.
+  if (
+    typeof message === 'string' &&
+    message &&
+    Object.keys(error as object).every((key) => ['name', 'message', 'stack'].includes(key))
+  )
+    return message
   return JSON.stringify(error)
 }

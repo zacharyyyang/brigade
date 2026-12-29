@@ -18,6 +18,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { movableInstall } from '../windows.js'
 
 const run = promisify(execFile)
 
@@ -98,6 +99,7 @@ async function installToolchain(
         '--frozen-lockfile',
         '--prod',
         '--ignore-workspace',
+        ...movableInstall(),
         // Prebuilt native addons (@img/sharp-*, @node-datachannel/*) are optional deps; no scripts run.
         '--ignore-scripts',
         '--reporter=silent',

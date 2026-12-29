@@ -393,7 +393,9 @@ export function StartedChild({
   threadId,
   title,
   children,
+  state,
 }: {
+  state: string | null
   threadId: string
   title: string
   children: ThreadChild[]
@@ -409,9 +411,20 @@ export function StartedChild({
     >
       <CornerDownRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-      <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 text-xs leading-none font-medium text-primary">
-        working
-      </span>
+      {state && (
+        <span
+          className={cn(
+            'shrink-0 text-xs',
+            state === 'working'
+              ? 'rounded-md bg-primary/15 px-1.5 py-0.5 leading-none font-medium text-primary'
+              : state === 'needs you' || state === 'failed'
+                ? 'text-warning'
+                : 'text-muted-foreground',
+          )}
+        >
+          {state}
+        </span>
+      )}
     </Link>
   )
 }

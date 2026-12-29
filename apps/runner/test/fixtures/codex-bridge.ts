@@ -6,6 +6,7 @@ import { HarnessAgent } from '@ai-sdk/harness/agent'
 import { createCodex } from '@ai-sdk/harness-codex'
 import { createLocalSandboxSession, freePort } from '../../src/harness/local-sandbox.js'
 import { toNative, WINDOWS } from '../../src/windows.js'
+import { fakeNativeProgram } from './native-program.js'
 
 // Runs of the Codex bridge (patched) with a stand-in for `codex app-server`: what the bridge
 // asks Codex, without Codex. The stand-in answers each request, plays one turn that says
@@ -21,6 +22,11 @@ const FAKE_APP_SERVER = `import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
 const permissions = { approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' }, model: 'fake-model' }
+// FAKE_CODEX_EXIT: what it writes to stderr before it exits, with code 1, before any answer.
+if (process.env.FAKE_CODEX_EXIT) {
+  process.stderr.write(process.env.FAKE_CODEX_EXIT)
+  process.exit(1)
+}
 let called = false
 const finishTurn = (threadId) => {
   const turn = { id: 'turn-1' }
@@ -84,6 +90,7 @@ export async function fakeInstall(dir: string) {
     JSON.stringify({ name: '@openai/codex', type: 'module', bin: { codex: 'bin/codex.js' } }),
   )
   await writeFile(join(codex, 'bin', 'codex.js'), FAKE_APP_SERVER)
+  await fakeNativeProgram(dir, '@openai/codex')
   await symlink(packageDir('ws'), join(modules, 'ws'), 'junction')
 }
 

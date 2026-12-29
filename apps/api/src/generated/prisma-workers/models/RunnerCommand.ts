@@ -45,6 +45,7 @@ export type RunnerCommandMinAggregateOutputType = {
   type: string | null
   status: $Enums.RunnerCommandStatus | null
   attempts: number | null
+  releasedAt: Date | null
   sentAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -59,6 +60,7 @@ export type RunnerCommandMaxAggregateOutputType = {
   type: string | null
   status: $Enums.RunnerCommandStatus | null
   attempts: number | null
+  releasedAt: Date | null
   sentAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -74,6 +76,7 @@ export type RunnerCommandCountAggregateOutputType = {
   message: number
   status: number
   attempts: number
+  releasedAt: number
   sentAt: number
   createdAt: number
   updatedAt: number
@@ -98,6 +101,7 @@ export type RunnerCommandMinAggregateInputType = {
   type?: true
   status?: true
   attempts?: true
+  releasedAt?: true
   sentAt?: true
   createdAt?: true
   updatedAt?: true
@@ -112,6 +116,7 @@ export type RunnerCommandMaxAggregateInputType = {
   type?: true
   status?: true
   attempts?: true
+  releasedAt?: true
   sentAt?: true
   createdAt?: true
   updatedAt?: true
@@ -127,6 +132,7 @@ export type RunnerCommandCountAggregateInputType = {
   message?: true
   status?: true
   attempts?: true
+  releasedAt?: true
   sentAt?: true
   createdAt?: true
   updatedAt?: true
@@ -229,6 +235,7 @@ export type RunnerCommandGroupByOutputType = {
   message: runtime.JsonValue
   status: $Enums.RunnerCommandStatus
   attempts: number
+  releasedAt: Date | null
   sentAt: Date | null
   createdAt: Date
   updatedAt: Date
@@ -267,6 +274,7 @@ export type RunnerCommandWhereInput = {
   message?: Prisma.JsonFilter<"RunnerCommand">
   status?: Prisma.EnumRunnerCommandStatusFilter<"RunnerCommand"> | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFilter<"RunnerCommand"> | number
+  releasedAt?: Prisma.DateTimeNullableFilter<"RunnerCommand"> | Date | string | null
   sentAt?: Prisma.DateTimeNullableFilter<"RunnerCommand"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"RunnerCommand"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"RunnerCommand"> | Date | string
@@ -285,6 +293,7 @@ export type RunnerCommandOrderByWithRelationInput = {
   message?: Prisma.SortOrder
   status?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  releasedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   sentAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -306,6 +315,7 @@ export type RunnerCommandWhereUniqueInput = Prisma.AtLeast<{
   message?: Prisma.JsonFilter<"RunnerCommand">
   status?: Prisma.EnumRunnerCommandStatusFilter<"RunnerCommand"> | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFilter<"RunnerCommand"> | number
+  releasedAt?: Prisma.DateTimeNullableFilter<"RunnerCommand"> | Date | string | null
   sentAt?: Prisma.DateTimeNullableFilter<"RunnerCommand"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"RunnerCommand"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"RunnerCommand"> | Date | string
@@ -324,6 +334,7 @@ export type RunnerCommandOrderByWithAggregationInput = {
   message?: Prisma.SortOrder
   status?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  releasedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   sentAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -347,6 +358,7 @@ export type RunnerCommandScalarWhereWithAggregatesInput = {
   message?: Prisma.JsonWithAggregatesFilter<"RunnerCommand">
   status?: Prisma.EnumRunnerCommandStatusWithAggregatesFilter<"RunnerCommand"> | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntWithAggregatesFilter<"RunnerCommand"> | number
+  releasedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"RunnerCommand"> | Date | string | null
   sentAt?: Prisma.DateTimeNullableWithAggregatesFilter<"RunnerCommand"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"RunnerCommand"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"RunnerCommand"> | Date | string
@@ -359,6 +371,7 @@ export type RunnerCommandCreateInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -377,6 +390,7 @@ export type RunnerCommandUncheckedCreateInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -389,6 +403,7 @@ export type RunnerCommandUpdateInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -407,6 +422,7 @@ export type RunnerCommandUncheckedUpdateInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -422,6 +438,7 @@ export type RunnerCommandCreateManyInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -434,6 +451,7 @@ export type RunnerCommandUpdateManyMutationInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -449,6 +467,7 @@ export type RunnerCommandUncheckedUpdateManyInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -474,6 +493,7 @@ export type RunnerCommandCountOrderByAggregateInput = {
   message?: Prisma.SortOrder
   status?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  releasedAt?: Prisma.SortOrder
   sentAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -492,6 +512,7 @@ export type RunnerCommandMaxOrderByAggregateInput = {
   type?: Prisma.SortOrder
   status?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  releasedAt?: Prisma.SortOrder
   sentAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -506,6 +527,7 @@ export type RunnerCommandMinOrderByAggregateInput = {
   type?: Prisma.SortOrder
   status?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  releasedAt?: Prisma.SortOrder
   sentAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -652,6 +674,7 @@ export type RunnerCommandCreateWithoutWorkspaceInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -668,6 +691,7 @@ export type RunnerCommandUncheckedCreateWithoutWorkspaceInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -712,6 +736,7 @@ export type RunnerCommandScalarWhereInput = {
   message?: Prisma.JsonFilter<"RunnerCommand">
   status?: Prisma.EnumRunnerCommandStatusFilter<"RunnerCommand"> | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFilter<"RunnerCommand"> | number
+  releasedAt?: Prisma.DateTimeNullableFilter<"RunnerCommand"> | Date | string | null
   sentAt?: Prisma.DateTimeNullableFilter<"RunnerCommand"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"RunnerCommand"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"RunnerCommand"> | Date | string
@@ -724,6 +749,7 @@ export type RunnerCommandCreateWithoutComputerInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -740,6 +766,7 @@ export type RunnerCommandUncheckedCreateWithoutComputerInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -778,6 +805,7 @@ export type RunnerCommandCreateWithoutSessionInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -794,6 +822,7 @@ export type RunnerCommandUncheckedCreateWithoutSessionInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -834,6 +863,7 @@ export type RunnerCommandCreateManyWorkspaceInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -846,6 +876,7 @@ export type RunnerCommandUpdateWithoutWorkspaceInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -862,6 +893,7 @@ export type RunnerCommandUncheckedUpdateWithoutWorkspaceInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -876,6 +908,7 @@ export type RunnerCommandUncheckedUpdateManyWithoutWorkspaceInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -890,6 +923,7 @@ export type RunnerCommandCreateManyComputerInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -902,6 +936,7 @@ export type RunnerCommandUpdateWithoutComputerInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -918,6 +953,7 @@ export type RunnerCommandUncheckedUpdateWithoutComputerInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -932,6 +968,7 @@ export type RunnerCommandUncheckedUpdateManyWithoutComputerInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -946,6 +983,7 @@ export type RunnerCommandCreateManySessionInput = {
   message: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.RunnerCommandStatus
   attempts?: number
+  releasedAt?: Date | string | null
   sentAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -958,6 +996,7 @@ export type RunnerCommandUpdateWithoutSessionInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -974,6 +1013,7 @@ export type RunnerCommandUncheckedUpdateWithoutSessionInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -988,6 +1028,7 @@ export type RunnerCommandUncheckedUpdateManyWithoutSessionInput = {
   message?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumRunnerCommandStatusFieldUpdateOperationsInput | $Enums.RunnerCommandStatus
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
+  releasedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   sentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1005,6 +1046,7 @@ export type RunnerCommandSelect<ExtArgs extends runtime.Types.Extensions.Interna
   message?: boolean
   status?: boolean
   attempts?: boolean
+  releasedAt?: boolean
   sentAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -1023,6 +1065,7 @@ export type RunnerCommandSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   message?: boolean
   status?: boolean
   attempts?: boolean
+  releasedAt?: boolean
   sentAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -1041,6 +1084,7 @@ export type RunnerCommandSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   message?: boolean
   status?: boolean
   attempts?: boolean
+  releasedAt?: boolean
   sentAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -1059,12 +1103,13 @@ export type RunnerCommandSelectScalar = {
   message?: boolean
   status?: boolean
   attempts?: boolean
+  releasedAt?: boolean
   sentAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type RunnerCommandOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "computerId" | "sessionId" | "type" | "message" | "status" | "attempts" | "sentAt" | "createdAt" | "updatedAt", ExtArgs["result"]["runnerCommand"]>
+export type RunnerCommandOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "computerId" | "sessionId" | "type" | "message" | "status" | "attempts" | "releasedAt" | "sentAt" | "createdAt" | "updatedAt", ExtArgs["result"]["runnerCommand"]>
 export type RunnerCommandInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   computer?: boolean | Prisma.ComputerDefaultArgs<ExtArgs>
@@ -1104,6 +1149,11 @@ export type $RunnerCommandPayload<ExtArgs extends runtime.Types.Extensions.Inter
      * Times it was sent.
      */
     attempts: number
+    /**
+     * Give a pending project chat command a fresh delivery window on release.
+     * Its original createdAt still determines delivery order.
+     */
+    releasedAt: Date | null
     sentAt: Date | null
     createdAt: Date
     updatedAt: Date
@@ -1542,6 +1592,7 @@ export interface RunnerCommandFieldRefs {
   readonly message: Prisma.FieldRef<"RunnerCommand", 'Json'>
   readonly status: Prisma.FieldRef<"RunnerCommand", 'RunnerCommandStatus'>
   readonly attempts: Prisma.FieldRef<"RunnerCommand", 'Int'>
+  readonly releasedAt: Prisma.FieldRef<"RunnerCommand", 'DateTime'>
   readonly sentAt: Prisma.FieldRef<"RunnerCommand", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"RunnerCommand", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"RunnerCommand", 'DateTime'>

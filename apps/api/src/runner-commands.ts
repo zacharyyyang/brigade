@@ -7,10 +7,19 @@ import { requireDispatchOpen } from './local-maintenance.js'
 // So an API restart, a cloud computer slow to start, or a connection that died before anyone
 // noticed loses nothing. Nothing is dropped silently either: a command not through in 24 hours
 // opens a ticket. A runner too old to acknowledge takes each command once, as before.
-import { OUTBOX_PROTOCOL, piAccountRuns, PI_KEYS_ONLY, type ApiToRunner } from '@brigade/contracts'
+import {
+  OUTBOX_PROTOCOL,
+  piAccountRuns,
+  PI_KEYS_ONLY,
+  type ApiToRunner,
+  type AgentEvent,
+  type ThreadPrompt,
+} from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { chiefGateOf, chiefOpenIn, keepForPass, keepInOrder, passOfCommand } from './chief-order.js'
-import { prisma, scoped } from './db.js'
+import { claimFollowUp, settleTask } from './project-dispatch.js'
+import { chatHeld } from './project-chat-hold.js'
+import { type Prisma, prisma, scoped } from './db.js'
 import { goalOpenIn } from './goals.js'
 import { DECISION_PREFIX, decisionMayGo } from './parent-decision.js'
 import { noteFailure } from './ops/failures.js'
@@ -103,7 +112,29 @@ export async function keepCommand(
   // A retry of Chief's pass in the person's name: kept only while their pass is on.
   const pass = passOfCommand(message.commandId)
   try {
+    const task = message.type === 'thread.prompt' && message.projectTask
+    if (task && sessionId) {
+      await prisma.$transaction(async (tx) => {
+        await claimFollowUp(tx, sessionId, task)
+        if (task.capApproval) await closeCap(tx, sessionId, task.capApproval)
+        await tx.runnerCommand.create({ data: row })
+      })
+      return 'kept'
+    }
     if (pass) return await keepForPass(row, pass)
+    // What a person's message settles in their project's chat commits with the message.
+    const answer = message.type === 'thread.prompt' ? message.taskAnswer : undefined
+    // So does the cap that held it: allowed with its computer away, it stays to be allowed again.
+    const cap = message.type === 'thread.prompt' ? message.capApproval : undefined
+    const keep = async (tx: Prisma.TransactionClient, createdAt?: Date) => {
+      if (cap && sessionId) await closeCap(tx, sessionId, cap)
+      if (answer && sessionId && message.type === 'thread.prompt' && message.memberId)
+        await settleTask(tx as never, sessionId, message.memberId, {
+          ...answer,
+          text: message.text,
+        })
+      await tx.runnerCommand.create({ data: { ...row, ...(createdAt ? { createdAt } : {}) } })
+    }
     if (
       gate &&
       sessionId &&
@@ -124,15 +155,34 @@ export async function keepCommand(
         (await chiefOpenIn(sessionId)) ||
         (await goalOpenIn(sessionId)))
     )
-      return await keepInOrder({ ...row, sessionId }, gate, (tx, createdAt) =>
-        tx.runnerCommand.create({ data: { ...row, createdAt } }),
-      )
-    await prisma.runnerCommand.create({ data: row })
+      return await keepInOrder({ ...row, sessionId }, gate, (tx, createdAt) => keep(tx, createdAt))
+    if (answer || cap) await prisma.$transaction((tx) => keep(tx))
+    else await prisma.runnerCommand.create({ data: row })
     return 'kept'
   } catch (error) {
     if ((error as { code?: string }).code === 'P2002') return 'exists'
+    // The same answer sent (or allowed) twice at once: the first settled its task, and went.
+    if (
+      message.type === 'thread.prompt' &&
+      (message.taskAnswer || message.capApproval) &&
+      (await isKept(message.commandId))
+    )
+      return 'exists'
     throw error
   }
+}
+
+/** A cap is allowed in the transaction that keeps what it held, once. */
+async function closeCap(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+  { ticketId, memberId }: NonNullable<ThreadPrompt['capApproval']>,
+) {
+  const closed = await tx.ticket.updateMany({
+    where: { id: ticketId, sessionId, type: 'cap', status: 'open' },
+    data: { status: 'approved', resolvedAt: new Date(), resolvedByMemberId: memberId },
+  })
+  if (!closed.count) throw new HTTPException(409, { message: 'This cap was already decided.' })
 }
 
 /** Refuse a command past the caps on what waits for its computer and its thread. */
@@ -195,7 +245,7 @@ export async function commandExpired(id: string) {
 export function blockedPiCommand(message: DurableCommand) {
   if (!('thread' in message)) return false
   const specs =
-    message.type === 'thread.prompt' ? [message.thread, ...message.then] : [message.thread]
+    'then' in message && message.then ? [message.thread, ...message.then] : [message.thread]
   return specs.some(
     (spec) =>
       spec.teammate?.harness === 'pi' &&
@@ -275,12 +325,45 @@ export async function unclaim(id: string) {
 }
 
 /**
- * A kept command as it goes now, its specs as of when it was kept. Null when it does not go:
+ * A kept command as it goes now, its specs as of when it was kept.
+ * A paused project chat defers delivery without expiring the command. Also null when
  * its thread left this computer meanwhile (the command is expired). A thread that arrived again
  * on it since (its computer replaced, say) has its specs' arrival brought up to date: without
  * it the runner numbers the thread's events from its own count, and the API drops them.
  */
 export async function asOfNow(computerId: string, message: DurableCommand) {
+  if (message.type === 'thread.queued' && message.projectQueued) {
+    // A replacement runner may need to record the change while a
+    // project is on hold. Never recreate an already read message.
+    const last = await prisma.sessionEvent.findFirst({
+      where: {
+        sessionId: message.sessionId,
+        session: { computerId, chatOfProjectId: { not: null } },
+        type: { in: ['message.queued', 'message.user', 'message.cancelled'] },
+        data: { path: ['messageId'], equals: message.messageId },
+      },
+      orderBy: { seq: 'desc' },
+      select: {
+        data: true,
+        session: {
+          select: {
+            movedAt: true,
+            movedSeq: true,
+            movedFrom: true,
+            computer: { select: { kind: true, name: true } },
+          },
+        },
+      },
+    })
+    const event = last?.data as AgentEvent | undefined
+    if (last && event?.type === 'message.queued' && event.memberId === message.memberId)
+      return { ...message, moved: movedOf(last.session) }
+    await prisma.runnerCommand.updateMany({
+      where: { id: message.commandId, status: 'pending' },
+      data: { status: 'expired' },
+    })
+    return null
+  }
   if (!('thread' in message) && message.type !== 'thread.settle') return message
   const session = await prisma.session.findUnique({
     where: { id: 'thread' in message ? message.thread.sessionId : message.sessionId },
@@ -289,12 +372,34 @@ export async function asOfNow(computerId: string, message: DurableCommand) {
       movedAt: true,
       movedFrom: true,
       movedSeq: true,
+      workspaceId: true,
+      startedByMemberId: true,
+      chatOfProjectId: true,
+      chatPause: true,
       computer: { select: { kind: true, name: true } },
       side: true,
       parentId: true,
       parent: { select: { computerId: true, move: true } },
     },
   })
+  // A retry can outlive the account recovery request that queued it.
+  if (
+    message.type === 'thread.retry' &&
+    session?.chatOfProjectId &&
+    message.memberId !== session.startedByMemberId
+  ) {
+    await prisma.runnerCommand.updateMany({
+      where: { id: message.commandId, status: 'pending' },
+      data: { status: 'expired' },
+    })
+    return null
+  }
+  if (
+    'thread' in message &&
+    session?.chatOfProjectId &&
+    (session.chatPause || (await chatHeld(session.workspaceId, session.startedByMemberId)))
+  )
+    return null
   // A side chat works in its thread's folder (docs/side-panel.md): no new turn goes once that
   // thread is moving or gone elsewhere. Kept before this check, so a move that began meanwhile
   // saw it pending and waits for it (sideChatsAtWork): once expired, it goes on (movesOn). A
@@ -332,13 +437,46 @@ export async function asOfNow(computerId: string, message: DurableCommand) {
       return null
     }
   }
+  // A retry can survive both the runner and its acknowledgement. Check
+  // messages again at dispatch, just as project_turn checks decisions.
+  if (
+    message.type === 'thread.retry' &&
+    message.projectInputs?.some((p) => p.input.kind === 'queued')
+  ) {
+    const ids = message.projectInputs.flatMap((p) =>
+      p.input.kind === 'queued' ? [p.input.messageId] : [],
+    )
+    const latest = await prisma.$queryRaw<{ id: string; type: string; text: string }[]>`
+      SELECT DISTINCT ON (data->>'messageId') data->>'messageId' AS id, type, data->>'text' AS text
+      FROM "SessionEvent"
+      WHERE "sessionId"=${message.thread.sessionId}
+        AND type IN ('message.queued','message.user','message.cancelled')
+        AND data->>'messageId'=ANY(${ids}::text[])
+      ORDER BY data->>'messageId',seq DESC`
+    const open = new Map(
+      latest.filter((m) => m.type === 'message.queued').map((m) => [m.id, m.text]),
+    )
+    const projectInputs = message.projectInputs.flatMap((p) => {
+      if (p.input.kind !== 'queued') return [p]
+      const text = open.get(p.input.messageId)
+      return text === undefined ? [] : [{ ...p, input: { ...p.input, text } }]
+    })
+    if (!projectInputs.length) {
+      await prisma.runnerCommand.updateMany({
+        where: { id: message.commandId, status: 'pending' },
+        data: { status: 'expired' },
+      })
+      return null
+    }
+    message = { ...message, projectInputs }
+  }
   const moved = movedOf(session)
   if (!('thread' in message)) {
     if (!moved || message.moved?.at === moved.at) return message
     return { ...message, moved }
   }
   if (!moved || message.thread.moved?.at === moved.at) return message
-  if (message.type === 'thread.prompt')
+  if ('then' in message && message.then)
     return {
       ...message,
       thread: { ...message.thread, moved },
@@ -493,21 +631,35 @@ async function holdForHours(cutoff: Date, now: number) {
 export async function giveUp(now = Date.now()) {
   const cutoff = new Date(now - GIVE_UP_MS)
   await holdForHours(cutoff, now)
-  const old = await prisma.runnerCommand.findMany({
-    where: {
-      status: 'pending',
-      createdAt: { lt: cutoff },
-      computer: { OR: [{ hoursHeldAt: null }, { hoursHeldAt: { lt: cutoff } }] },
+  const due = {
+    status: 'pending' as const,
+    OR: [{ releasedAt: null }, { releasedAt: { lt: cutoff } }],
+    createdAt: { lt: cutoff },
+    // A member or workspace pause can last longer than the delivery timeout.
+    NOT: {
+      session: {
+        chatOfProjectId: { not: null },
+        OR: [{ chatPause: { not: null } }, { workspace: { projectChatsPaused: true } }],
+      },
     },
+    computer: { OR: [{ hoursHeldAt: null }, { hoursHeldAt: { lt: cutoff } }] },
+  }
+  const candidates = await prisma.runnerCommand.findMany({
+    where: due,
+    select: { id: true },
     orderBy: { createdAt: 'asc' },
     // Each with its message, up to a megabyte: a few at a time (pendingCommands).
     take: 20,
   })
-  if (!old.length) return 0
-  await prisma.runnerCommand.updateMany({
-    where: { id: { in: old.map((r) => r.id) }, status: 'pending' },
+  if (!candidates.length) return 0
+  // A pause, release or acknowledgement can race the scan. Only open
+  // tickets for commands that still qualify and were marked failed here.
+  const old = await prisma.runnerCommand.updateManyAndReturn({
+    where: { ...due, id: { in: candidates.map((r) => r.id) } },
     data: { status: 'failed' },
   })
+  if (!old.length) return 0
+  old.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   noteFailure('runner-commands', `${old.length} command(s) not through in 24 hours`)
   for (const [key, rows] of Map.groupBy(old, (r) => r.sessionId ?? `computer:${r.computerId}`)) {
     const first = rows[0]!

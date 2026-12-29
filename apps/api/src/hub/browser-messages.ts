@@ -169,7 +169,7 @@ async function openTerminal(
       computer: { include: { runner: { select: { platform: true, protocolVersion: true } } } },
       teammates: { include: { teammate: true }, orderBy: { joinedAt: 'asc' } },
       parent: { select: { id: true, title: true, parentId: true } },
-      startedBy: { select: { suggestions: true } },
+      startedBy: { select: { suggestions: true, autoMerge: true, role: true } },
     },
   })
   const fail = (text: string) => {

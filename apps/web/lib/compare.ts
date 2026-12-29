@@ -70,7 +70,7 @@ export const COMPARISONS: Comparison[] = [
     about:
       'OpenClaw is an open-source AI assistant you install and run on your own machine. It works through chat apps such as WhatsApp or Telegram, handles personal tasks (inbox, calendar, errands) and can run one agent per persona.',
     answer:
-      'OpenClaw is a powerful personal assistant that you install, run and fix yourself, and that lives in a chat app. Brigade is a team: each teammate has one job, its own Apps and memory, and every decision that needs you lands in one list. Since April 4, 2026, Claude subscription limits no longer cover third-party harnesses like OpenClaw (they draw on paid extra usage instead). Brigade starts the official Claude Code and Codex, signed in with your own accounts.',
+      'OpenClaw is a powerful personal assistant that you install, run and fix yourself, and that lives in a chat app. Brigade is a team: each teammate has one job, its own Apps and memory, and every decision that needs you lands in one list. Both can use a Claude plan: OpenClaw through a Claude Code login on the same machine, though its docs recommend an API key for new setups. Brigade starts the official Claude Code and Codex, signed in with your own accounts.',
     rows: [
       row(
         'What it is',
@@ -85,8 +85,8 @@ export const COMPARISONS: Comparison[] = [
       row(
         'Claude plan',
         'Works: Brigade runs the official Claude Code on your login.',
-        'Since April 4, 2026, a Claude subscription no longer covers it: usage is billed as extra usage, or through an API key.',
-        'no',
+        'Works through a Claude Code login on the same machine, within your plan’s limits. Its docs recommend an API key for new setups.',
+        'partly',
       ),
       row(
         'Where you talk to it',
@@ -114,19 +114,18 @@ export const COMPARISONS: Comparison[] = [
     ],
     pickBrigade: [
       'You want several teammates with clear jobs (support, marketing, sales, code) instead of one assistant.',
-      'You want to use the Claude Max or ChatGPT Pro plan you already pay for.',
       'You want an email or a Stripe change to wait for your yes before it happens, from one list on your phone.',
       'Your team needs to see and share the work.',
     ],
     sources: [
       { label: 'openclaw.ai', url: 'https://openclaw.ai' },
       {
-        label: 'InfoWorld: Anthropic cuts OpenClaw access from Claude subscriptions',
-        url: 'https://www.infoworld.com/article/4154435/anthropic-cuts-openclaw-access-from-claude-subscriptions-offers-credits-to-ease-transition.html',
+        label: 'OpenClaw docs: Anthropic provider',
+        url: 'https://docs.openclaw.ai/providers/anthropic',
       },
       {
-        label: 'TechRadar: you’ll need to pay to use OpenClaw now',
-        url: 'https://www.techradar.com/pro/bad-news-claude-users-anthropic-says-youll-need-to-pay-to-use-openclaw-now',
+        label: 'Claude Help Center: the Agent SDK and third-party apps on a Claude plan',
+        url: 'https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan',
       },
     ],
   },

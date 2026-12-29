@@ -1,6 +1,7 @@
 // Images and PDFs of a thread, put in its bucket folder by the runner: those a teammate's
 // reply shows (message.images) and those its events carry (STORED_FILE: a screenshot it
-// read, a PDF it captured). The bytes go straight from the runner to R2 through a signed
+// read, a PDF it captured); and the outputs too large for its events, as text
+// (largeOutputNote). The bytes go straight from the runner to R2 through a signed
 // URL, never through the API's memory, nor its WebSocket or the database; the API then
 // reads them back as they stream to check them. Authenticated by the runner's token; only
 // threads on its computer. A thread deleted since is 410 Gone.
@@ -108,7 +109,8 @@ export const runnerFiles = new Hono<{ Variables: { runner: Runner } }>()
     const read = await readBack(key, size)
     if (!read)
       throw new HTTPException(409, { message: 'The file has not reached storage; upload it again' })
-    const check = MAGIC[type]
+    // A text has no leading bytes of its own, and is never served as anything else.
+    const check = type === 'text/plain' ? () => true : MAGIC[type]
     if (
       read.size !== size ||
       read.sha256 !== name.slice(0, name.indexOf('.')) ||

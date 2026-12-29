@@ -182,6 +182,11 @@ export type ThreadLater = Prisma.ThreadLaterModel
  */
 export type HomeDismissal = Prisma.HomeDismissalModel
 /**
+ * Model ProjectChatTask
+ * 
+ */
+export type ProjectChatTask = Prisma.ProjectChatTaskModel
+/**
  * Model Session
  * 
  */

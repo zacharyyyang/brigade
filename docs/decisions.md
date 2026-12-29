@@ -93,6 +93,13 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   keeps the copy it started from when the link moves on, so the runner notes those processes beside the copy
   (`.holders`, by pid and start time). The runner's tidy (every 6 hours) also moves on the links of teammates idle since
   an update, which a turn would otherwise move: each one kept its old copy (680 MB) for good.
+- **An install counts only once its native program is there.** pnpm takes a CLI's program for this platform
+  (`@openai/codex-<platform>-<arch>`, Claude's Agent SDK and Claude Code's) for an optional package: when its download
+  fails, `pnpm install` still ends well, and the CLI then exits at once on every turn. Brigade's patch of
+  `@ai-sdk/harness` (`applyBootstrapRecipe`) looks for the programs of a recipe's `nativePackages` before it writes the
+  `.bootstrap-<identity>.ok` marker, installs once more from nothing when one is missing, then fails the turn saying so.
+  The marker names the programs it found and each turn only tests that they are still there; a marker from an older
+  runner, which names none, is checked once. Shared copies go through the same recipe.
 - **Teammates find the runner's Node first** (`asTeammate` in `apps/runner/src/thread-net.ts`). sudo gives what a
   teammate runs the computer's `secure_path`, whose `node` is the system's (v20 on Ubuntu 24.04), too old for the
   workspace's projects: each teammate, and the preview scripts, downloaded a Node of their own. Turns, previews,
@@ -564,7 +571,10 @@ choices made where it is silent. The code and the other pages in [docs/](.) are 
   `~/.browser-tabs/<thread>.json`; tabs of threads idle for a day are closed. The desktop shows all the threads'
   tabs in the same windows, so watching a thread's desktop brings the tab it opened last to the front
   (`browser-focus.ts`, `browser.focus`), unless a person is using the screen: in control of a thread, or recording a
-  task. Chrome starts without its "Restore pages?" bubble, since a stopped computer cuts it off.
+  task. A browser stops while its thread waits (unused for 15 minutes, the computer out of memory or asleep), so the
+  relay also keeps the addresses of the thread's pages (`~/.browser-tabs/<thread>.pages`, 30 days), and taking control
+  starts the browser and opens the last one again when none of the thread's tabs is left (`openThreadPage`): a ticket
+  asking for a CAPTCHA finds its page, loaded anew. Chrome starts without its "Restore pages?" bubble, since a stopped computer cuts it off.
 - **The browser's MCP server starts at the first browser tool call** (`apps/runner/src/lazy-mcp.ts`). The harness
   starts its MCP servers with each turn, and Playwright's held about 130 MB in every running turn, browsing or not.
   The relay answers the harness's handshake and tool list itself with what the server answered that same handshake
@@ -1011,14 +1021,19 @@ fingerprint>"`, sending the page `no-store`, and adds a bridge script first in i
   for themselves (`Member.autoMerge`, off by default). When a teammate's turn ends, Brigade looks at the pull
   requests teammates opened in that member's threads (that thread, its children, or reviewed there): once the
   thread is done with nothing asked (a child's, once its report reached its parent and the parent is done too), no
-  review is starting or under way, its latest review (if any) approved its head, and on GitHub it is open, no draft,
-  without a failed check, it is set merging (`PullRequest.autoMergeAt`) and merges once its checks pass, as a merge
-  a person asked for. One that conflicts goes back to its author as a person's merge does (`resolving`, three
-  turns at most, then a ticket), and is not in Needs you meanwhile; once resolved, it merges when the resolution
-  kept its approval, else it waits on its review again, which the reviewer's look at the resolution is, and merges
-  once that review approves its head. Otherwise it never goes back to the author nor opens a ticket: failed
-  checks, a rule GitHub enforces, its thread back at work or two hours without GitHub allowing it, and it waits on
-  a person again (`pull_request.auto_merge_stopped`). It does not reach pull requests that already
+  review is starting or under way, its latest review (if any) approved its head, and on GitHub it is open and no draft,
+  it is set merging (`PullRequest.autoMergeAt`) and merges once its checks pass, as a merge a person asked for.
+  One that conflicts or fails a check goes back to its author as a person's merge does (`resolving`, three turns at
+  most for the pull request, then a ticket), and is not in Needs you meanwhile; once fixed, it merges when the fix
+  kept its approval, else it waits on its review again, which the reviewer's look at the fix is, and merges once
+  that review approves its head. An author that pushes nothing leaves it to a person, with a ticket, unless its
+  failed checks were run again and no longer fail. Once a person stops the merge, its author is not asked again
+  until something new is pushed (`stoppedAt`). Failed checks went to nobody at first: the merge turned itself
+  off with only an audit entry, and a pull request held by a flaky test sat there until the person asked why. The
+  cost is a few turns spent on failures the pull request did not cause. Anything else never goes back to the author
+  nor opens a ticket: a rule GitHub enforces, its thread back at work or two hours without GitHub allowing it, and
+  it waits on a person again (`pull_request.auto_merge_stopped`). Teammates are told when it is on
+  (`ThreadSpec.autoMerge`), and offer no merge button for what merges on its own. It does not reach pull requests that already
   waited when it was turned on, until their thread's next turn ends. Checks it cannot read are never taken for
   checks that passed: GitHub failing to list them, it tries again; without the GitHub app's Checks permission, it
   never merges on its own.

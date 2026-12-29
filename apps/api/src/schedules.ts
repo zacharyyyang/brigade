@@ -28,6 +28,7 @@ import { audit, type Actor } from './audit.js'
 import { outcomeOf } from './board.js'
 import { prisma, scoped, type Scope, type ScopedDb } from './db.js'
 import { handleBoardCall, isBoardOperation } from './board-calls.js'
+import { chatHeld, HOLD_MESSAGE } from './project-chat-hold.js'
 import { handleChildCall, isChildOperation } from './children.js'
 import { runsWaitingOnPerson } from './runs-waiting.js'
 import { fileIdea } from './playbook-ideas.js'
@@ -669,7 +670,7 @@ const brief = (s: {
 })
 
 /** The model a teammate's tool names by its id alone (scheduleRunOf), or why none runs it. */
-function toolRun(harness: string, model: string): HarnessRun | { error: string } {
+export function toolRun(harness: string, model: string): HarnessRun | { error: string } {
   const run = scheduleRunOf(harness as HarnessRun['harness'], model)
   return (
     run ?? {
@@ -714,6 +715,56 @@ export async function handleScheduleCall(
   const teammate = await actingTeammate(db, session, call.teammateId)
   if (!teammate) return fail('That teammate is not in this thread')
   const op: ScheduleOperation = call.operation
+  // A turn may have waited on a runner for a slot, recovery or a retry.
+  if (op.name === 'project_turn') {
+    if (!session.chatOfProjectId) return fail('This is not a project chat.')
+    if (session.chatPause || (await chatHeld(scope.workspaceId, session.startedByMemberId)))
+      return done({ allowed: false })
+    if (op.projectInputId) {
+      // A retry command can outlive its runner's acknowledgement. A replacement
+      // runner must not present an approval or answer a second time.
+      const received = await db.sessionEvent.findFirst({
+        where: {
+          sessionId: session.id,
+          OR: [
+            { type: 'turn.started', data: { path: ['projectInputId'], equals: op.projectInputId } },
+            {
+              type: 'raw',
+              AND: [
+                { data: { path: ['source'], equals: 'project.approval.redundant' } },
+                { data: { path: ['value'], equals: op.projectInputId } },
+              ],
+            },
+          ],
+        },
+        select: { seq: true },
+      })
+      if (received) return done({ consumed: true })
+    }
+    if (!op.recovering) return done({ allowed: true })
+    // A restart forgets the local turn. Only a confirmed automatic prompt can be quiet.
+    const last = await db.sessionEvent.findFirst({
+      where: {
+        sessionId: session.id,
+        type: { in: ['message.user', 'question.answered', 'ticket.answered', 'approval.resolved'] },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    })
+    return done({
+      allowed: true,
+      news:
+        last?.type === 'message.user' &&
+        (last.data as { memberId?: string | null } | null)?.memberId === null,
+    })
+  }
+  if (
+    session.chatOfProjectId &&
+    (session.chatPause || (await chatHeld(scope.workspaceId, session.startedByMemberId)))
+  )
+    return fail(session.chatPause ? 'The project chat is paused.' : HOLD_MESSAGE)
+  if (session.chatOfProjectId && op.name === 'start_thread')
+    return fail('Use start_child so the work belongs to this project chat.')
   // Lists' items too (docs/lists.md), within the library access of the teammate.
   if (isListOperation(op)) {
     const output = await handleListCall(db, scope, session, teammate, op)

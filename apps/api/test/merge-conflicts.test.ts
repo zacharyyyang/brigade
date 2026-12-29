@@ -19,7 +19,10 @@ import { parseEnv } from 'node:util'
 // - a person's Resolve conflicts keeps what it did with no review, and waits for its
 //   reviewer's look at a resolution that changed what it approved, merging once approved and
 //   stopping when it asks for changes;
-// - a look its reviews have no looks left for stops it with a ticket.
+// - a look its reviews have no looks left for stops it with a ticket;
+// - failed checks go back to the author of an auto-merge too, whether they failed before its turn
+//   ended or after: never merged with one, three turns at most even with a reviewer's look in
+//   between, then a ticket; nothing pushed, a ticket at once, unless the check was run again.
 const envFile = new URL('../.env', import.meta.url)
 if (!process.env.DATABASE_URL && existsSync(envFile))
   process.env.DATABASE_URL = parseEnv(readFileSync(envFile, 'utf8')).DATABASE_URL
@@ -374,6 +377,8 @@ describe('a merge that conflicts', { skip: !database && 'no database answers' },
   const mainBrought = [modified('src/a.ts', ['two', 'three'], ['base()'], 2)]
   const mainSince = [modified('src/a.ts', ['two', 'three'], ['base()'], 3)]
   between.set('base0...base1', mainBrought)
+  /** Each commit's check on GitHub, success unless said. */
+  const checks = new Map<string, 'pending' | 'failure'>()
   /** Commits GitHub fails to compare. */
   const unreadable = new Set<string>()
 
@@ -491,12 +496,20 @@ describe('a merge that conflicts', { skip: !database && 'no database answers' },
           commits: [],
         })
       }
-      if (pathname.endsWith('/check-runs'))
+      const runs = pathname.match(/\/commits\/([^/]+)\/check-runs$/)
+      if (runs) {
+        const state = checks.get(runs[1]!) ?? 'success'
         return Response.json({
           check_runs: [
-            { name: 'test', status: 'completed', conclusion: 'success', html_url: null },
+            {
+              name: 'test',
+              status: state === 'pending' ? 'in_progress' : 'completed',
+              conclusion: state === 'pending' ? null : state,
+              html_url: `https://ci.test/${runs[1]}`,
+            },
           ],
         })
+      }
       if (pathname.endsWith('/status')) return Response.json({ statuses: [] })
       return Response.json({ message: 'Not Found' }, { status: 404 })
     }) as typeof fetch
@@ -995,5 +1008,245 @@ describe('a merge that conflicts', { skip: !database && 'no database answers' },
         `look at that (its reviews took their ${REVIEW_LOOKS} looks): have it reviewed again, or ` +
         'merge it as it is',
     )
+  })
+
+  test('Auto-merge sends checks that fail back to the author, and merges once they pass', async () => {
+    const { advanceMerges } = await import('../src/pull-requests.js')
+    const thread = await opened(20)
+    pushed(20, 'p1', asOpened)
+    checks.set('p1', 'pending')
+    await turnEnded(thread)
+    assert.equal((await row(20)).mergeStatus, 'merging')
+    // The teammate is done and gone by the time the check fails.
+    checks.set('p1', 'failure')
+    await advanceMerges(ids.workspace)
+    const pr = await row(20)
+    assert.equal(pr.mergeStatus, 'resolving')
+    assert.ok(pr.autoMergeAt, 'still an auto-merge')
+    assert.equal(pr.round, 1)
+    const [ask] = await prompts(thread)
+    assert.match(ask ?? '', /^Pull request #20 .* cannot merge yet: checks failed \(test\)\./)
+    assert.match(ask ?? '', /Riley, find out why these checks fail/)
+    assert.match(ask ?? '', /- test: https:\/\/ci\.test\/p1/)
+    assert.deepEqual(await tickets(thread), [])
+    assert.ok(!(await waiting()).includes(20), 'nobody needs to do anything')
+    assert.ok(!merged.has(20))
+
+    pushed(20, 'p2', rewritten)
+    await turnEnded(thread)
+    await until(async () => merged.has(20), '#20 merged')
+  })
+
+  /** The owner stops #number's merge. */
+  async function stopped(number: number) {
+    const { stopMerge } = await import('../src/pull-requests.js')
+    await stopMerge(
+      { ...scope, userId: `owner-${suffix}`, memberId: ids.owner, role: 'owner' },
+      repo,
+      number,
+    )
+  }
+
+  test('once a person stopped the merge, its commit is not sent back when its checks run again', async () => {
+    const { advanceMerges } = await import('../src/pull-requests.js')
+    for (const [number, first] of [
+      // Stopped while its author was fixing it, then before any check had failed.
+      [28, 'failure'],
+      [29, 'pending'],
+    ] as const) {
+      const thread = await opened(number)
+      pushed(number, `v${number}`, asOpened)
+      checks.set(`v${number}`, first)
+      await turnEnded(thread)
+      assert.equal((await row(number)).mergeStatus, first === 'failure' ? 'resolving' : 'merging')
+      const asked = (await prompts(thread)).length
+      await stopped(number)
+      checks.set(`v${number}`, 'pending')
+      await turnEnded(thread)
+      assert.equal((await row(number)).mergeStatus, 'merging')
+      checks.set(`v${number}`, 'failure')
+      await advanceMerges(ids.workspace)
+      assert.equal((await row(number)).mergeStatus, 'none', `#${number} waits on a person`)
+      assert.equal((await prompts(thread)).length, asked, `#${number} not asked again`)
+      assert.ok((await waiting()).includes(number))
+      // Something new is pushed: it goes back again.
+      pushed(number, `w${number}`, rewritten)
+      checks.set(`w${number}`, 'failure')
+      await turnEnded(thread)
+      assert.equal((await row(number)).mergeStatus, 'resolving')
+      assert.equal((await prompts(thread)).length, asked + 1)
+    }
+  })
+
+  test('checks read before a person stopped the merge send nothing back after', async () => {
+    const { advanceMerges } = await import('../src/pull-requests.js')
+    const thread = await opened(30)
+    pushed(30, 'x1', asOpened)
+    checks.set('x1', 'pending')
+    await turnEnded(thread)
+    const before = (await row(30)).autoMergeAt
+    // A poll that read the pull request waits on GitHub, which then answers that a check failed.
+    const fake = globalThis.fetch
+    let reached = () => {}
+    let release = () => {}
+    const reading = new Promise<void>((resolve) => (reached = resolve))
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let held = false
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (!held && String(url).includes('/commits/x1/check-runs')) {
+        held = true
+        reached()
+        await released
+        return Response.json({
+          check_runs: [
+            { name: 'test', status: 'completed', conclusion: 'failure', html_url: null },
+          ],
+        })
+      }
+      return fake(url, init)
+    }) as typeof fetch
+    try {
+      const poll = advanceMerges(ids.workspace)
+      await reading
+      // Meanwhile the person stops it, and another turn sets it merging again.
+      await stopped(30)
+      assert.equal((await row(30)).resolveFromSha, 'x1', 'stopped with its commit')
+      await turnEnded(thread)
+      assert.equal((await row(30)).mergeStatus, 'merging')
+      assert.notDeepEqual((await row(30)).autoMergeAt, before)
+      release()
+      await poll
+    } finally {
+      release()
+      globalThis.fetch = fake
+    }
+    assert.equal((await prompts(thread)).length, 0)
+    assert.equal((await row(30)).mergeStatus, 'merging')
+    assert.equal((await row(30)).round, 0)
+  })
+
+  test('a stop GitHub does not answer still stops the merge', async () => {
+    const thread = await opened(31)
+    pushed(31, 'y1', asOpened)
+    checks.set('y1', 'pending')
+    await turnEnded(thread)
+    const fake = globalThis.fetch
+    globalThis.fetch = (async () =>
+      Response.json({ message: 'Server Error' }, { status: 502 })) as typeof fetch
+    try {
+      await stopped(31)
+    } finally {
+      globalThis.fetch = fake
+    }
+    assert.equal((await row(31)).mergeStatus, 'none')
+  })
+
+  test('a check that failed before the turn ended goes back too', async () => {
+    const thread = await opened(21)
+    pushed(21, 'q1', asOpened)
+    checks.set('q1', 'failure')
+    await turnEnded(thread)
+    assert.equal((await row(21)).mergeStatus, 'resolving')
+    assert.equal((await prompts(thread)).length, 1)
+    // Nothing pushed, and it still fails: a person decides, and the author is not asked again.
+    await turnEnded(thread)
+    assert.equal((await row(21)).mergeStatus, 'stuck')
+    assert.deepEqual(await tickets(thread), [
+      `${repo}#21: Checks still fail (test) and nothing was pushed: read the reply in the thread`,
+    ])
+    assert.ok((await waiting()).includes(21))
+    await turnEnded(thread)
+    assert.equal((await prompts(thread)).length, 1)
+
+    // The person stops the merge: the same commit is not sent back again, a new one is.
+    await stopped(21)
+    await turnEnded(thread)
+    assert.equal((await row(21)).mergeStatus, 'none')
+    assert.equal((await prompts(thread)).length, 1)
+    pushed(21, 'q2', rewritten)
+    checks.set('q2', 'failure')
+    await turnEnded(thread)
+    assert.equal((await row(21)).mergeStatus, 'resolving')
+    assert.equal((await row(21)).round, 1)
+    assert.ok(!merged.has(21))
+  })
+
+  test('a check run again with nothing pushed merges once it passes', async () => {
+    const { advanceMerges } = await import('../src/pull-requests.js')
+    const thread = await opened(22)
+    pushed(22, 'r1', asOpened)
+    checks.set('r1', 'failure')
+    await turnEnded(thread)
+    assert.equal((await row(22)).mergeStatus, 'resolving')
+    checks.set('r1', 'pending')
+    await turnEnded(thread)
+    await until(async () => /^Waiting for checks/.test((await row(22)).note ?? ''), 'waiting')
+    assert.equal((await row(22)).mergeStatus, 'merging')
+    assert.deepEqual(await tickets(thread), [])
+    checks.delete('r1')
+    await advanceMerges(ids.workspace)
+    assert.ok(merged.has(22))
+  })
+
+  test('checks failing past three turns stop it with a ticket, never merged', async () => {
+    const thread = await opened(23)
+    pushed(23, 's1', asOpened)
+    checks.set('s1', 'failure')
+    await turnEnded(thread)
+    for (const [round, sha] of [
+      [2, 's2'],
+      [3, 's3'],
+    ] as const) {
+      pushed(23, sha, asOpened)
+      checks.set(sha, 'failure')
+      await turnEnded(thread)
+      await until(async () => (await row(23)).round === round, `round ${round}`)
+    }
+    pushed(23, 's4', asOpened)
+    checks.set('s4', 'failure')
+    await turnEnded(thread)
+    await until(async () => (await tickets(thread)).length > 0, 'a ticket')
+    assert.equal((await row(23)).mergeStatus, 'stuck')
+    assert.deepEqual(await tickets(thread), [`${repo}#23: checks failed (test)`])
+    assert.equal((await prompts(thread)).length, 3)
+    assert.ok(!merged.has(23))
+  })
+
+  test("a reviewer's look at a fix does not start the three turns again", async () => {
+    const thread = await opened(24)
+    pushed(24, 't1', asOpened)
+    checks.set('t1', 'failure')
+    const review = await approved(24, thread, 't1')
+    await turnEnded(thread)
+    assert.equal((await row(24)).round, 1)
+    pushed(24, 't2', rewritten)
+    checks.set('t2', 'failure')
+    await turnEnded(thread)
+    assert.equal((await row(24)).mergeStatus, 'none', 'Kai looks first')
+    const [look] = await prompts(review)
+    assert.match(look ?? '', /To get #24 merged, Riley fixed its failing checks/)
+    await verdict(24, review, 'approve', 't2')
+    await reported(review)
+    await turnEnded(review, ids.kai)
+    const pr = await row(24)
+    assert.equal(pr.mergeStatus, 'resolving', 'approved, and its check still fails')
+    assert.equal(pr.round, 2)
+    assert.ok(!merged.has(24))
+  })
+
+  test("teammates are told Auto-merge is on for its member's threads alone", async () => {
+    const { loadThread, specFor } = await import('../src/thread-spec.js')
+    const told = async (number: number, memberId: string) => {
+      const thread = await loadThread(db, await opened(number, memberId))
+      return (await specFor(db, thread)).autoMerge
+    }
+    assert.equal(await told(25, ids.owner), true)
+    assert.equal(await told(26, ids.admin), false, 'the admin has it off')
+    await prisma.member.update({ where: { id: ids.owner }, data: { role: 'member' } })
+    try {
+      assert.equal(await told(27, ids.owner), false, 'a member may not merge')
+    } finally {
+      await prisma.member.update({ where: { id: ids.owner }, data: { role: 'owner' } })
+    }
   })
 })

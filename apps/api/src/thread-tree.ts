@@ -8,7 +8,7 @@ import { prisma, Prisma, type ScopedDb } from './db.js'
 const AT_WORK = new Set(['starting', 'running'])
 
 /** What a sub-thread is at, in the words the Tree section shows. */
-function stateOf(t: {
+export function stateOf(t: {
   status: string
   report: unknown
   doneAt: Date | null

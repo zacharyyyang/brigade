@@ -50,8 +50,8 @@ has the last word: a draft or a branch rule can still stop the merge, and Brigad
 
 Owners and admins can also turn on **Auto-merge when ready** in **Settings → Preferences**: once a teammate is done
 with a pull request in one of your threads, its review (if it had one) approved it and its checks pass, Brigade
-merges it. One that conflicts goes back to the teammate to resolve first, and to its reviewer again if resolving
-did more than bring in the base branch's changes.
+merges it. One that conflicts or fails its checks goes back to the teammate to fix first, up to three times, then
+you get a ticket. It goes to its reviewer again if the fix did more than bring in the base branch's changes.
 
 Once a pull request merges, the thread is told and its preview stops. Pull requests can also tick items on your
 [lists](/lists) when they merge.

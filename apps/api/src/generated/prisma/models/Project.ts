@@ -254,6 +254,7 @@ export type ProjectWhereInput = {
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   repositories?: Prisma.ProjectRepositoryListRelationFilter
   sessions?: Prisma.SessionListRelationFilter
+  chats?: Prisma.SessionListRelationFilter
   tasks?: Prisma.TaskListRelationFilter
   schedules?: Prisma.ScheduleListRelationFilter
   triggers?: Prisma.TriggerListRelationFilter
@@ -281,6 +282,7 @@ export type ProjectOrderByWithRelationInput = {
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
   repositories?: Prisma.ProjectRepositoryOrderByRelationAggregateInput
   sessions?: Prisma.SessionOrderByRelationAggregateInput
+  chats?: Prisma.SessionOrderByRelationAggregateInput
   tasks?: Prisma.TaskOrderByRelationAggregateInput
   schedules?: Prisma.ScheduleOrderByRelationAggregateInput
   triggers?: Prisma.TriggerOrderByRelationAggregateInput
@@ -312,6 +314,7 @@ export type ProjectWhereUniqueInput = Prisma.AtLeast<{
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   repositories?: Prisma.ProjectRepositoryListRelationFilter
   sessions?: Prisma.SessionListRelationFilter
+  chats?: Prisma.SessionListRelationFilter
   tasks?: Prisma.TaskListRelationFilter
   schedules?: Prisma.ScheduleListRelationFilter
   triggers?: Prisma.TriggerListRelationFilter
@@ -378,6 +381,7 @@ export type ProjectCreateInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -404,6 +408,7 @@ export type ProjectUncheckedCreateInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -430,6 +435,7 @@ export type ProjectUpdateInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -456,6 +462,7 @@ export type ProjectUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -637,6 +644,12 @@ export type ProjectCreateNestedOneWithoutSessionsInput = {
   connect?: Prisma.ProjectWhereUniqueInput
 }
 
+export type ProjectCreateNestedOneWithoutChatsInput = {
+  create?: Prisma.XOR<Prisma.ProjectCreateWithoutChatsInput, Prisma.ProjectUncheckedCreateWithoutChatsInput>
+  connectOrCreate?: Prisma.ProjectCreateOrConnectWithoutChatsInput
+  connect?: Prisma.ProjectWhereUniqueInput
+}
+
 export type ProjectUpdateOneWithoutSessionsNestedInput = {
   create?: Prisma.XOR<Prisma.ProjectCreateWithoutSessionsInput, Prisma.ProjectUncheckedCreateWithoutSessionsInput>
   connectOrCreate?: Prisma.ProjectCreateOrConnectWithoutSessionsInput
@@ -645,6 +658,16 @@ export type ProjectUpdateOneWithoutSessionsNestedInput = {
   delete?: Prisma.ProjectWhereInput | boolean
   connect?: Prisma.ProjectWhereUniqueInput
   update?: Prisma.XOR<Prisma.XOR<Prisma.ProjectUpdateToOneWithWhereWithoutSessionsInput, Prisma.ProjectUpdateWithoutSessionsInput>, Prisma.ProjectUncheckedUpdateWithoutSessionsInput>
+}
+
+export type ProjectUpdateOneWithoutChatsNestedInput = {
+  create?: Prisma.XOR<Prisma.ProjectCreateWithoutChatsInput, Prisma.ProjectUncheckedCreateWithoutChatsInput>
+  connectOrCreate?: Prisma.ProjectCreateOrConnectWithoutChatsInput
+  upsert?: Prisma.ProjectUpsertWithoutChatsInput
+  disconnect?: Prisma.ProjectWhereInput | boolean
+  delete?: Prisma.ProjectWhereInput | boolean
+  connect?: Prisma.ProjectWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ProjectUpdateToOneWithWhereWithoutChatsInput, Prisma.ProjectUpdateWithoutChatsInput>, Prisma.ProjectUncheckedUpdateWithoutChatsInput>
 }
 
 export type ProjectCreateNestedOneWithoutTasksInput = {
@@ -802,6 +825,7 @@ export type ProjectCreateWithoutWorkspaceInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -827,6 +851,7 @@ export type ProjectUncheckedCreateWithoutWorkspaceInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -898,6 +923,7 @@ export type ProjectCreateWithoutSessionsInput = {
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -923,6 +949,7 @@ export type ProjectUncheckedCreateWithoutSessionsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -935,6 +962,63 @@ export type ProjectUncheckedCreateWithoutSessionsInput = {
 export type ProjectCreateOrConnectWithoutSessionsInput = {
   where: Prisma.ProjectWhereUniqueInput
   create: Prisma.XOR<Prisma.ProjectCreateWithoutSessionsInput, Prisma.ProjectUncheckedCreateWithoutSessionsInput>
+}
+
+export type ProjectCreateWithoutChatsInput = {
+  id?: string
+  organizationId: string
+  name: string
+  icon?: string | null
+  logo?: string | null
+  url?: string | null
+  brief?: string
+  folder?: string | null
+  preferredConnectionIds?: Prisma.ProjectCreatepreferredConnectionIdsInput | string[]
+  reviewPolicy?: $Enums.ReviewPolicy
+  archivedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
+  repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
+  schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
+  triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
+  documents?: Prisma.DocumentCreateNestedManyWithoutProjectInput
+  playbookInstallations?: Prisma.PlaybookInstallationCreateNestedManyWithoutProjectInput
+  mailProject?: Prisma.MailProjectCreateNestedOneWithoutProjectInput
+  initiatives?: Prisma.InitiativeCreateNestedManyWithoutProjectInput
+}
+
+export type ProjectUncheckedCreateWithoutChatsInput = {
+  id?: string
+  organizationId: string
+  workspaceId: string
+  name: string
+  icon?: string | null
+  logo?: string | null
+  url?: string | null
+  brief?: string
+  folder?: string | null
+  preferredConnectionIds?: Prisma.ProjectCreatepreferredConnectionIdsInput | string[]
+  reviewPolicy?: $Enums.ReviewPolicy
+  archivedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
+  schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
+  triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
+  documents?: Prisma.DocumentUncheckedCreateNestedManyWithoutProjectInput
+  playbookInstallations?: Prisma.PlaybookInstallationUncheckedCreateNestedManyWithoutProjectInput
+  mailProject?: Prisma.MailProjectUncheckedCreateNestedOneWithoutProjectInput
+  initiatives?: Prisma.InitiativeUncheckedCreateNestedManyWithoutProjectInput
+}
+
+export type ProjectCreateOrConnectWithoutChatsInput = {
+  where: Prisma.ProjectWhereUniqueInput
+  create: Prisma.XOR<Prisma.ProjectCreateWithoutChatsInput, Prisma.ProjectUncheckedCreateWithoutChatsInput>
 }
 
 export type ProjectUpsertWithoutSessionsInput = {
@@ -964,6 +1048,7 @@ export type ProjectUpdateWithoutSessionsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -989,6 +1074,70 @@ export type ProjectUncheckedUpdateWithoutSessionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
+  tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
+  schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
+  triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
+  documents?: Prisma.DocumentUncheckedUpdateManyWithoutProjectNestedInput
+  playbookInstallations?: Prisma.PlaybookInstallationUncheckedUpdateManyWithoutProjectNestedInput
+  mailProject?: Prisma.MailProjectUncheckedUpdateOneWithoutProjectNestedInput
+  initiatives?: Prisma.InitiativeUncheckedUpdateManyWithoutProjectNestedInput
+}
+
+export type ProjectUpsertWithoutChatsInput = {
+  update: Prisma.XOR<Prisma.ProjectUpdateWithoutChatsInput, Prisma.ProjectUncheckedUpdateWithoutChatsInput>
+  create: Prisma.XOR<Prisma.ProjectCreateWithoutChatsInput, Prisma.ProjectUncheckedCreateWithoutChatsInput>
+  where?: Prisma.ProjectWhereInput
+}
+
+export type ProjectUpdateToOneWithWhereWithoutChatsInput = {
+  where?: Prisma.ProjectWhereInput
+  data: Prisma.XOR<Prisma.ProjectUpdateWithoutChatsInput, Prisma.ProjectUncheckedUpdateWithoutChatsInput>
+}
+
+export type ProjectUpdateWithoutChatsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  url?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  brief?: Prisma.StringFieldUpdateOperationsInput | string
+  folder?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  preferredConnectionIds?: Prisma.ProjectUpdatepreferredConnectionIdsInput | string[]
+  reviewPolicy?: Prisma.EnumReviewPolicyFieldUpdateOperationsInput | $Enums.ReviewPolicy
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
+  repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
+  schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
+  triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
+  documents?: Prisma.DocumentUpdateManyWithoutProjectNestedInput
+  playbookInstallations?: Prisma.PlaybookInstallationUpdateManyWithoutProjectNestedInput
+  mailProject?: Prisma.MailProjectUpdateOneWithoutProjectNestedInput
+  initiatives?: Prisma.InitiativeUpdateManyWithoutProjectNestedInput
+}
+
+export type ProjectUncheckedUpdateWithoutChatsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logo?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  url?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  brief?: Prisma.StringFieldUpdateOperationsInput | string
+  folder?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  preferredConnectionIds?: Prisma.ProjectUpdatepreferredConnectionIdsInput | string[]
+  reviewPolicy?: Prisma.EnumReviewPolicyFieldUpdateOperationsInput | $Enums.ReviewPolicy
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -1015,6 +1164,7 @@ export type ProjectCreateWithoutTasksInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
   documents?: Prisma.DocumentCreateNestedManyWithoutProjectInput
@@ -1040,6 +1190,7 @@ export type ProjectUncheckedCreateWithoutTasksInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
   documents?: Prisma.DocumentUncheckedCreateNestedManyWithoutProjectInput
@@ -1081,6 +1232,7 @@ export type ProjectUpdateWithoutTasksInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
   documents?: Prisma.DocumentUpdateManyWithoutProjectNestedInput
@@ -1106,6 +1258,7 @@ export type ProjectUncheckedUpdateWithoutTasksInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
   documents?: Prisma.DocumentUncheckedUpdateManyWithoutProjectNestedInput
@@ -1131,6 +1284,7 @@ export type ProjectCreateWithoutSchedulesInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
   documents?: Prisma.DocumentCreateNestedManyWithoutProjectInput
@@ -1156,6 +1310,7 @@ export type ProjectUncheckedCreateWithoutSchedulesInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
   documents?: Prisma.DocumentUncheckedCreateNestedManyWithoutProjectInput
@@ -1197,6 +1352,7 @@ export type ProjectUpdateWithoutSchedulesInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
   documents?: Prisma.DocumentUpdateManyWithoutProjectNestedInput
@@ -1222,6 +1378,7 @@ export type ProjectUncheckedUpdateWithoutSchedulesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
   documents?: Prisma.DocumentUncheckedUpdateManyWithoutProjectNestedInput
@@ -1247,6 +1404,7 @@ export type ProjectCreateWithoutTriggersInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   documents?: Prisma.DocumentCreateNestedManyWithoutProjectInput
@@ -1272,6 +1430,7 @@ export type ProjectUncheckedCreateWithoutTriggersInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   documents?: Prisma.DocumentUncheckedCreateNestedManyWithoutProjectInput
@@ -1313,6 +1472,7 @@ export type ProjectUpdateWithoutTriggersInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   documents?: Prisma.DocumentUpdateManyWithoutProjectNestedInput
@@ -1338,6 +1498,7 @@ export type ProjectUncheckedUpdateWithoutTriggersInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   documents?: Prisma.DocumentUncheckedUpdateManyWithoutProjectNestedInput
@@ -1363,6 +1524,7 @@ export type ProjectCreateWithoutDocumentsInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -1388,6 +1550,7 @@ export type ProjectUncheckedCreateWithoutDocumentsInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -1429,6 +1592,7 @@ export type ProjectUpdateWithoutDocumentsInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -1454,6 +1618,7 @@ export type ProjectUncheckedUpdateWithoutDocumentsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -1478,6 +1643,7 @@ export type ProjectCreateWithoutRepositoriesInput = {
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -1503,6 +1669,7 @@ export type ProjectUncheckedCreateWithoutRepositoriesInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -1544,6 +1711,7 @@ export type ProjectUpdateWithoutRepositoriesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -1569,6 +1737,7 @@ export type ProjectUncheckedUpdateWithoutRepositoriesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -1595,6 +1764,7 @@ export type ProjectCreateWithoutPlaybookInstallationsInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -1620,6 +1790,7 @@ export type ProjectUncheckedCreateWithoutPlaybookInstallationsInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -1661,6 +1832,7 @@ export type ProjectUpdateWithoutPlaybookInstallationsInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -1686,6 +1858,7 @@ export type ProjectUncheckedUpdateWithoutPlaybookInstallationsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -1711,6 +1884,7 @@ export type ProjectCreateWithoutMailProjectInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -1736,6 +1910,7 @@ export type ProjectUncheckedCreateWithoutMailProjectInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -1777,6 +1952,7 @@ export type ProjectUpdateWithoutMailProjectInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -1802,6 +1978,7 @@ export type ProjectUncheckedUpdateWithoutMailProjectInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -1827,6 +2004,7 @@ export type ProjectCreateWithoutInitiativesInput = {
   workspace: Prisma.WorkspaceCreateNestedOneWithoutProjectsInput
   repositories?: Prisma.ProjectRepositoryCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerCreateNestedManyWithoutProjectInput
@@ -1852,6 +2030,7 @@ export type ProjectUncheckedCreateWithoutInitiativesInput = {
   updatedAt?: Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedCreateNestedManyWithoutProjectInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutProjectInput
+  chats?: Prisma.SessionUncheckedCreateNestedManyWithoutChatOfProjectInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutProjectInput
   schedules?: Prisma.ScheduleUncheckedCreateNestedManyWithoutProjectInput
   triggers?: Prisma.TriggerUncheckedCreateNestedManyWithoutProjectInput
@@ -1893,6 +2072,7 @@ export type ProjectUpdateWithoutInitiativesInput = {
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutProjectsNestedInput
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -1918,6 +2098,7 @@ export type ProjectUncheckedUpdateWithoutInitiativesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -1958,6 +2139,7 @@ export type ProjectUpdateWithoutWorkspaceInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUpdateManyWithoutProjectNestedInput
@@ -1983,6 +2165,7 @@ export type ProjectUncheckedUpdateWithoutWorkspaceInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   repositories?: Prisma.ProjectRepositoryUncheckedUpdateManyWithoutProjectNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutProjectNestedInput
+  chats?: Prisma.SessionUncheckedUpdateManyWithoutChatOfProjectNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutProjectNestedInput
   schedules?: Prisma.ScheduleUncheckedUpdateManyWithoutProjectNestedInput
   triggers?: Prisma.TriggerUncheckedUpdateManyWithoutProjectNestedInput
@@ -2016,6 +2199,7 @@ export type ProjectUncheckedUpdateManyWithoutWorkspaceInput = {
 export type ProjectCountOutputType = {
   repositories: number
   sessions: number
+  chats: number
   tasks: number
   schedules: number
   triggers: number
@@ -2027,6 +2211,7 @@ export type ProjectCountOutputType = {
 export type ProjectCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   repositories?: boolean | ProjectCountOutputTypeCountRepositoriesArgs
   sessions?: boolean | ProjectCountOutputTypeCountSessionsArgs
+  chats?: boolean | ProjectCountOutputTypeCountChatsArgs
   tasks?: boolean | ProjectCountOutputTypeCountTasksArgs
   schedules?: boolean | ProjectCountOutputTypeCountSchedulesArgs
   triggers?: boolean | ProjectCountOutputTypeCountTriggersArgs
@@ -2056,6 +2241,13 @@ export type ProjectCountOutputTypeCountRepositoriesArgs<ExtArgs extends runtime.
  * ProjectCountOutputType without action
  */
 export type ProjectCountOutputTypeCountSessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.SessionWhereInput
+}
+
+/**
+ * ProjectCountOutputType without action
+ */
+export type ProjectCountOutputTypeCountChatsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.SessionWhereInput
 }
 
@@ -2120,6 +2312,7 @@ export type ProjectSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   repositories?: boolean | Prisma.Project$repositoriesArgs<ExtArgs>
   sessions?: boolean | Prisma.Project$sessionsArgs<ExtArgs>
+  chats?: boolean | Prisma.Project$chatsArgs<ExtArgs>
   tasks?: boolean | Prisma.Project$tasksArgs<ExtArgs>
   schedules?: boolean | Prisma.Project$schedulesArgs<ExtArgs>
   triggers?: boolean | Prisma.Project$triggersArgs<ExtArgs>
@@ -2188,6 +2381,7 @@ export type ProjectInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   repositories?: boolean | Prisma.Project$repositoriesArgs<ExtArgs>
   sessions?: boolean | Prisma.Project$sessionsArgs<ExtArgs>
+  chats?: boolean | Prisma.Project$chatsArgs<ExtArgs>
   tasks?: boolean | Prisma.Project$tasksArgs<ExtArgs>
   schedules?: boolean | Prisma.Project$schedulesArgs<ExtArgs>
   triggers?: boolean | Prisma.Project$triggersArgs<ExtArgs>
@@ -2210,6 +2404,10 @@ export type $ProjectPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     workspace: Prisma.$WorkspacePayload<ExtArgs>
     repositories: Prisma.$ProjectRepositoryPayload<ExtArgs>[]
     sessions: Prisma.$SessionPayload<ExtArgs>[]
+    /**
+     * Its members' chats (Session.chatOfProjectId).
+     */
+    chats: Prisma.$SessionPayload<ExtArgs>[]
     tasks: Prisma.$TaskPayload<ExtArgs>[]
     schedules: Prisma.$SchedulePayload<ExtArgs>[]
     triggers: Prisma.$TriggerPayload<ExtArgs>[]
@@ -2655,6 +2853,7 @@ export interface Prisma__ProjectClient<T, Null = never, ExtArgs extends runtime.
   workspace<T extends Prisma.WorkspaceDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.WorkspaceDefaultArgs<ExtArgs>>): Prisma.Prisma__WorkspaceClient<runtime.Types.Result.GetResult<Prisma.$WorkspacePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   repositories<T extends Prisma.Project$repositoriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Project$repositoriesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ProjectRepositoryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   sessions<T extends Prisma.Project$sessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Project$sessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  chats<T extends Prisma.Project$chatsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Project$chatsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   tasks<T extends Prisma.Project$tasksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Project$tasksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   schedules<T extends Prisma.Project$schedulesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Project$schedulesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SchedulePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   triggers<T extends Prisma.Project$triggersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Project$triggersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TriggerPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -3133,6 +3332,30 @@ export type Project$repositoriesArgs<ExtArgs extends runtime.Types.Extensions.In
  * Project.sessions
  */
 export type Project$sessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Session
+   */
+  select?: Prisma.SessionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Session
+   */
+  omit?: Prisma.SessionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.SessionInclude<ExtArgs> | null
+  where?: Prisma.SessionWhereInput
+  orderBy?: Prisma.SessionOrderByWithRelationInput | Prisma.SessionOrderByWithRelationInput[]
+  cursor?: Prisma.SessionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.SessionScalarFieldEnum | Prisma.SessionScalarFieldEnum[]
+}
+
+/**
+ * Project.chats
+ */
+export type Project$chatsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   /**
    * Select specific fields to fetch from the Session
    */

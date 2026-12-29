@@ -1,5 +1,21 @@
+diff --git a/dist/agent/index.d.ts b/dist/agent/index.d.ts
+index 2ec8ddda05fc3d2dcfd422e72933b9246c7f96d3..2c9fc75a00afcbaa76cb2008867eee583e8bbf85 100644
+--- a/dist/agent/index.d.ts
++++ b/dist/agent/index.d.ts
+@@ -2032,6 +2032,11 @@ export declare class HarnessSandboxAuthenticationError extends HarnessError {
+  * exposed to clients by default.
+  */
+ export declare function getHarnessErrorMessage(error: unknown): string;
++/** Brigade: the native programs found for a recipe's packages, and the packages without theirs. */
++export declare function findNativePrograms(dir: string, packages: readonly string[]): {
++    programs: string[];
++    missing: string[];
++};
+ //#endregion
+ //#region src/agent/observability/file-reporter.d.ts
+ /**
 diff --git a/dist/agent/index.js b/dist/agent/index.js
-index d83b43f..94d792d 100644
+index d83b43fbe7e1f8ccb3131e3c57627d0b46f2ce4f..411774836470090f146cca04cab25f18ef64c80a 100644
 --- a/dist/agent/index.js
 +++ b/dist/agent/index.js
 @@ -1720,6 +1720,21 @@ function runPrompt(input) {
@@ -75,7 +91,7 @@ index d83b43f..94d792d 100644
  						deferredPauseFinishStep = value;
  						continue;
  					}
-@@ -3467,23 +3499,64 @@ function bootstrapMarkerPath({ recipe, identity, stateDirectory }) {
+@@ -3467,23 +3499,180 @@ function bootstrapMarkerPath({ recipe, identity, stateDirectory }) {
  * recipe (resumed from snapshot, reused across sessions, or applied by
  * an earlier process) this is a single bounded existence probe.
  */
@@ -107,34 +123,151 @@ index d83b43f..94d792d 100644
 +		input.abortSignal.addEventListener("abort", onAbort, { once: true });
 +	})]).finally(() => input.abortSignal.removeEventListener("abort", onAbort));
 +}
++// Brigade: the native programs a recipe needs (its nativePackages), found under the folder it was
++// installed in, and the packages whose program is not there. pnpm takes them for optional: one whose
++// download failed is skipped, and the install still ends well, for a CLI that then exits at once
++// ("Missing optional dependency @openai/codex-darwin-arm64"). Only its size is read, never run.
++// Self-contained: it also runs as text, as the teammate (checkNativePrograms).
++function findNativePrograms(dir, packages) {
++	// A person's own Node may be older than getBuiltinModule: run as text, it has require.
++	const load = (name) => process.getBuiltinModule?.(name) ?? require(name);
++	const fs = load("node:fs");
++	const path = load("node:path");
++	const programs = [];
++	const missing = [];
++	let base = dir;
++	try {
++		base = fs.realpathSync(dir);
++	} catch {}
++	// A real one is hundreds of MB; Claude Code ships a 500-byte script in its place.
++	const isProgram = (file) => {
++		const stat = fs.statSync(file, { throwIfNoEntry: false });
++		return stat?.isFile() === true && stat.size > 1e6;
++	};
++	const inPackage = (folder) => {
++		for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
++			const file = path.join(folder, entry.name);
++			if (entry.isDirectory()) {
++				const found = inPackage(file);
++				if (found) return found;
++			} else if (/^(?:codex|claude)(?:\.exe)?$/.test(entry.name) && isProgram(file)) return file;
++		}
++	};
++	for (const name of packages) {
++		let program;
++		try {
++			const root = fs.realpathSync(path.join(base, "node_modules", name));
++			const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
++			const bin = typeof manifest.bin === "string" ? manifest.bin : Object.values(manifest.bin ?? {})[0];
++			if (bin && !/\.[cm]?js$/.test(bin)) {
++				// Claude Code's own command is the program, put there by its install script.
++				const file = path.join(root, bin);
++				if (isProgram(file)) program = file;
++			} else {
++				// This computer's package among the optional ones, beside the package itself.
++				const modules = path.resolve(root, ...name.split("/").map(() => ".."));
++				const here = `-${process.platform}-${process.arch}`;
++				for (const dependency of Object.keys(manifest.optionalDependencies ?? {})) {
++					if (program || !(dependency.endsWith(here) || dependency.endsWith(`${here}-musl`))) continue;
++					const folder = path.join(modules, dependency);
++					if (fs.existsSync(folder)) program = inPackage(fs.realpathSync(folder));
++				}
++			}
++		} catch {}
++		if (program) programs.push(path.relative(base, program).split(path.sep).join("/"));
++		else missing.push(name);
++	}
++	return { programs, missing };
++}
++async function checkNativePrograms({ session, recipe, bootstrapDir, abortSignal }) {
++	const result = await session.run({
++		command: "node -e 'eval(process.env.BRIGADE_CHECK)'",
++		workingDirectory: bootstrapDir,
++		env: { BRIGADE_CHECK: `${findNativePrograms}\nconsole.log(JSON.stringify(findNativePrograms(process.cwd(), ${JSON.stringify(recipe.nativePackages)})))` },
++		maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
++		abortSignal
++	});
++	if (result.exitCode !== 0) throw new Error(`Could not check the install of harness '${recipe.harnessId}' (exit ${result.exitCode}): ${result.stderr || result.stdout}`);
++	return JSON.parse(result.stdout.trim().split("\n").at(-1));
++}
++// Brigade: whether the marker is there, and the native programs it names too. "unchecked": a marker
++// that names none, as runners wrote it before they checked. One command, as the marker alone took.
++// Their size too: Claude Code's install script can put its small stand-in back over the program.
++async function readBootstrapMarker({ session, recipe, markerPath, bootstrapDir, abortSignal }) {
++	if (!recipe.nativePackages?.length) return await sandboxPathExists({
++		sandbox: session,
++		path: markerPath,
++		abortSignal
++	}) ? "complete" : "none";
++	const result = await session.run({
++		command: "test -e \"$BOOTSTRAP_MARKER\" || exit 11; test -s \"$BOOTSTRAP_MARKER\" || exit 12; cd \"$BOOTSTRAP_DIR\" || exit 11; while IFS= read -r program; do test \"$(wc -c < \"$program\")\" -gt 1000000 || exit 13; done < \"$BOOTSTRAP_MARKER\"",
++		env: {
++			BOOTSTRAP_DIR: bootstrapDir,
++			BOOTSTRAP_MARKER: markerPath
++		},
++		maxOutputLength: MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
++		abortSignal
++	});
++	const state = {
++		0: "complete",
++		11: "none",
++		12: "unchecked",
++		13: "broken"
++	}[result.exitCode];
++	if (state) return state;
++	throw new Error(`Failed to check the install of harness '${recipe.harnessId}' (exit ${result.exitCode}): ${markerPath}${result.stderr ? `\n${result.stderr}` : ""}`);
++}
 +async function applyBootstrapRecipeAlone({ session, recipe, identity, stateDirectory, abortSignal }) {
  	const markerPath = bootstrapMarkerPath({
  		recipe,
  		identity,
  		stateDirectory
  	});
-+	const bootstrapDir = resolveBootstrapPath({
-+		path: recipe.bootstrapDir,
-+		stateDirectory
-+	});
+-	if (await sandboxPathExists({
+-		sandbox: session,
+-		path: markerPath,
+-		abortSignal
+-	})) return;
+ 	const bootstrapDir = resolveBootstrapPath({
+ 		path: recipe.bootstrapDir,
+ 		stateDirectory
+ 	});
 +	// Brigade: its marker says the folder holds this recipe only while the recipe's files are there
 +	// as it wrote them. A runner of another version on the same home (one rolled back, then forward
 +	// again) may have written its own over them since, whether its install then went through or
 +	// not, and leaves this marker as it is.
- 	if (await sandboxPathExists({
- 		sandbox: session,
- 		path: markerPath,
- 		abortSignal
-+	}) && await recipeFilesInPlace({
++	const marked = await readBootstrapMarker({
++		session,
++		recipe,
++		markerPath,
++		bootstrapDir,
++		abortSignal
++	});
++	if (marked !== "none" && await recipeFilesInPlace({
 +		session,
 +		recipe,
 +		stateDirectory,
 +		abortSignal
- 	})) return;
--	const bootstrapDir = resolveBootstrapPath({
--		path: recipe.bootstrapDir,
--		stateDirectory
--	});
++	})) {
++		if (marked === "complete") return;
++		if (marked === "unchecked") {
++			const { programs, missing } = await checkNativePrograms({
++				session,
++				recipe,
++				bootstrapDir,
++				abortSignal
++			});
++			if (missing.length === 0) {
++				// Named from now on. Another user's folder (a cloud computer's shared copy) stays as it is.
++				await session.writeTextFile({
++					path: markerPath,
++					content: `${programs.join("\n")}\n`,
++					abortSignal
++				}).catch(() => abortSignal?.throwIfAborted());
++				return;
++			}
++		}
++	}
 +	// Brigade: the folder is the harness's, whatever its recipe: the files written next replace
 +	// those of the recipe installed before, whose marker goes first. Kept, it would tell a runner
 +	// of that recipe (back after an update, or one of another version on the same home) that its
@@ -146,7 +279,66 @@ index d83b43f..94d792d 100644
  		env: { BOOTSTRAP_DIR: bootstrapDir },
  		maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
  		abortSignal
-@@ -3512,6 +3585,17 @@ async function applyBootstrapRecipe({ session, recipe, identity, stateDirectory,
+@@ -3497,21 +3686,71 @@ async function applyBootstrapRecipe({ session, recipe, identity, stateDirectory,
+ 		content: file.content,
+ 		abortSignal
+ 	});
+-	for (const cmd of recipe.commands) {
+-		const result = await session.run({
+-			command: cmd.command,
++	const install = async (env) => {
++		for (const [index, cmd] of recipe.commands.entries()) {
++			const result = await session.run({
++				command: cmd.command,
++				workingDirectory: bootstrapDir,
++				...env && { env },
++				maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
++				abortSignal
++			});
++			if (result.exitCode === 0) continue;
++			// Claude Code's check of itself, after the install, fails when its program was not downloaded.
++			if (index > 0 && recipe.nativePackages?.length) {
++				const checked = await checkNativePrograms({
++					session,
++					recipe,
++					bootstrapDir,
++					abortSignal
++				});
++				if (checked.missing.length > 0) return checked;
++			}
++			throw new Error(`Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`);
++		}
++		return recipe.nativePackages?.length ? checkNativePrograms({
++			session,
++			recipe,
++			bootstrapDir,
++			abortSignal
++		}) : {
++			programs: [],
++			missing: []
++		};
++	};
++	let installed = await install();
++	if (installed.missing.length > 0) {
++		// Once more, from nothing: pnpm leaves a package it takes for installed as it is. Its store keeps
++		// what was downloaded, and what install scripts made: Claude Code's, run without its program,
++		// would be reused as it was on every later install, so this one runs them again. Node removes the
++		// folder: on Windows it holds junctions.
++		const removed = await session.run({
++			command: "node -e 'require(\"node:fs\").rmSync(\"node_modules\", { recursive: true, force: true, maxRetries: 5 })'",
+ 			workingDirectory: bootstrapDir,
+ 			maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+ 			abortSignal
+ 		});
+-		if (result.exitCode !== 0) throw new Error(`Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`);
++		if (removed.exitCode !== 0) throw new Error(`Could not remove the incomplete install of harness '${recipe.harnessId}' (exit ${removed.exitCode}): ${removed.stderr || removed.stdout}`);
++		installed = await install({ npm_config_side_effects_cache: "false" });
+ 	}
++	if (installed.missing.length > 0) throw new Error(`${recipe.harnessId === "codex" ? "Codex" : recipe.harnessId === "claude-code" ? "Claude Code" : recipe.harnessId} is not fully installed on this computer: its program is still missing after a second try. Check the computer's internet connection and free disk space, then try again.`);
+ 	await session.writeTextFile({
+ 		path: markerPath,
+-		content: "",
++		content: installed.programs.map((program) => `${program}\n`).join(""),
  		abortSignal
  	});
  }
@@ -164,8 +356,17 @@ index d83b43f..94d792d 100644
  function resolveBootstrapPath({ path, stateDirectory }) {
  	return posix.isAbsolute(path) ? path : posix.resolve(stateDirectory, path);
  }
+@@ -4772,6 +5011,6 @@ function createTraceTreeReporter(options = {}) {
+ 	};
+ }
+ //#endregion
+-export { HarnessAgent, HarnessAgentSession, HarnessCapabilityUnsupportedError, HarnessError, HarnessSandboxAuthenticationError, collectHarnessAgentToolApprovalContinuations, collectHarnessAgentToolResultContinuations, createFileReporter, createHarnessSandboxTemplate, createTraceTreeReporter, getHarnessErrorMessage };
++export { HarnessAgent, HarnessAgentSession, HarnessCapabilityUnsupportedError, HarnessError, HarnessSandboxAuthenticationError, collectHarnessAgentToolApprovalContinuations, collectHarnessAgentToolResultContinuations, createFileReporter, createHarnessSandboxTemplate, createTraceTreeReporter, findNativePrograms, getHarnessErrorMessage };
+ 
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
 diff --git a/dist/utils/index.js b/dist/utils/index.js
-index d203cbc..826e1ce 100644
+index d203cbc75e9261b27fe2daa28a6f2ebe35ef5a05..826e1cec6c8c3dc0e019f62b326e056c7e96259b 100644
 --- a/dist/utils/index.js
 +++ b/dist/utils/index.js
 @@ -1078,7 +1078,9 @@ function isInstructionsMetadata(value) {

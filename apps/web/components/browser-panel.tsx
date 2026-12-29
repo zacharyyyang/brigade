@@ -57,8 +57,12 @@ function forgetPages() {
   writeRecent([])
 }
 
-/** What is laid over the page and would hide under the view: menus, popovers, dialogs. */
-const COVERS = '[data-radix-popper-content-wrapper], [role="dialog"], [role="alertdialog"]'
+/**
+ * What is laid over the page and would hide under the view: menus, popovers, dialogs, and views
+ * over the whole window (`data-overlay`: the computer expanded, teaching a task).
+ */
+const COVERS =
+  '[data-radix-popper-content-wrapper], [role="dialog"], [role="alertdialog"], [data-overlay]'
 
 function overlaps(a: DOMRect, b: DOMRect) {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom

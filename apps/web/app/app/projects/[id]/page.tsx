@@ -7,7 +7,7 @@ import { timeAgo, useDashboard } from '@/components/dashboard'
 import { LIST_LIVE } from '@/components/list-items'
 import { ListRow } from '@/components/list-row'
 import { NewList } from '@/components/new-list'
-import { NewThread, useLastTeammate } from '@/components/new-thread'
+import { ProjectBox } from '@/components/project-chat'
 import { ProjectDecisions } from '@/components/project-decisions'
 import { useProject } from '@/components/project-shell'
 import { describeCron } from '@/components/schedules'
@@ -116,8 +116,6 @@ export default function ProjectOverview() {
     'thread.updated',
   ])
   const triggers = useApi<Trigger[]>(`/triggers?project=${project.id}`)
-  const [chosen, choose] = useLastTeammate()
-  const teammate = teammates.find((t) => t.id === chosen) ?? teammates[0]
 
   const lists = (all.data ?? []).filter((l) => l.projectId === project.id)
   // The lists something moves on; with none, the last changed (the API sends those first).
@@ -217,18 +215,7 @@ export default function ProjectOverview() {
 
   return (
     <div className="flex flex-col gap-6">
-      {teammate && !project.archivedAt && (
-        <NewThread
-          teammate={teammate}
-          rows={2}
-          typeToFocus
-          openAtOnce
-          giveBackHere
-          projectId={project.id}
-          picker={teammates.length > 1 ? { teammates, onChange: choose } : undefined}
-          placeholder={`Ask ${teammate.name} something for ${project.name}…`}
-        />
-      )}
+      {!project.archivedAt && <ProjectBox project={project} />}
 
       {listsFirst ? [listsSection, routinesSection] : [routinesSection, listsSection]}
 
@@ -241,7 +228,7 @@ export default function ProjectOverview() {
         )}
       />
 
-      {!teammate && (
+      {!teammates.length && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Inbox className="size-4" aria-hidden />
           Add an AI teammate to start threads in this project.

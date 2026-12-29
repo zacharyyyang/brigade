@@ -17,6 +17,7 @@ import {
   type BoardRoutine,
   type BoardStopped,
   type BoardThread,
+  type ChatWork,
   DONE_DAYS,
   type ListItemView,
   plainItemText,
@@ -121,6 +122,7 @@ const THREAD_SELECT = {
   archivedAt: true,
   projectId: true,
   startedByMemberId: true,
+  chatOfProjectId: true,
   othersMayPrompt: true,
   computer: { select: { kind: true } },
   teammate: { select: { id: true, name: true } },
@@ -266,6 +268,34 @@ function itemPlace(
   return null
 }
 
+/** What moves in project chats at rest: a thread of theirs at work, or a task that waits for a date. */
+async function chatsMoving(db: ScopedDb, chatIds: string[]) {
+  const moving = new Map<string, { working: boolean; wakeAt: string | null }>()
+  if (!chatIds.length) return moving
+  const [threads, tasks] = await Promise.all([
+    db.session.findMany({
+      where: { rootId: { in: chatIds }, status: { in: ['starting', 'running'] } },
+      distinct: ['rootId'],
+      select: { rootId: true },
+    }),
+    db.projectChatTask.findMany({
+      where: { chatId: { in: chatIds }, state: 'paused' },
+      select: { chatId: true, work: true },
+    }),
+  ])
+  for (const id of chatIds) {
+    const dates = tasks.flatMap((t) => {
+      const { wait } = t.work as ChatWork
+      return t.chatId === id && wait?.kind === 'event' ? [wait.until] : []
+    })
+    moving.set(id, {
+      working: threads.some((t) => t.rootId === id),
+      wakeAt: dates.sort()[0] ?? null,
+    })
+  }
+  return moving
+}
+
 /** The Board for a member: every card, routine and stopped thread of the workspace. */
 export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date()): Promise<Board> {
   const [lists, rows, schedules, laters] = await Promise.all([
@@ -313,6 +343,7 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
             scheduleId: true,
             schedule: { select: { id: true, title: true } },
             startedByMemberId: true,
+            chatOfProjectId: true,
             othersMayPrompt: true,
             computer: { select: { kind: true } },
             teammate: { select: { id: true, name: true } },
@@ -345,6 +376,7 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
   ])
   const mayClose = (t: {
     startedByMemberId: string | null
+    chatOfProjectId: string | null
     othersMayPrompt: boolean
     computer: { kind: string }
   }) => mayWrite(t, scope) || isAdmin(scope)
@@ -478,6 +510,10 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
         ),
       ),
     ])
+  const chats = await chatsMoving(
+    db,
+    offList.flatMap((t) => (t.chatOfProjectId ? [t.id] : [])),
+  )
   const ticketsOfChildren = new Set(childTickets.map((t) => t.session && rootOf(t.session)))
   const working = new Set(childrenWorking.map(rootOf))
   // ---- Threads on no list ----
@@ -555,10 +591,12 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
       })
       continue
     }
+    // A project's chat moves with its threads and its tasks' dates.
+    const chat = chats.get(t.id)
     const moving: BoardReason | null =
-      ACTIVE.includes(t.status) || working.has(t.id) || t.status === 'failed'
+      ACTIVE.includes(t.status) || working.has(t.id) || chat?.working || t.status === 'failed'
         ? 'working'
-        : nextWake.has(t.id)
+        : nextWake.has(t.id) || chat?.wakeAt
           ? 'wakeup'
           : t.pullRequests.some((p) => p.state === 'open')
             ? 'review'
@@ -566,6 +604,7 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
     if (moving) {
       cards.push({
         ...base,
+        wakeAt: base.wakeAt ?? chat?.wakeAt ?? null,
         column: 'in_progress',
         reason: moving,
         note: null,
@@ -574,6 +613,8 @@ export async function board(db: ScopedDb, scope: WorkspaceScope, now = new Date(
       })
       continue
     }
+    // It goes on as long as its project does: at rest, it is neither stopped nor closed.
+    if (t.chatOfProjectId) continue
     // Idle, not done, nothing pending: stopped while recent, then closed with no activity.
     const quietFor = now.getTime() - t.updatedAt.getTime()
     if (quietFor < STOPPED_DAYS * DAY)

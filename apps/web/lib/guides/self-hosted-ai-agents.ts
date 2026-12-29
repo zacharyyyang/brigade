@@ -64,7 +64,7 @@ The pragmatic setup many people land on is hybrid: routine work on a local model
 
 ### What about my Claude or ChatGPT subscription?
 
-This catches a lot of people out. In April 2026 Anthropic stopped letting Claude Pro and Max limits cover third-party agents like OpenClaw; their Claude sign-ins moved to paid extra usage or an API key. Anthropic later announced, then paused, a separate credit for such tools, so check its help center for the current rules. Its developer docs also say third-party products may not offer a claude.ai login unless Anthropic approved them.
+This catches a lot of people out. In April 2026 Anthropic stopped letting Claude Pro and Max limits cover third-party agents like OpenClaw; their Claude sign-ins moved to paid extra usage or an API key. Anthropic later announced, then paused, a separate credit for such tools, and its help center now says third-party apps draw on your plan's limits. The rules have changed several times, so check there first. Its developer docs also say third-party products may not offer a claude.ai login unless Anthropic approved them.
 
 What doesn't change: **the official Claude Code CLI runs on your own machine or server, signed in with your Pro, Max, Ultra or Team plan.** If you want a self-hosted agent that spends the subscription you already pay for, running the official CLI is the dependable way to do it.
 
@@ -132,7 +132,7 @@ Either way, decide where approvals for irreversible actions live *before* you co
     },
     {
       q: 'Can I use my Claude subscription with a self-hosted agent?',
-      a: 'The official Claude Code CLI runs on your own machine or server with your Pro, Max, Ultra or Team plan. Third-party agents like OpenClaw lost subscription coverage for their own Claude sign-in in April 2026 and use extra usage or an API key instead; Anthropic has changed these rules several times, so check its help center.',
+      a: 'The official Claude Code CLI runs on your own machine or server with your Pro, Max, Ultra or Team plan. Third-party agents like OpenClaw lost that coverage in April 2026, but Anthropic’s help center now says third-party apps draw on your plan’s limits again. The rules have changed several times, so check there first.',
     },
     {
       q: 'Are self-hosted AI agents safe?',

@@ -130,7 +130,7 @@ export function CloudHoursBanner({ admin }: { admin: boolean }) {
             onClick={() => void act()}
           >
             {opening && <ActivityIndicator label="Opening Stripe" />}
-            {actionLabel}
+            <span>{actionLabel}</span>
           </Button>
         )}
       </div>

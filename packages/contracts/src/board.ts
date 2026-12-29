@@ -23,7 +23,7 @@ export const BoardReason = z.enum([
   'routine_failed',
   /** The teammate is working, or its children it waits for are. */
   'working',
-  /** It waits on a wake-up it set. */
+  /** It waits on a wake-up it set, or, for a project's chat, on a task's date. */
   'wakeup',
   /** A pull request of it is being reviewed or fixed. */
   'review',

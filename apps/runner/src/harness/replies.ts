@@ -4,7 +4,40 @@
 // wake-up): told it showed nothing, the teammate wrote its answer a second time.
 // The runner tells Claude Code that every tool may end a turn (terminalTools),
 // and asks itself, once, when the turn is over and it knows all of it.
-import { ASIDE_TOOLS, bareToolName, hasVisibleText, type AgentEvent } from '@brigade/contracts'
+import {
+  ASIDE_TOOLS,
+  bareToolName,
+  END_TURN_TOOL,
+  hasVisibleText,
+  type AgentEvent,
+} from '@brigade/contracts'
+
+/** A local download offered as the answer. Never upload a link target automatically:
+ * the model must check the request, sharing scope and source of the file first. */
+const LOCAL_DELIVERY =
+  'Your answer linked a local file that may not open in chat. If this is a finished file you created ' +
+  'for delivery at the person’s request, use save_to_library in an allowed folder and reply with the exact ' +
+  'returned @[path](document:id) mention. Reuse an existing save. Never publish private files, source ' +
+  'references or examples. Respect requests to keep files local. If delivery failed, explain why.'
+
+function localDownload(text: string) {
+  // Inline images already travel with the reply (keepReplyImages).
+  const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`|!\[[^\]\n]*\]\([^)\n]*\)/g, '')
+  for (const [, target] of prose.matchAll(/\]\(([^)\n]{1,2048})\)/g)) {
+    // Markdown allows a quoted or parenthesized title after the destination.
+    // Angle brackets protect spaces in paths, including Windows filenames.
+    const dest = target!.trim()
+    const path = dest.match(/^<([^>]+)>/)?.[1] ?? dest.split(/\s+["'(]/, 1)[0]!
+    if (/^(?:[a-z][\w+.-]+:|\/\/|#)/i.test(path) && !/^file:/i.test(path)) continue
+    if (
+      /\.(?:mp4|mov|webm|m4v|mp3|wav|ogg|m4a|zip|pdf|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|webp|avif)(?:[?#].*)?$/i.test(
+        path,
+      )
+    )
+      return true
+  }
+  return false
+}
 
 /** For a turn that ended with nothing the person can read. */
 export const NO_REPLY =
@@ -32,26 +65,49 @@ export class ReplyWatch {
   private read: 'nothing' | 'before' | 'after' | 'unknown' = 'unknown'
   /** Asked for a reply to a turn that wrote nothing, and none came yet (silent). */
   private askedNothing = false
+  private checkFiles = false
+  private local = false
+  /** A project chat's turn no person started: it owes them nothing once it said so (end_turn, message_user). */
+  private news = false
+  private settled = false
 
-  /** A person's message starts the turn. */
-  start() {
+  /** A person's message starts the turn, or, in a project chat, its threads' news (`news`). */
+  start(checkFiles = false, news = false) {
+    this.news = news
+    this.settled = false
+    this.checkFiles = checkFiles
+    this.local = false
     this.read = 'nothing'
     this.askedNothing = false
   }
 
   /** A person's message steered into the turn: it needs a reply of its own, after what they read. */
   steered() {
+    this.news = false
+    this.settled = false
     this.owe()
   }
 
   /** The turn goes on after a restart. */
   resume() {
+    this.news = false
+    this.settled = false
+    this.checkFiles = false
+    this.local = false
     this.read = 'unknown'
     this.askedNothing = false
   }
 
   see(event: AgentEvent) {
+    if (
+      this.news &&
+      (event.type === 'message.done'
+        ? event.said
+        : event.type === 'tool.started' && bareToolName(event.toolName) === END_TURN_TOOL)
+    )
+      this.settled = true
     if (event.type === 'message.done' && hasVisibleText(event.text)) {
+      this.local = this.checkFiles && localDownload(event.text)
       this.read = 'after'
       this.askedNothing = false
     } else if (event.type === 'tool.started' && !ASIDE_TOOLS.has(bareToolName(event.toolName)))
@@ -65,12 +121,23 @@ export class ReplyWatch {
 
   /** The turn owes the person a reply (what ask asks for), without asking. */
   owes() {
-    return this.read === 'nothing' || this.read === 'before'
+    if (this.settled) return false
+    return this.read === 'nothing' || this.read === 'before' || this.local
   }
 
   /** What to tell the teammate once its turn is over, if it owes the person a reply. Asked once. */
   ask(): string | undefined {
-    const ask = this.read === 'nothing' ? NO_REPLY : this.read === 'before' ? AFTER_STEP : undefined
+    if (this.settled) return undefined
+    const ask =
+      this.read === 'nothing'
+        ? NO_REPLY
+        : this.read === 'before'
+          ? AFTER_STEP
+          : this.local
+            ? LOCAL_DELIVERY
+            : undefined
+    this.local = false
+    this.checkFiles = false
     if (ask) this.read = 'unknown'
     this.askedNothing = ask === NO_REPLY
     return ask

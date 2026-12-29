@@ -1,7 +1,8 @@
 // Messages on the one WebSocket between a runner and the API.
 import { z } from 'zod'
+import { StoredAnswer } from './answers.js'
 import { TerminalCols, TerminalRows } from './terminals.js'
-import { ThreadAttachmentRef } from './attachments.js'
+import { MessageAttachment, ThreadAttachmentRef } from './attachments.js'
 import { ThreadBrowserProfile } from './browser-profiles.js'
 import { CredentialUse, TeammateCredentialSave } from './credentials.js'
 import { TeammateDesignSystem, ThreadDesignSystem } from './design.js'
@@ -48,6 +49,7 @@ import {
 import { ThreadPlaybook } from './playbooks.js'
 import { ScheduleOperation } from './schedules.js'
 import { SkillProposal, ThreadSkill } from './skills.js'
+import { TaskAnswer } from './project-chat.js'
 import { TaskOperation } from './legacy-tasks.js'
 import { TeammateKind } from './chief.js'
 import { UsageRunKind } from './usage.js'
@@ -295,6 +297,12 @@ export const ThreadSpec = z.object({
    */
   tree: z.object({ level: z.number().int().min(0), rootId: z.string() }).nullish(),
   /**
+   * PROJECT_CHAT_PROTOCOL: a project's chat (docs/project-chat.md): its teammate leads the work
+   * there. `roster`: every thread it leads and what each is at, as the prompt was sent (chatRoster),
+   * which the runner gives it with the turn, unseen in the thread.
+   */
+  chat: z.object({ roster: z.string().max(40_000) }).nullish(),
+  /**
    * SIDE_CHAT_PROTOCOL: a side chat (docs/side-panel.md, Side chat): a conversation beside the
    * thread `parentId`, on the same teammate, computer and folder. It works in that thread's
    * folder; its first turn starts from a copy of that thread's conversation (`starter`: the
@@ -392,6 +400,12 @@ export const ThreadSpec = z.object({
       number: z.object({ label: z.string(), unit: z.string().nullable() }).nullable(),
     })
     .nullish(),
+  /**
+   * Its starter turned Auto-merge on and may merge (docs/decisions.md): Brigade merges the thread's
+   * pull requests once they are ready, so its teammates say so rather than offer a merge button.
+   * Older APIs leave it out: off.
+   */
+  autoMerge: z.boolean().default(false),
   /** Set when the teammate is granted a GitHub connection: its repositories through git. */
   git: GitAccess.optional(),
   /**
@@ -528,6 +542,19 @@ const MachineLogin = z.object({
 export const RunnerToApi = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hello'),
+    /** Last buffered event per thread. Recovery waits for contiguous replay through it. */
+    replayThrough: z
+      .array(
+        z.object({
+          sessionId: z.string(),
+          seq: z.number().int().positive(),
+          /** A buffered start or successful account switch with no subsequent turn boundary. */
+          started: z
+            .object({ seq: z.number().int().positive(), teammateId: z.string() })
+            .optional(),
+        }),
+      )
+      .optional(),
     protocolVersion: z.number().int(),
     version: z.string(),
     platform: z.string(),
@@ -1121,6 +1148,22 @@ export type RunnerToApi = z.infer<typeof RunnerToApi>
 export const ThreadPrompt = z.object({
   type: z.literal('thread.prompt'),
   commandId: z.string(),
+  /** API checks a lead's follow-up against this assignment when it queues the command. */
+  projectTask: z
+    .object({
+      chatId: z.string(),
+      id: z.string(),
+      version: z.number().int(),
+      /** Close this cap ticket only when the assignment and command are saved together. */
+      capApproval: z.object({ ticketId: z.string(), memberId: z.string() }).optional(),
+    })
+    .optional(),
+  /** In a project's chat: the task its text settles, in the same step as the API queues it. */
+  taskAnswer: TaskAnswer.optional(),
+  /** In a project's chat: the cap ticket that held it, closed in the step that queues it. */
+  capApproval: z.object({ ticketId: z.string(), memberId: z.string() }).optional(),
+  /** When the person sent it, however long a cap or a move held it since. */
+  sentAt: z.string().optional(),
   /** The teammate that answers first. */
   thread: ThreadSpec,
   text: z.string(),
@@ -1205,7 +1248,11 @@ export const RetryToResume = z.object({
    */
   unstarted: z
     .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('prompt'), text: z.string().optional() }),
+      z.object({
+        kind: z.literal('prompt'),
+        text: z.string().optional(),
+        messageId: z.string().optional(),
+      }),
       z.object({
         kind: z.literal('approval'),
         approvalId: z.string(),
@@ -1502,6 +1549,29 @@ export const ApiToRunner = z.discriminatedUnion('type', [
   /** A person asks the teammate whose turn failed to try it again (RETRY_PROTOCOL). */
   z.object({
     type: z.literal('thread.retry'),
+    /** A project turn blocked before it could consume its prompt or decision. */
+    unstarted: RetryToResume.shape.unstarted,
+    /** Ordered inputs for one retry. One spec per additional responder, as for a prompt. */
+    projectInputs: z
+      .array(
+        z.object({
+          id: z.string(),
+          teammateId: z.string(),
+          input: z.union([
+            RetryToResume.shape.unstarted.unwrap(),
+            // Still queued at restart. Unlike an already read prompt this
+            // must go through the normal message queue, with its files.
+            ThreadPrompt.pick({ text: true, memberId: true, replyTo: true }).extend({
+              kind: z.literal('queued'),
+              messageId: z.string(),
+              attachmentIds: z.array(z.string()),
+              then: z.array(z.string()),
+            }),
+          ]),
+        }),
+      )
+      .optional(),
+    then: z.array(ThreadSpec).optional(),
     commandId: z.string(),
     thread: ThreadSpec,
     /** The error the turn stopped on, as the thread shows it: the teammate is told it. */
@@ -1524,6 +1594,15 @@ export const ApiToRunner = z.discriminatedUnion('type', [
    */
   z.object({
     type: z.literal('thread.queued'),
+    moved: ThreadSpec.shape.moved,
+    /** An open project message can be held by the API across a restart. */
+    projectQueued: z
+      .object({
+        waitingFor: z.enum(['turn', 'person']),
+        attachments: z.array(MessageAttachment).optional(),
+        replyTo: ReplyTo.optional(),
+      })
+      .optional(),
     commandId: z.string(),
     sessionId: z.string(),
     messageId: z.string(),
@@ -1582,6 +1661,11 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     thread: ThreadSpec,
     memberId: z.string(),
     interrupt: z.boolean(),
+    /**
+     * Open the page the thread was on again if its browser stopped since: the desktop is free for it
+     * (nobody records a task there, no other member has control). Unset: not opened.
+     */
+    openPage: z.boolean().optional(),
   }),
   /** Control returns to the teammate, with the person's note and the files changed meanwhile. */
   z.object({
@@ -1694,6 +1778,8 @@ export const ApiToRunner = z.discriminatedUnion('type', [
     callId: z.string(),
     ok: z.boolean(),
     output: z.unknown().optional(),
+    /** In place of `output`: the answer is large, and waits in storage (ANSWERS_PROTOCOL). */
+    stored: StoredAnswer.optional(),
     error: z.string().optional(),
     /** Set when a person decided on the call. */
     decision: z

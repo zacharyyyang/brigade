@@ -352,7 +352,17 @@ export async function setArchived(
 export async function deleteProject(db: ScopedDb, scope: WorkspaceScope, id: string) {
   const project = await db.project.findFirst({ where: { id }, select: SUMMARY })
   if (!project) throw new HTTPException(404, { message: 'Project not found' })
-  await db.project.delete({ where: { id } })
+  await db.$transaction(async (tx) => {
+    // A SET NULL would turn a lead into an ordinary parent whose deletion
+    // cascades to its workers. Serialize with new leads referencing this project.
+    await tx.$queryRaw`SELECT id FROM "Project" WHERE id=${id} FOR UPDATE`
+    if (await tx.session.count({ where: { chatOfProjectId: id } }))
+      throw new HTTPException(409, {
+        message:
+          'Delete the project chats first to keep their work threads, or archive this project.',
+      })
+    await tx.project.delete({ where: { id } })
+  })
   if (project.logo) await removeLogo(projectLogoKey(scope, id))
   await audit({
     ...scope,

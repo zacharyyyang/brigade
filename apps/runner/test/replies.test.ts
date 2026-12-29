@@ -102,3 +102,61 @@ test("every tool ends a turn for Claude Code: Brigade's by its MCP name, and its
   assert.ok(names.includes('mcp__harness-tools__set_wakeup'))
   for (const own of ['Bash', 'Read', 'TodoWrite', 'ToolSearch']) assert.ok(names.includes(own))
 })
+
+test('file delivery checks local downloads only, once per answer', () => {
+  for (const reply of [
+    '[Download](C:/Users/me/movie.mp4)',
+    '[Movie](file:///tmp/film.mov)',
+    '[File](./report.pdf)',
+    '[Download](export.zip)',
+    '[Movie](./clip.mp4 "Play it")',
+    "[Movie](<C:/My Videos/edit.mov> 'View')",
+    '[Archive](output.zip (Saved file))',
+  ]) {
+    const watch = new ReplyWatch()
+    watch.start(true)
+    watch.see(text(reply))
+    assert.ok(watch.owes())
+    assert.match(watch.ask()!, /save_to_library/)
+    watch.see(text(reply))
+    assert.equal(watch.ask(), undefined)
+  }
+  for (const reply of [
+    '@[Videos/clip.mp4](document:abc)',
+    '[play](https://example.com/film.mp4)',
+    '[source](./index.ts)',
+    '![Already displayed](./chart.png)',
+    '`[example](out.mp4)`',
+    '[doc](//example.com/file.pdf)',
+    '[play](https://example.com/film.mp4 "Film")',
+    '[source](./index.ts "example.mp4")',
+  ]) {
+    const watch = new ReplyWatch()
+    watch.start(true)
+    watch.see(text(reply))
+    assert.equal(watch.owes(), false)
+    assert.equal(watch.ask(), undefined)
+  }
+})
+
+test('a project chat’s news turn that told the person, or had nothing to tell, owes no reply', () => {
+  const news = (...events: AgentEvent[]) => {
+    const watch = new ReplyWatch()
+    watch.start(false, true)
+    for (const event of events) watch.see(event)
+    return watch
+  }
+  const quiet = news(call('read_child'), call('end_turn'))
+  assert.equal(quiet.owes(), false)
+  assert.equal(quiet.ask(), undefined)
+  const said = { ...text('The page is up.'), said: true } as AgentEvent
+  assert.equal(news(call('message_user'), said, call('message_thread')).ask(), undefined)
+  // Neither: it is asked, as any turn.
+  assert.equal(news(call('read_child')).ask(), NO_REPLY)
+  // A person wrote meanwhile: they are answered.
+  const joined = news(call('end_turn'))
+  joined.steered()
+  assert.equal(joined.ask(), NO_REPLY)
+  // A turn the person started owes them a reply, whatever it called.
+  assert.equal(turn(call('end_turn')).ask(), NO_REPLY)
+})

@@ -32,6 +32,27 @@ test('follow_thread sends an operation the API accepts', async () => {
   })
 })
 
+test('follow_thread asks to go on only when told to, and unfollow_thread stops it', async () => {
+  const sent: Parameters<ScheduleCaller>[0][] = []
+  const tools = childTools(
+    async (call) => {
+      sent.push(call)
+      return { ok: true }
+    },
+    { child: false, follow: true, tree: { level: 0, rootId: 'root-1' } },
+  )
+  const options = { toolCallId: 'call-1', messages: [] } as never
+  await tools.follow_thread!.execute!({ threadId: 'thread-1', keep: true }, options)
+  await tools.unfollow_thread!.execute!({ threadId: 'thread-1' }, options)
+  assert.deepEqual(
+    sent.map((s) => ScheduleOperation.parse(s.operation)),
+    [
+      { name: 'follow_thread', threadId: 'thread-1', keep: true },
+      { name: 'unfollow_thread', threadId: 'thread-1' },
+    ],
+  )
+})
+
 // Sub-threads (docs/sub-threads.md): what a thread is offered depends on its level, and only where
 // its API says the tree (ThreadSpec.tree): an older API would drop the new fields.
 

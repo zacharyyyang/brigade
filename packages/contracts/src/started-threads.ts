@@ -28,6 +28,7 @@ export const StartedThreadOperations = [
   /** To a child of the thread calling, or a thread it started (start_thread). */
   z.object({
     name: z.literal('message_thread'),
+    requestIds: z.array(z.number().int().positive()).min(1).max(8).optional(),
     threadId: Text.max(64),
     text: Text.max(20_000),
     rework: ReworkPlan.optional(),

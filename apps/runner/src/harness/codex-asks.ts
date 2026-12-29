@@ -31,12 +31,19 @@ const INVALID_QUESTIONS =
  * turned off (claude-settings.ts) and it asks with ask_user, as Codex does. Its tickets still wait:
  * a call of Brigade's own tool, not a hook. Pi's asks wait too.
  */
-export function asksOpenAtOnce(harness: TeammateHarness | undefined): ReadonlySet<string> {
+export function asksOpenAtOnce(
+  harness: TeammateHarness | undefined,
+  /**
+   * A project chat's lead (docs/project-chat.md): its tickets hold no turn on Claude Code either,
+   * so its threads' reports still reach it while a person has not answered.
+   */
+  chat = false,
+): ReadonlySet<string> {
   if (harness === 'codex' || harness === 'antigravity')
     return new Set([OPEN_TICKET_TOOL, ASK_USER_TOOL])
   if (harness === 'pi') return new Set()
   // Claude Code, the default harness.
-  return new Set([ASK_USER_TOOL])
+  return new Set(chat ? [OPEN_TICKET_TOOL, ASK_USER_TOOL] : [ASK_USER_TOOL])
 }
 
 /** Open the ask; one that could not be kept is not open, and the teammate is told so. */
@@ -109,8 +116,9 @@ export function asksAtOnce(
   harness: TeammateHarness | undefined,
   open: (call: WaitingCall) => Promise<void>,
   closedApps?: () => readonly string[],
+  chat = false,
 ): Record<string, Tool> {
-  const names = asksOpenAtOnce(harness)
+  const names = asksOpenAtOnce(harness, chat)
   return Object.fromEntries(
     Object.entries(asksWithoutWaiting(open, closedApps)).filter(([name]) => names.has(name)),
   )

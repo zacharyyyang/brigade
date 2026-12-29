@@ -9,6 +9,8 @@ import {
   ArchiveRestore,
   CircleCheck,
   Clock,
+  CornerDownRight,
+  CornerLeftUp,
   EllipsisVertical,
   Globe,
   Pencil,
@@ -49,7 +51,7 @@ import { changeThread, setPinned, useShownThreads } from '@/lib/optimistic-threa
 import { pageAfterDeletingThread } from '@/lib/sidebar-filter'
 import { wakeLabel } from '@/lib/snooze'
 
-type Action = 'preview' | 'pin' | 'later' | 'rename' | 'done' | 'archive' | 'delete'
+type Action = 'preview' | 'pin' | 'later' | 'rename' | 'chat' | 'done' | 'archive' | 'delete'
 
 export type MenuThread = Pick<
   ThreadSummary,
@@ -61,7 +63,13 @@ export type MenuThread = Pick<
   | 'othersMayPrompt'
   | 'previewRunning'
   | 'doneAt'
-> & { startedBy: { id: string }; parent?: { id: string } | null }
+> & {
+  startedBy: { id: string }
+  parent?: { id: string } | null
+  projectId?: string | null
+  chatOfProjectId?: string | null
+  origin?: ThreadSummary['origin']
+}
 
 /** What the menu shows for this member, and what each item does. */
 export function useThreadMenu({
@@ -89,13 +97,23 @@ export function useThreadMenu({
   const [busy, setBusy] = useState(false)
   // Snooze's times, open beside the menu: by its letter, or the pointer on it.
   const [snoozing, setSnoozing] = useState(false)
-  const { openPreview } = useThreadPanel()
+  const { openPreview, threads } = useThreadPanel()
 
   const starter = thread.startedBy.id === memberId
   // As the API decides (routes/threads.ts): who may write in it renames, marks done and
   // archives it, its starter deletes it, and admins do all of them.
   const mayChange = starter || !!thread.othersMayPrompt || admin
   const mayDelete = starter || admin
+  // This member's project chats (docs/project-chat.md): one of them leads the thread, or could.
+  const chats = (threads ?? []).filter((t) => t.chatOfProjectId && t.startedBy.id === memberId)
+  const led = starter && chats.some((t) => t.id === thread.parent?.id)
+  const mayHand =
+    starter &&
+    !thread.parent &&
+    !thread.chatOfProjectId &&
+    thread.origin === 'member' &&
+    !!thread.projectId &&
+    chats.some((t) => t.chatOfProjectId === thread.projectId)
   // Pin, Snooze, Done and Archive show at once (lib/optimistic-threads.ts): as clicked, while
   // their requests go.
   const state = { ...thread, ...useShownThreads().get(thread.id) }
@@ -109,7 +127,11 @@ export function useThreadMenu({
     setSnoozing(false)
     if (action === 'preview') return openPreview(thread.id)
     if (action === 'rename') return onRename()
-    if (action === 'delete' && !confirm(await deleteQuestion(thread.id, title))) return
+    if (
+      action === 'delete' &&
+      !confirm(await deleteQuestion(thread.id, title, !!thread.chatOfProjectId))
+    )
+      return
     const path = `/threads/${thread.id}`
     const refused = (e: unknown) => alert(e instanceof Error ? e.message : String(e))
     const now = new Date().toISOString()
@@ -158,6 +180,10 @@ export function useThreadMenu({
       ).catch(refused)
     setBusy(true)
     try {
+      if (action === 'chat') {
+        await api(`${path}/chat`, { method: 'PUT', body: { on: !led } })
+        return void onChanged()
+      }
       await api(path, { method: 'DELETE' })
       onDeleted(thread.id)
       onChanged()
@@ -193,13 +219,20 @@ export function useThreadMenu({
       show: later || (!archived && !thread.parent),
     },
     { action: 'rename', label: 'Rename', icon: <Pencil />, key: 'R', show: mayChange },
+    {
+      action: 'chat',
+      label: led ? 'Take back from the project chat' : 'Hand to the project chat',
+      icon: led ? <CornerLeftUp /> : <CornerDownRight />,
+      key: 'C',
+      show: led || mayHand,
+    },
     // The work asked in it is delivered, as its teammate declares it; a child shows in its parent.
     {
       action: 'done',
       label: done ? 'Reopen' : 'Mark done',
       icon: done ? <RotateCcw /> : <CircleCheck />,
       key: 'M',
-      show: mayChange && !thread.parent,
+      show: mayChange && !thread.parent && !thread.chatOfProjectId,
     },
     {
       action: 'archive',
@@ -409,7 +442,7 @@ function RenameDialog({
 }
 
 /** Delete's confirmation: the schedules reporting to the thread go with it, so it says so. */
-async function deleteQuestion(id: string, title: string) {
+async function deleteQuestion(id: string, title: string, chat: boolean) {
   const schedules = await api<Thread>(`/threads/${id}`)
     .then((t) => t.reportingSchedules)
     .catch(() => [])
@@ -420,5 +453,7 @@ async function deleteQuestion(id: string, title: string) {
       : schedules.length === 1
         ? `\n\nThe schedule ${names} reports here: it will be deleted too, with its runs.`
         : `\n\nThe schedules ${names} report here: they will be deleted too, with their runs.`
-  return `Delete “${title}” for good, with its files? This can't be undone.${also}`
+  // A project's chat: the threads it led are the person's, not its own (src/project-chat.ts).
+  const led = chat ? '\n\nThe threads it started stay, each on its own.' : ''
+  return `Delete “${title}” for good, with its files? This can't be undone.${led}${also}`
 }

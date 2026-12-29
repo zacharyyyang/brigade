@@ -259,7 +259,9 @@ function PreviewSetupDialog({
               }}
             >
               {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-              {setup ? `Ask ${teammateName} to set it up` : `Ask ${teammateName} to start it`}
+              <span>
+                {setup ? `Ask ${teammateName} to set it up` : `Ask ${teammateName} to start it`}
+              </span>
             </Button>
           </div>
         </DialogFooter>

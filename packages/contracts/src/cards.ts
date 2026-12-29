@@ -91,7 +91,10 @@ const isCard = (block: Block | undefined): block is Block =>
  * it has none: doneLine finds one); one elsewhere is an example, and stays. Only blocks at the
  * reply's root are read (rootBlocks).
  */
-export function replyCard(text: string): {
+export function replyCard(
+  text: string,
+  { allowMerge = true } = {},
+): {
   text: string
   replies?: SuggestedReplies
   choices?: Choices
@@ -105,7 +108,7 @@ export function replyCard(text: string): {
   const taken = done ? [...cards, done] : cards
   // Taken out, the blocks leave their reply trimmed; a reply without one stays as written.
   const rest = taken.length ? without(text, taken).trim() : text
-  const read = cardOf(withoutWrittenCall(rest), cards.at(-1))
+  const read = cardOf(withoutWrittenCall(rest), cards.at(-1), allowMerge)
   return done ? { ...read, done: done.body.replace(/\s+/g, ' ').trim() } : read
 }
 
@@ -113,6 +116,7 @@ export function replyCard(text: string): {
 function cardOf(
   rest: string,
   last: Block | undefined,
+  allowMerge: boolean,
 ): { text: string; replies?: SuggestedReplies; choices?: Choices } {
   if (!last) return { text: rest }
   if (last.info === REPLIES_BLOCK) {
@@ -127,6 +131,9 @@ function cardOf(
       .filter(Boolean)
     const actions = lines.flatMap((line) => {
       const action = ACTION_LINE.exec(line)
+      // Merge targets the last PR opened in this thread. A project update may be
+      // about a different thread's PR, even with the same number in another repo.
+      if (!allowMerge && action?.[1]?.toLowerCase() === 'merge') return []
       const label = action && buttonText(action[2]!)
       return action && label ? [{ action: action[1] as ReplyAction, label: clip(label) }] : []
     })

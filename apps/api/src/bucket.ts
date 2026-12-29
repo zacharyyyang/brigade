@@ -140,6 +140,16 @@ export function threadFileKey(scope: Scope, sessionId: string, name: string) {
 }
 
 /**
+ * The bucket key of a part of a connected App's large answer (large-answers.ts). In the thread's
+ * files folder: deleted with the thread, should its runner not remove it first.
+ */
+export function answerPartKey(scope: Scope, sessionId: string, answerId: string, part: number) {
+  if (!SAFE.test(answerId) || !Number.isSafeInteger(part) || part < 0)
+    throw new Error('Invalid bucket key part')
+  return `${threadFilesPrefix(scope, sessionId)}answers/${answerId}/${part}`
+}
+
+/**
  * The bucket key of a chunk of a quiet thread's events, those from `firstSeq` to `lastSeq`, as the
  * run that wrote it (`attempt`) put it there (cold-events.ts). In the thread's files folder:
  * deleted with the thread, as its files are.

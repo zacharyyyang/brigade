@@ -51,7 +51,7 @@ function scripted(prompts: string[], answers: (string | undefined)[]) {
   }
 }
 
-async function turn(answers: (string | undefined)[]) {
+async function turn(answers: (string | undefined)[], options: Partial<ThreadSpec> = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'brigade-no-answer-'))
   const prompts: string[] = []
   const events: AgentEvent[] = []
@@ -63,6 +63,7 @@ async function turn(answers: (string | undefined)[]) {
     connectors: [],
     fallbacks: [],
     effort: null,
+    ...options,
   } as unknown as ThreadSpec
   const thread = new HarnessThread(
     spec,
@@ -140,4 +141,25 @@ test('an answer at once: nothing asked, no error', async () => {
   assert.equal(prompts.length, 1)
   assert.deepEqual(outcome, { status: 'idle' })
   assert.equal(events.filter((e) => e.type === 'error').length, 0)
+})
+
+test('a local movie download gets one chance to deliver the library file', async () => {
+  const link = '[Download](./trend-short.mp4)'
+  const saved = '@[Videos/trend-short.mp4](document:file1)'
+  const { prompts, events } = await turn([link, saved], { library: 'read_write' })
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1]!, /save_to_library/)
+  assert.ok(events.some((e) => e.type === 'message.done' && e.text === saved))
+  assert.equal(events.filter((e) => e.type === 'turn.completed').length, 1)
+  assert.equal(
+    (
+      await turn([link, link], {
+        library: 'read',
+        libraryFolders: [{ path: 'Videos', access: 'read_write' }],
+      })
+    ).prompts.length,
+    2,
+  )
+  assert.equal((await turn([link], { library: 'read' })).prompts.length, 1)
+  assert.equal((await turn([link], { library: 'read_write', private: true })).prompts.length, 1)
 })

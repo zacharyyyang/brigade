@@ -1361,7 +1361,11 @@ async function toView(
                 select: { id: true },
                 take: 1,
               },
-              following: { where: { deliveredAt: null }, select: { id: true }, take: 1 },
+              following: {
+                where: { deliveredAt: null, endedAt: null },
+                select: { id: true },
+                take: 1,
+              },
             },
           },
         },

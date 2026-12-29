@@ -488,6 +488,7 @@ function newThread(input: {
     wakeups: [],
     replyWatches: [],
     followers: [],
+    following: [],
     reportingSchedules: [],
     trigger: null,
     schedule: null,

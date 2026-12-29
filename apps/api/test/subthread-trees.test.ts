@@ -639,10 +639,19 @@ describe('agent swarm sub-threads', { skip: database ? false : 'no database' }, 
         name: 'read_child',
         threadId: hers.id,
       } as never) as Promise<Record<string, any>>
+    const listed = async () =>
+      (
+        (await handleChildCall(db, scope, his, riley, { name: 'list_children' } as never)) as {
+          following?: { threadId: string }[]
+        }
+      ).following?.map((f) => f.threadId)
     assert.equal((await read()).error, undefined)
+    assert.deepEqual(await listed(), [hers.id])
     // Closed to others since.
     await prisma.session.update({ where: { id: hers.id }, data: { othersMayPrompt: false } })
     assert.match((await read()).error ?? '', /may no longer read that one/)
+    // Nor is its title or report listed.
+    assert.equal(await listed(), undefined)
   })
 
   test('a finished sub-thread goes on when told more, even with the tree full: the cap is on new ones', async () => {

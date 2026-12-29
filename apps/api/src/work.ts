@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   type AgentEvent,
+  type ChatWork,
   type Effort,
   loginName,
   loginOf,
@@ -11,15 +12,25 @@ import {
   type ReplyTo,
   RETRY_PROTOCOL,
   type ThreadAttachmentRef,
+  type ThreadPrompt,
   USAGE_LIMIT_RESUMED,
   messageCommand,
 } from '@brigade/contracts'
 import { HTTPException } from 'hono/http-exception'
 import { attachToThread, detach } from './attachments.js'
 import { audit } from './audit.js'
+import { parentChanged } from './children.js'
 import { capLabel, turnCapReached } from './caps.js'
 import type { HarnessRun, RunnerToApi } from '@brigade/contracts'
-import { scoped, type Scope, type ScopedDb } from './db.js'
+import { Prisma, scoped, type Scope, type ScopedDb } from './db.js'
+import { claimFollowUp, settleTask } from './project-dispatch.js'
+import {
+  pendingProjectBatches,
+  pendingProjectInputs,
+  responders,
+  unstartedInput,
+} from './recovery.js'
+import { chatHeld, checkChat } from './project-chat-hold.js'
 import { refuseWhileDeleting } from './deletion-fence.js'
 import { describeError, hubs, threadUpdated } from './hub.js'
 import { commandExpired, isKept } from './runner-commands.js'
@@ -50,6 +61,8 @@ type Prompt = {
   attachments?: ThreadAttachmentRef[]
   /** The sender's id for it, shown while it is queued (see SendMessage). */
   messageId?: string
+  /** When the API got it from the person: set there only, and kept through a cap or a move. */
+  sentAt?: string
   /** Give it to the teammate's running turn instead of queuing it. */
   steer?: boolean
   /** The earlier message it replies to. */
@@ -98,6 +111,11 @@ export async function promptThread(
   thread: Thread,
   prompt: Prompt,
   options: {
+    projectTask?: ThreadPrompt['projectTask']
+    /** What a member's message settles in their project's chat, in the step that keeps it. */
+    taskAnswer?: ThreadPrompt['taskAnswer']
+    /** The cap ticket this message of a project's chat waited in, closed once it is kept. */
+    capApproval?: ThreadPrompt['capApproval']
     isNew?: boolean
     skipCaps?: boolean
     /** A new thread's title from its first message: the runner suggests a better one. */
@@ -113,6 +131,10 @@ export async function promptThread(
 ): Promise<'sent' | 'queued' | 'offline' | 'paused'> {
   // Every turn starts here: none in a workspace being deleted, whose computer and Apps are going.
   await refuseWhileDeleting(scope.workspaceId)
+  if (thread.chatOfProjectId) await checkChat(thread)
+  // What tells when they sent a request (askedSince) is found by its message's id.
+  if (thread.chatOfProjectId && prompt.memberId && !prompt.messageId)
+    prompt = { ...prompt, messageId: randomUUID() }
   // Whose requests it works on: Brigade's own notes (a wake-up, a report) change nothing.
   const asker = prompt.memberId ?? prompt.onBehalfOf
   if (asker) await noteAsker(db, thread.id, asker)
@@ -146,6 +168,13 @@ export async function promptThread(
     const refused = await goalCommandRefusal(scope, thread.computer.id)
     if (refused) throw new HTTPException(409, { message: refused })
   }
+  const { taskAnswer } = options
+  const settling = taskAnswer && { ...taskAnswer, text: prompt.text }
+  const settled = async () => {
+    if (!taskAnswer) return
+    await parentChanged(scope, thread.id).catch(() => undefined)
+    void hubs.get(scope.workspaceId).notifyList('tickets.updated')
+  }
   const ids = prompt.teammateIds?.length ? prompt.teammateIds : [currentTeammate(thread).id]
   const responders = ids.map((id) => teammateIn(thread, id))
   const hub = hubs.get(scope.workspaceId)
@@ -169,23 +198,30 @@ export async function promptThread(
       isNew: (options.isNew ?? false) && teammate.id === thread.teammateId,
     })
     if (reached) {
-      await db.session.updateMany({ where: { id: thread.id }, data: { status: 'paused' } })
-      const ticket = await db.ticket.create({
-        data: {
-          sessionId: thread.id,
-          type: 'cap',
-          title: `${teammate.name} reached its cap of ${reached.limit} ${capLabel[reached.cap]}`,
-          payload: {
-            ...reached,
-            teammateId: teammate.id,
-            pending: {
-              ...prompt,
-              teammateIds: ids,
-              // Sent with its id once allowed, so it still reaches the thread once.
-              ...(options.commandId ? { commandId: options.commandId } : {}),
+      const ticket = await db.$transaction(async (tx) => {
+        // A capped follow-up reserves the assignment through the open
+        // ticket. The worker's current turn still owns its own status.
+        if (options.projectTask) await claimFollowUp(tx, thread.id, options.projectTask)
+        else await tx.session.updateMany({ where: { id: thread.id }, data: { status: 'paused' } })
+        if (settling && prompt.memberId) await settleTask(tx, thread.id, prompt.memberId, settling)
+        return tx.ticket.create({
+          data: {
+            sessionId: thread.id,
+            type: 'cap',
+            title: `${teammate.name} reached its cap of ${reached.limit} ${capLabel[reached.cap]}`,
+            payload: {
+              ...reached,
+              teammateId: teammate.id,
+              pending: {
+                ...prompt,
+                ...(options.projectTask ? { projectTask: options.projectTask } : {}),
+                teammateIds: ids,
+                // Sent with its id once allowed, so it still reaches the thread once.
+                ...(options.commandId ? { commandId: options.commandId } : {}),
+              },
             },
-          },
-        } as never,
+          } as never,
+        })
       })
       await audit({
         ...scope,
@@ -194,11 +230,15 @@ export async function promptThread(
         target: { type: 'thread', id: thread.id },
         data: { ...reached, ticketId: ticket.id },
       })
-      void hubs.get(scope.workspaceId).broadcast(threadUpdated(thread.id, 'paused'))
+      await settled()
+      if (options.projectTask) void hubs.get(scope.workspaceId).notifyList('tickets.updated')
+      else void hubs.get(scope.workspaceId).broadcast(threadUpdated(thread.id, 'paused'))
       return 'paused'
     }
   }
-  const specs = await Promise.all(responders.map((teammate) => specFor(db, thread, { teammate })))
+  const specs = await Promise.all(
+    responders.map((teammate) => specFor(db, thread, { teammate, settling })),
+  )
   // The last to answer is the one a later message without a mention goes to.
   const now = Date.now()
   await Promise.all(
@@ -211,12 +251,18 @@ export async function promptThread(
   )
   const [first, ...then] = specs
   const commandId = options.commandId ?? randomUUID()
+  if (thread.chatOfProjectId && (prompt.memberId || canRecoverProjectInputs(thread.status)))
+    await resumeProjectInputs(db, thread, prompt.memberId ?? thread.startedByMemberId, commandId)
   let sent: Awaited<ReturnType<typeof promptThread>>
   try {
     sent = await hubs.get(thread.computer.workspaceId).dispatch(thread.computer, {
       type: 'thread.prompt',
       commandId,
       thread: first!,
+      ...(options.projectTask ? { projectTask: options.projectTask } : {}),
+      ...(taskAnswer ? { taskAnswer } : {}),
+      ...(options.capApproval ? { capApproval: options.capApproval } : {}),
+      ...(prompt.sentAt ? { sentAt: prompt.sentAt } : {}),
       text: prompt.text,
       memberId: prompt.memberId,
       then,
@@ -234,8 +280,10 @@ export async function promptThread(
     console.warn(
       `thread ${thread.id}: prompt ${commandId} kept, sending it failed: ${describeError(error)}`,
     )
+    await settled()
     return 'queued'
   }
+  if (sent !== 'offline') await settled()
   // A side chat whose thread began moving while this was on its way: not sent (asOfNow).
   if ((thread as { side?: boolean }).side && (await commandExpired(commandId))) {
     const refused = await sideChatRefusal(thread as Parameters<typeof sideChatRefusal>[0])
@@ -246,6 +294,148 @@ export async function promptThread(
     })
   }
   return sent
+}
+
+// A project decision can be accepted before admission (starting),
+// or held for another approval (waiting). Both still need a receipt
+// from the turn that actually takes them.
+const recoverableStatuses: Thread['status'][] = ['idle', 'waiting', 'starting']
+export const canRecoverProjectInputs = (status: Thread['status']) =>
+  recoverableStatuses.includes(status)
+
+// The runner acknowledges a batch before its turns run. Check delivery
+// receipts when a connection returns or a hold ends.
+export async function recoverProjectInputs(
+  db: ScopedDb,
+  target: { computerId?: string; id?: string },
+  replayThrough?: Map<string, number>,
+) {
+  const chats = await db.session.findMany({
+    where: {
+      ...target,
+      chatOfProjectId: { not: null },
+      chatPause: null,
+      status: { in: recoverableStatuses },
+      archivedAt: null,
+      controlledByMemberId: null,
+      move: { equals: Prisma.DbNull },
+      workspace: { projectChatsPaused: false },
+      runnerCommands: { none: { type: 'thread.retry', status: 'pending' } },
+    },
+    select: { id: true, lastSeq: true },
+  })
+  const ready = chats.filter(({ id, lastSeq }) => {
+    if ((replayThrough?.get(id) ?? 0) > lastSeq) return false
+    replayThrough?.delete(id)
+    return true
+  })
+  for (const [id, inputs] of await pendingProjectBatches(db, ready)) {
+    try {
+      const thread = await loadThread(db, id)
+      if (
+        !thread.chatOfProjectId ||
+        thread.chatPause ||
+        !canRecoverProjectInputs(thread.status) ||
+        thread.controlledByMemberId ||
+        thread.archivedAt ||
+        thread.move ||
+        (target.computerId && thread.computerId !== target.computerId) ||
+        (await chatHeld(thread.workspaceId, thread.startedByMemberId))
+      )
+        continue
+      await queueProjectInputs(
+        db,
+        thread,
+        thread.startedByMemberId,
+        randomUUID(),
+        undefined,
+        inputs,
+      )
+    } catch (error) {
+      // One unavailable computer or missing responder must not prevent
+      // other threads from reconnecting. Unreceived inputs stay pending.
+      console.warn(`chat ${id}: could not recover pending inputs: ${describeError(error)}`)
+    }
+  }
+}
+
+// A message, answer or approval must not overtake an interrupted batch.
+export async function resumeProjectInputs(
+  db: ScopedDb,
+  thread: Thread,
+  memberId: string,
+  commandId: string = randomUUID(),
+) {
+  if (
+    thread.chatOfProjectId &&
+    thread.lastSeq &&
+    (thread.status === 'failed' || canRecoverProjectInputs(thread.status))
+  )
+    await queueProjectInputs(db, thread, memberId, 'pending-' + commandId)
+}
+
+async function queueProjectInputs(
+  db: ScopedDb,
+  thread: Thread,
+  memberId: string,
+  commandId: string,
+  retryError?: string,
+  recovered?: Awaited<ReturnType<typeof pendingProjectInputs>>,
+) {
+  const inputs = recovered ?? (await pendingProjectInputs(db, thread))
+  if (inputs.length) {
+    if (memberId !== thread.startedByMemberId)
+      throw new HTTPException(403, { message: 'Only the owner can resume pending project work.' })
+    // A retry can move to a new computer. Resolve every original responder
+    // before dispatching anything, and preserve the order of the answers.
+    const specs = new Map<string, Awaited<ReturnType<typeof specFor>>>()
+    const projectInputs = inputs.map((item) => {
+      if (!('queued' in item)) return item
+      const { messageId, text, memberId, attachments, replyTo } = item.queued
+      const [first, ...then] = responders(thread, text).map((t) => t.id)
+      return {
+        id: 'queued-' + messageId,
+        teammateId: first!,
+        input: {
+          kind: 'queued' as const,
+          messageId,
+          text,
+          memberId,
+          replyTo,
+          then,
+          attachmentIds: attachments?.map((a) => a.id) ?? [],
+        },
+      }
+    })
+    for (const teammateId of projectInputs.flatMap(({ teammateId, input }) =>
+      input.kind === 'queued' ? [teammateId, ...input.then] : [teammateId],
+    )) {
+      if (specs.has(teammateId)) continue
+      const original = teammateIn(thread, teammateId)
+      if (original.id !== teammateId)
+        throw new HTTPException(409, {
+          message: 'A teammate who asked for a decision is no longer in this thread.',
+        })
+      specs.set(teammateId, await specFor(db, thread, { teammate: original }))
+    }
+    // One durable command: a disconnect, cap or retry cannot cut the list in two.
+    const [first, ...then] = specs.values()
+    const sent = await hubs.get(thread.computer.workspaceId).dispatch(thread.computer, {
+      type: 'thread.retry',
+      commandId,
+      projectInputs,
+      thread: first!,
+      ...(then.length ? { then } : {}),
+      error: retryError,
+      memberId,
+    })
+    if (sent === 'offline')
+      throw new HTTPException(409, {
+        message: 'That computer is offline. Start its runner and try again.',
+      })
+    return true
+  }
+  return false
 }
 
 /**
@@ -262,6 +452,11 @@ export async function retryThread(
   memberId: string,
   commandId: string = randomUUID(),
 ) {
+  if (thread.chatOfProjectId) {
+    if (thread.startedByMemberId !== memberId)
+      throw new HTTPException(403, { message: 'Only the owner can retry this project chat.' })
+    await checkChat(thread)
+  }
   // A side chat whose thread moved away tries nothing again on the old computer.
   const sideRefused = await sideChatRefusal(thread as Parameters<typeof sideChatRefusal>[0])
   if (sideRefused) throw new HTTPException(409, { message: sideRefused })
@@ -270,11 +465,18 @@ export async function retryThread(
     throw new HTTPException(409, {
       message: "This computer's Brigade is too old to try a turn again. Send a message instead.",
     })
+  if (
+    thread.chatOfProjectId &&
+    canRecoverProjectInputs(thread.status) &&
+    (await queueProjectInputs(db, thread, memberId, commandId))
+  )
+    return
   // The thread's latest turn event: an error, or a usage-limit pause, with the turn it ended before it.
   const [last, started] = await Promise.all([
     db.sessionEvent.findFirst({
       where: {
         sessionId: thread.id,
+        ...(thread.chatOfProjectId ? { seq: { lte: thread.lastSeq } } : {}),
         type: {
           in: ['turn.started', 'turn.completed', 'error', 'message.user', 'account.switched'],
         },
@@ -303,13 +505,59 @@ export async function retryThread(
     throw new HTTPException(409, {
       message: 'There is nothing to try again: no turn failed or paused on a usage limit.',
     })
+  // A manual retry can land on a new runner. Reconstruct only an input
+  // that failed admission, never one the harness has already started.
+  let unstarted
+  const admissionError =
+    thread.chatOfProjectId && lastEvent?.type === 'error' && lastEvent.beforeProjectTurn
+      ? lastEvent
+      : undefined
+  if (admissionError) {
+    if (await queueProjectInputs(db, thread, memberId, commandId, retryError)) return
+    const input = await db.sessionEvent.findFirst({
+      where: {
+        sessionId: thread.id,
+        seq: { lte: thread.lastSeq },
+        type: {
+          in: [
+            'turn.started',
+            'turn.completed',
+            'control.changed',
+            'message.user',
+            'question.answered',
+            'ticket.answered',
+            'approval.resolved',
+          ],
+        },
+      },
+      orderBy: { seq: 'desc' },
+      select: { data: true },
+    })
+    const boundary = input?.data as AgentEvent | undefined
+    // A turn that did start may have failed later. Retry that turn normally
+    // without re-sending the answer that originally started it.
+    if (
+      boundary &&
+      boundary.type !== 'turn.started' &&
+      'projectInputId' in boundary &&
+      boundary.projectInputId
+    )
+      throw new HTTPException(409, { message: 'The teammate already received this decision.' })
+    unstarted = unstartedInput(boundary, 'beforeProjectTurn')
+  }
   const turn = started?.data as AgentEvent | undefined
-  const teammate = teammateIn(thread, turn?.type === 'turn.started' ? turn.teammateId : undefined)
+  // A denied responder has no turn.started yet. The last started turn
+  // may belong to a different harness and folder.
+  const teammate = teammateIn(
+    thread,
+    admissionError?.teammateId ?? (turn?.type === 'turn.started' ? turn.teammateId : undefined),
+  )
   const sent = await hubs.get(thread.computer.workspaceId).dispatch(thread.computer, {
     type: 'thread.retry',
     commandId,
     thread: await specFor(db, thread, { teammate }),
     error: retryError,
+    ...(unstarted ? { unstarted } : {}),
     memberId,
   })
   if (sent === 'offline')
@@ -462,6 +710,9 @@ export async function handoffThread(
 
 /** A check made with a thread's creation, under a lock (startThread's `guard`). */
 export type StartGuard = {
+  /** Bind the new worker to its task before either becomes visible. */
+  undoAssignment?: (id: string) => Promise<boolean>
+  assign?: (tx: import('./project-tasks.js').TaskTx, id: string) => Promise<string | null>
   lock: string
   /** Why it may not be made, or null; read through the transaction's client. */
   check: (tx: Pick<ScopedDb, 'session'>) => Promise<string | null>
@@ -483,7 +734,10 @@ async function createSession(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${guard.lock}, 0))`
     const why = await guard.check(tx)
     if (why) throw new HTTPException(409, { message: why })
-    return tx.session.create(args)
+    const thread = await tx.session.create(args)
+    const error = await guard.assign?.(tx, thread.id)
+    if (error) throw new HTTPException(409, { message: error })
+    return thread
   })
 }
 
@@ -674,6 +928,10 @@ export async function startThread(
      * throws a 409 with what `check` said, and nothing is made.
      */
     guard?: StartGuard
+    /** The original request and outcome expected of a delegated thread. */
+    chatWork?: ChatWork
+    /** The member's chat of this project (src/project-chat.ts), one per member and project. */
+    chatOfProjectId?: string
   },
 ) {
   // Nor a new thread, before its row is made (members, triggers, schedules, teammates, children).
@@ -718,6 +976,8 @@ export async function startThread(
         title: input.title.slice(0, 120),
         ...(input.startedFromId ? { startedFromId: input.startedFromId } : {}),
         ...(input.projectId ? { projectId: input.projectId } : {}),
+        ...(input.chatWork ? { chatWork: input.chatWork } : {}),
+        ...(input.chatOfProjectId ? { chatOfProjectId: input.chatOfProjectId } : {}),
         ...(input.initiativeId ? { initiativeId: input.initiativeId } : {}),
         // A new thread thinks at Max unless told otherwise: null is Default, chosen on purpose.
         effort: input.effort === undefined ? 'max' : input.effort,
@@ -770,6 +1030,11 @@ export async function startThread(
    * whose prompt was kept for its computer, which may still run it. True once it has gone.
    */
   const dropUnstarted = async () => {
+    if (!made && input.guard?.undoAssignment) {
+      const dropped = await input.guard.undoAssignment(created.id)
+      if (dropped) void hubs.get(scope.workspaceId).broadcast(threadUpdated(created.id, 'deleted'))
+      return dropped
+    }
     if (!input.dropUnstarted || made) return false
     try {
       if (await db.runnerCommand.count({ where: { sessionId: created.id } })) return false
@@ -865,7 +1130,9 @@ export async function startThread(
       // A member's thread gets a better title than its first line; an event's or a schedule's keeps its own.
       {
         isNew: true,
-        ...(input.origin || input.chiefPassId ? {} : { nameThread: created.title }),
+        ...(input.origin || input.chiefPassId || input.chatOfProjectId
+          ? {}
+          : { nameThread: created.title }),
         ...(input.commandId ? { commandId: input.commandId } : {}),
       },
     ).catch(async (error: unknown) => {
@@ -891,7 +1158,9 @@ export async function startThread(
     if (now) void hubs.get(scope.workspaceId).broadcast(threadUpdated(thread.id, now.status))
     return { thread, outcome }
   } catch (error) {
-    await dropUnstarted()
+    // A lost hub reply may still leave a worker running. Only compensate
+    // an assignment on an explicit refusal, never on an ambiguous timeout.
+    if (!input.guard?.undoAssignment || error instanceof HTTPException) await dropUnstarted()
     throw error
   }
 }
@@ -906,7 +1175,7 @@ export async function promptWithAttachments(
   thread: Thread,
   prompt: Omit<Prompt, 'attachments'> & { attachmentIds: string[] },
   check: { memberId: string } | null,
-  options: { commandId?: string } = {},
+  options: { commandId?: string; taskAnswer?: ThreadPrompt['taskAnswer'] } = {},
 ) {
   const { attachmentIds, ...rest } = prompt
   const { refs, created } = await attachToThread(db, scope, thread.id, attachmentIds, check)

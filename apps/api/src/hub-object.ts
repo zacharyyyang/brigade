@@ -66,7 +66,15 @@ const socketOf = (ws: WebSocket): ObjectSocket => ({
 /** What a connection keeps with its socket: what a wake needs to know it again. */
 function stateOf(conn: RunnerConn | BrowserConn): RunnerState | BrowserState {
   if (conn.kind === 'runner') {
-    const { socket: _s, heardAt: _h, queue: _q, retries: _r, warnedInline: _w, ...state } = conn
+    const {
+      socket: _s,
+      heardAt: _h,
+      queue: _q,
+      retries: _r,
+      warnedInline: _w,
+      replayThrough: _replay,
+      ...state
+    } = conn
     return state
   }
   const { socket: _s, sessions, ...state } = conn

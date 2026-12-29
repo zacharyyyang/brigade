@@ -47,6 +47,8 @@ export type ThreadFollowMinAggregateOutputType = {
   deliveredAt: Date | null
   fromSeq: number | null
   deliveredSeq: number | null
+  keep: boolean | null
+  endedAt: Date | null
   createdAt: Date | null
 }
 
@@ -59,6 +61,8 @@ export type ThreadFollowMaxAggregateOutputType = {
   deliveredAt: Date | null
   fromSeq: number | null
   deliveredSeq: number | null
+  keep: boolean | null
+  endedAt: Date | null
   createdAt: Date | null
 }
 
@@ -71,6 +75,8 @@ export type ThreadFollowCountAggregateOutputType = {
   deliveredAt: number
   fromSeq: number
   deliveredSeq: number
+  keep: number
+  endedAt: number
   createdAt: number
   _all: number
 }
@@ -95,6 +101,8 @@ export type ThreadFollowMinAggregateInputType = {
   deliveredAt?: true
   fromSeq?: true
   deliveredSeq?: true
+  keep?: true
+  endedAt?: true
   createdAt?: true
 }
 
@@ -107,6 +115,8 @@ export type ThreadFollowMaxAggregateInputType = {
   deliveredAt?: true
   fromSeq?: true
   deliveredSeq?: true
+  keep?: true
+  endedAt?: true
   createdAt?: true
 }
 
@@ -119,6 +129,8 @@ export type ThreadFollowCountAggregateInputType = {
   deliveredAt?: true
   fromSeq?: true
   deliveredSeq?: true
+  keep?: true
+  endedAt?: true
   createdAt?: true
   _all?: true
 }
@@ -218,6 +230,8 @@ export type ThreadFollowGroupByOutputType = {
   deliveredAt: Date | null
   fromSeq: number | null
   deliveredSeq: number | null
+  keep: boolean
+  endedAt: Date | null
   createdAt: Date
   _count: ThreadFollowCountAggregateOutputType | null
   _avg: ThreadFollowAvgAggregateOutputType | null
@@ -253,6 +267,8 @@ export type ThreadFollowWhereInput = {
   deliveredAt?: Prisma.DateTimeNullableFilter<"ThreadFollow"> | Date | string | null
   fromSeq?: Prisma.IntNullableFilter<"ThreadFollow"> | number | null
   deliveredSeq?: Prisma.IntNullableFilter<"ThreadFollow"> | number | null
+  keep?: Prisma.BoolFilter<"ThreadFollow"> | boolean
+  endedAt?: Prisma.DateTimeNullableFilter<"ThreadFollow"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ThreadFollow"> | Date | string
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   session?: Prisma.XOR<Prisma.SessionScalarRelationFilter, Prisma.SessionWhereInput>
@@ -268,6 +284,8 @@ export type ThreadFollowOrderByWithRelationInput = {
   deliveredAt?: Prisma.SortOrderInput | Prisma.SortOrder
   fromSeq?: Prisma.SortOrderInput | Prisma.SortOrder
   deliveredSeq?: Prisma.SortOrderInput | Prisma.SortOrder
+  keep?: Prisma.SortOrder
+  endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   workspace?: Prisma.WorkspaceOrderByWithRelationInput
   session?: Prisma.SessionOrderByWithRelationInput
@@ -287,6 +305,8 @@ export type ThreadFollowWhereUniqueInput = Prisma.AtLeast<{
   deliveredAt?: Prisma.DateTimeNullableFilter<"ThreadFollow"> | Date | string | null
   fromSeq?: Prisma.IntNullableFilter<"ThreadFollow"> | number | null
   deliveredSeq?: Prisma.IntNullableFilter<"ThreadFollow"> | number | null
+  keep?: Prisma.BoolFilter<"ThreadFollow"> | boolean
+  endedAt?: Prisma.DateTimeNullableFilter<"ThreadFollow"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ThreadFollow"> | Date | string
   workspace?: Prisma.XOR<Prisma.WorkspaceScalarRelationFilter, Prisma.WorkspaceWhereInput>
   session?: Prisma.XOR<Prisma.SessionScalarRelationFilter, Prisma.SessionWhereInput>
@@ -302,6 +322,8 @@ export type ThreadFollowOrderByWithAggregationInput = {
   deliveredAt?: Prisma.SortOrderInput | Prisma.SortOrder
   fromSeq?: Prisma.SortOrderInput | Prisma.SortOrder
   deliveredSeq?: Prisma.SortOrderInput | Prisma.SortOrder
+  keep?: Prisma.SortOrder
+  endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.ThreadFollowCountOrderByAggregateInput
   _avg?: Prisma.ThreadFollowAvgOrderByAggregateInput
@@ -322,6 +344,8 @@ export type ThreadFollowScalarWhereWithAggregatesInput = {
   deliveredAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ThreadFollow"> | Date | string | null
   fromSeq?: Prisma.IntNullableWithAggregatesFilter<"ThreadFollow"> | number | null
   deliveredSeq?: Prisma.IntNullableWithAggregatesFilter<"ThreadFollow"> | number | null
+  keep?: Prisma.BoolWithAggregatesFilter<"ThreadFollow"> | boolean
+  endedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ThreadFollow"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ThreadFollow"> | Date | string
 }
 
@@ -331,6 +355,8 @@ export type ThreadFollowCreateInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutThreadFollowsInput
   session: Prisma.SessionCreateNestedOneWithoutFollowersInput
@@ -346,6 +372,8 @@ export type ThreadFollowUncheckedCreateInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -355,6 +383,8 @@ export type ThreadFollowUpdateInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutThreadFollowsNestedInput
   session?: Prisma.SessionUpdateOneRequiredWithoutFollowersNestedInput
@@ -370,6 +400,8 @@ export type ThreadFollowUncheckedUpdateInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -382,6 +414,8 @@ export type ThreadFollowCreateManyInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -391,6 +425,8 @@ export type ThreadFollowUpdateManyMutationInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -403,6 +439,8 @@ export type ThreadFollowUncheckedUpdateManyInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -430,6 +468,8 @@ export type ThreadFollowCountOrderByAggregateInput = {
   deliveredAt?: Prisma.SortOrder
   fromSeq?: Prisma.SortOrder
   deliveredSeq?: Prisma.SortOrder
+  keep?: Prisma.SortOrder
+  endedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -447,6 +487,8 @@ export type ThreadFollowMaxOrderByAggregateInput = {
   deliveredAt?: Prisma.SortOrder
   fromSeq?: Prisma.SortOrder
   deliveredSeq?: Prisma.SortOrder
+  keep?: Prisma.SortOrder
+  endedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -459,6 +501,8 @@ export type ThreadFollowMinOrderByAggregateInput = {
   deliveredAt?: Prisma.SortOrder
   fromSeq?: Prisma.SortOrder
   deliveredSeq?: Prisma.SortOrder
+  keep?: Prisma.SortOrder
+  endedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -599,6 +643,8 @@ export type ThreadFollowCreateWithoutWorkspaceInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
   session: Prisma.SessionCreateNestedOneWithoutFollowersInput
   follower: Prisma.SessionCreateNestedOneWithoutFollowingInput
@@ -612,6 +658,8 @@ export type ThreadFollowUncheckedCreateWithoutWorkspaceInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -653,6 +701,8 @@ export type ThreadFollowScalarWhereInput = {
   deliveredAt?: Prisma.DateTimeNullableFilter<"ThreadFollow"> | Date | string | null
   fromSeq?: Prisma.IntNullableFilter<"ThreadFollow"> | number | null
   deliveredSeq?: Prisma.IntNullableFilter<"ThreadFollow"> | number | null
+  keep?: Prisma.BoolFilter<"ThreadFollow"> | boolean
+  endedAt?: Prisma.DateTimeNullableFilter<"ThreadFollow"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ThreadFollow"> | Date | string
 }
 
@@ -662,6 +712,8 @@ export type ThreadFollowCreateWithoutFollowerInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutThreadFollowsInput
   session: Prisma.SessionCreateNestedOneWithoutFollowersInput
@@ -675,6 +727,8 @@ export type ThreadFollowUncheckedCreateWithoutFollowerInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -694,6 +748,8 @@ export type ThreadFollowCreateWithoutSessionInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutThreadFollowsInput
   follower: Prisma.SessionCreateNestedOneWithoutFollowingInput
@@ -707,6 +763,8 @@ export type ThreadFollowUncheckedCreateWithoutSessionInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -760,6 +818,8 @@ export type ThreadFollowCreateManyWorkspaceInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -769,6 +829,8 @@ export type ThreadFollowUpdateWithoutWorkspaceInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   session?: Prisma.SessionUpdateOneRequiredWithoutFollowersNestedInput
   follower?: Prisma.SessionUpdateOneRequiredWithoutFollowingNestedInput
@@ -782,6 +844,8 @@ export type ThreadFollowUncheckedUpdateWithoutWorkspaceInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -793,6 +857,8 @@ export type ThreadFollowUncheckedUpdateManyWithoutWorkspaceInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -804,6 +870,8 @@ export type ThreadFollowCreateManyFollowerInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -815,6 +883,8 @@ export type ThreadFollowCreateManySessionInput = {
   deliveredAt?: Date | string | null
   fromSeq?: number | null
   deliveredSeq?: number | null
+  keep?: boolean
+  endedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -824,6 +894,8 @@ export type ThreadFollowUpdateWithoutFollowerInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutThreadFollowsNestedInput
   session?: Prisma.SessionUpdateOneRequiredWithoutFollowersNestedInput
@@ -837,6 +909,8 @@ export type ThreadFollowUncheckedUpdateWithoutFollowerInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -848,6 +922,8 @@ export type ThreadFollowUncheckedUpdateManyWithoutFollowerInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -857,6 +933,8 @@ export type ThreadFollowUpdateWithoutSessionInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutThreadFollowsNestedInput
   follower?: Prisma.SessionUpdateOneRequiredWithoutFollowingNestedInput
@@ -870,6 +948,8 @@ export type ThreadFollowUncheckedUpdateWithoutSessionInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -881,6 +961,8 @@ export type ThreadFollowUncheckedUpdateManyWithoutSessionInput = {
   deliveredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fromSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   deliveredSeq?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  keep?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -895,6 +977,8 @@ export type ThreadFollowSelect<ExtArgs extends runtime.Types.Extensions.Internal
   deliveredAt?: boolean
   fromSeq?: boolean
   deliveredSeq?: boolean
+  keep?: boolean
+  endedAt?: boolean
   createdAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
@@ -910,6 +994,8 @@ export type ThreadFollowSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   deliveredAt?: boolean
   fromSeq?: boolean
   deliveredSeq?: boolean
+  keep?: boolean
+  endedAt?: boolean
   createdAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
@@ -925,6 +1011,8 @@ export type ThreadFollowSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   deliveredAt?: boolean
   fromSeq?: boolean
   deliveredSeq?: boolean
+  keep?: boolean
+  endedAt?: boolean
   createdAt?: boolean
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
@@ -940,10 +1028,12 @@ export type ThreadFollowSelectScalar = {
   deliveredAt?: boolean
   fromSeq?: boolean
   deliveredSeq?: boolean
+  keep?: boolean
+  endedAt?: boolean
   createdAt?: boolean
 }
 
-export type ThreadFollowOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "sessionId" | "followerId" | "deliveredAt" | "fromSeq" | "deliveredSeq" | "createdAt", ExtArgs["result"]["threadFollow"]>
+export type ThreadFollowOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "workspaceId" | "sessionId" | "followerId" | "deliveredAt" | "fromSeq" | "deliveredSeq" | "keep" | "endedAt" | "createdAt", ExtArgs["result"]["threadFollow"]>
 export type ThreadFollowInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
   session?: boolean | Prisma.SessionDefaultArgs<ExtArgs>
@@ -993,6 +1083,16 @@ export type $ThreadFollowPayload<ExtArgs extends runtime.Types.Extensions.Intern
      * it up to date at. By sequence, never by a computer's clock.
      */
     deliveredSeq: number | null
+    /**
+     * A thread at the top: whether the follower hears every turn end, as its teammate asked
+     * (follow_thread's keep). Otherwise the first one it hears ends the follow (endedAt).
+     */
+    keep: boolean
+    /**
+     * When a follow that hears one turn end heard it. It wakes nobody any more; the row stays so
+     * read_child still reads that thread, and following it again starts from there.
+     */
+    endedAt: Date | null
     createdAt: Date
   }, ExtArgs["result"]["threadFollow"]>
   composites: {}
@@ -1428,6 +1528,8 @@ export interface ThreadFollowFieldRefs {
   readonly deliveredAt: Prisma.FieldRef<"ThreadFollow", 'DateTime'>
   readonly fromSeq: Prisma.FieldRef<"ThreadFollow", 'Int'>
   readonly deliveredSeq: Prisma.FieldRef<"ThreadFollow", 'Int'>
+  readonly keep: Prisma.FieldRef<"ThreadFollow", 'Boolean'>
+  readonly endedAt: Prisma.FieldRef<"ThreadFollow", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"ThreadFollow", 'DateTime'>
 }
     

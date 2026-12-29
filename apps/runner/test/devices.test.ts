@@ -61,7 +61,11 @@ import {
   shouldRestartHub,
   sortDevices,
 } from '../src/devices/local-host.js'
-import { DEVICE_MANIFEST_DIR, deviceInstallDir } from '../src/devices/toolchain.js'
+import {
+  DEVICE_MANIFEST_DIR,
+  deviceInstallDir,
+  ensureDeviceToolchain,
+} from '../src/devices/toolchain.js'
 import { agentKey } from '../src/harness/index.js'
 
 const execFileAsync = promisify(execFile)
@@ -80,6 +84,24 @@ test('devices manifest pins expo-device-hub and agent-device with lockfile integ
   assert.match(dir1.lockHash, /^[a-f0-9]{16}$/)
   assert.equal(dir1.dir, join('/tmp/brigade-test-devices', dir1.lockHash))
 })
+
+// As for Pi (pi-package.test.ts): pnpm's junctions broke when the install was moved into place.
+// A real install from npm.
+test(
+  'on Windows, the device tools are found and run once installed',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'brigade-devices-'))
+    try {
+      const tools = await ensureDeviceToolchain({ root })
+      // Each starts with its own dependencies.
+      for (const entry of [tools.agentDeviceEntryPath, tools.hubEntryPath])
+        await execFileAsync(process.execPath, [entry, '--help'], { timeout: 60_000 })
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    }
+  },
+)
 
 test('CaffeinateLock reference-counts macOS sleep locks and stays idle on Linux', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brigade-caf-'))

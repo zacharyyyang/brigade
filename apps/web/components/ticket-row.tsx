@@ -9,6 +9,7 @@ import {
   ToolInputPreview,
   type EditedEmail,
 } from '@/components/email-cards'
+import { TaskAnswer } from '@/components/task-question'
 import { StatusBadge, type StatusTone } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -48,6 +49,7 @@ export function resolvedLabel(t: Ticket, approved: boolean) {
   if (t.payload.triggerAction) return approved ? 'Trigger added' : 'Declined'
   if (t.payload.playbookActivation) return approved ? 'Activated' : 'Declined'
   if (t.payload.missionAction) return approved ? 'Approved' : 'Declined'
+  if (t.payload.projectTask) return 'On hold'
   if (t.payload.source === 'harness') return 'Declined'
   if (
     t.type === 'sign_in' ||
@@ -62,7 +64,7 @@ export function resolvedLabel(t: Ticket, approved: boolean) {
 /** Its badge's tone once decided here: what was allowed, denied, or set aside. */
 function decidedTone(t: Ticket, approved: boolean): StatusTone {
   const label = resolvedLabel(t, approved)
-  return label === 'Dismissed' || label === 'Declined'
+  return label === 'Dismissed' || label === 'Declined' || label === 'On hold'
     ? 'neutral'
     : approved
       ? 'success'
@@ -285,6 +287,19 @@ export function TicketRow({
       ) : (
         <span className="text-sm text-muted-foreground">For the member who started the thread</span>
       )
+  } else if (open && t.payload.projectTask && t.session) {
+    // A project chat's paused task: answered in a line, as a message in the chat.
+    actions = starter ? (
+      <TaskAnswer
+        chatId={t.session.id}
+        ticketId={t.id}
+        task={t.payload.projectTask}
+        onSent={() => setDecided({ approved: true, label: 'Sent' })}
+        onSetAside={() => decide(false)}
+      />
+    ) : (
+      <span className="text-sm text-muted-foreground">For the owner of this project chat</span>
+    )
   } else if (open && t.payload.offlineRuns && (admin || concerns)) {
     // Routines its computer missed (apps/api/src/offline-runs.ts): they run once it is back.
     actions = (

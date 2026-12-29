@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { HTTPException } from 'hono/http-exception'
 
 const parkedJobs = new Set([
-  'schedules', 'wakeups', 'goals', 'missions', 'chief-pass', 'subscriptions',
+  'schedules', 'wakeups', 'goals', 'missions', 'project-checks', 'chief-pass', 'subscriptions',
   'merges', 'held-calls', 'gmail-outbound', 'mail', 'inbound', 'mail-outbound',
 ])
 

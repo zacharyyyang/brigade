@@ -363,7 +363,7 @@ export function CloudOffer({
           onClick={subscribe}
         >
           {busy && <ActivityIndicator label="Opening checkout" />}
-          Wake it up on Cloud
+          <span>Wake it up on Cloud</span>
         </Button>
       ) : (
         <p className={cn('text-zinc-400', large ? 'mt-3 text-sm' : 'mt-1.5 text-xs')}>

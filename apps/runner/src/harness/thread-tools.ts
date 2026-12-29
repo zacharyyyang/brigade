@@ -48,6 +48,7 @@ export const THREAD_TOOLS = [
   'start_child',
   'cancel_child',
   'follow_thread',
+  'unfollow_thread',
   'set_wakeup',
   'cancel_wakeup',
   'request_review',

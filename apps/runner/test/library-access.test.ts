@@ -97,6 +97,7 @@ test('read_write instructions keep save_to_library and project saving guidance',
   )
   assert.match(text, /save_to_library/)
   assert.match(text, /Save what you make for it there/)
+  assert.match(text, /exact returned .*document:id.*videos and audio play in chat/)
   assert.match(text, /These folders are read-only for you: Finance\//)
   assert.match(text, /kind `library`/)
 })

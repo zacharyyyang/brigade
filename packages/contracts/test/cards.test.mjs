@@ -86,6 +86,19 @@ test('a [merge] line is the merge action, shown before the replies', () => {
   })
 })
 
+test('disabling merge leaves room for the other buttons, without turning a merge into a reply', () => {
+  const card = (lines) =>
+    replyCard(`${reply}\n\`\`\`replies\n[merge] Merge #42\n${lines}\`\`\``, { allowMerge: false })
+  assert.deepEqual(card(''), { text: reply })
+  assert.deepEqual(card('Review\nShow changes\nNot now\n').replies, {
+    replies: ['Review', 'Show changes', 'Not now'],
+  })
+  assert.deepEqual(card('[preview] Preview\nLater\n').replies, {
+    replies: ['Later'],
+    actions: [{ action: 'preview', label: 'Preview' }],
+  })
+})
+
 test('a [preview] line is the preview action', () => {
   const { replies } = replyCard(
     `${reply}\n\`\`\`replies\n[preview] Lancer la preview\nPas encore\n\`\`\``,

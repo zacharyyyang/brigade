@@ -138,6 +138,14 @@ export const WIDGET_GUIDE_TOOL = 'widget_guide'
  */
 export const ANSWER_MESSAGE_TOOL = 'answer_message'
 /**
+ * In a project's chat (docs/project-chat.md), in a turn no person's message started: what the lead
+ * tells the person. The runner records it as the teammate's message (message.done's `said`), and
+ * the call itself shows nothing.
+ */
+export const MESSAGE_USER_TOOL = 'message_user'
+/** In such a turn: nothing to tell the person. The turn folds away (turn.completed's `quiet`). */
+export const END_TURN_TOOL = 'end_turn'
+/**
  * Steps that are no work of their own, by bare tool name: the reply written
  * before one still answers the turn. A closing card counts even when it was
  * refused and called again; so do a wake-up, a thread declared done (an old thread's task closed) after the
@@ -154,6 +162,8 @@ export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
   OFFER_CHOICES_TOOL,
   PROPOSE_TEAM_TOOL,
   ANSWER_MESSAGE_TOOL,
+  MESSAGE_USER_TOOL,
+  END_TURN_TOOL,
   'set_wakeup',
   'cancel_wakeup',
   // An old thread's task closed (the Tasks board is gone).
@@ -495,7 +505,24 @@ export type TicketAnswer = z.infer<typeof TicketAnswer>
  */
 export const STORED_FILE = 'brigade-file:'
 /** A stored file's name: its SHA-256 and an extension for its type. */
-export const STORED_FILE_NAME = /^[0-9a-f]{64}\.(?:png|jpg|gif|webp|pdf)$/
+export const STORED_FILE_NAME = /^[0-9a-f]{64}\.(?:png|jpg|gif|webp|pdf|txt)$/
+
+/**
+ * What ends the start of a tool's output too large for its event: its size, and the thread's text
+ * file that holds it whole, or that it was not kept.
+ */
+export const largeOutputNote = (chars: number, name?: string) =>
+  `\n\n[The start of ${chars} characters${name ? `. The whole output: ${STORED_FILE}${name}` : '; the rest was not kept'}]`
+const LARGE_OUTPUT_NOTE =
+  /\n\n\[The start of (\d+) characters\. The whole output: brigade-file:([0-9a-f]{64}\.txt)\]$/
+
+/** An output cut with largeOutputNote: its start, its whole size and the file; else undefined. */
+export function largeOutput(output: unknown) {
+  if (typeof output !== 'string') return undefined
+  const note = LARGE_OUTPUT_NOTE.exec(output.slice(-300))
+  if (!note) return undefined
+  return { start: output.slice(0, -note[0].length), chars: Number(note[1]), name: note[2]! }
+}
 
 export const AgentEvent = z.discriminatedUnion('type', [
   /**
@@ -511,6 +538,8 @@ export const AgentEvent = z.discriminatedUnion('type', [
     attachments: z.array(MessageAttachment).optional(),
     /** The id the sender gave it; set when it was queued first (message.queued). */
     messageId: z.string().optional(),
+    /** The first message when a project turn reads several together. */
+    projectJoinedTo: z.string().optional(),
     /** Given to the teammate during its running turn rather than in a turn of its own. */
     steered: z.boolean().optional(),
     /** Noted while the teammate waits on a person's answer: it reads it then, so no turn starts now. */
@@ -591,6 +620,11 @@ export const AgentEvent = z.discriminatedUnion('type', [
      * than fold away with the turn's steps.
      */
     answers: z.string().optional(),
+    /**
+     * Written with message_user, in a turn of a project's chat no person's message started: it is
+     * what that turn says to the person, and the turn's other words fold away with its steps.
+     */
+    said: z.literal(true).optional(),
   }),
   /**
    * The images a finished message shows (`![…](path)` or a link to one), put in the
@@ -634,6 +668,8 @@ export const AgentEvent = z.discriminatedUnion('type', [
   z.object({
     ...base,
     type: z.literal('approval.resolved'),
+    /** Project chat decision command, paired with the turn that accepts it. */
+    projectInputId: z.string().optional(),
     approvalId: z.string(),
     approved: z.boolean(),
     memberId: z.string().nullable(),
@@ -649,6 +685,8 @@ export const AgentEvent = z.discriminatedUnion('type', [
   z.object({
     ...base,
     type: z.literal('question.answered'),
+    /** Project chat decision command, paired with the turn that accepts it. */
+    projectInputId: z.string().optional(),
     questionId: z.string(),
     answer: QuestionAnswer,
     memberId: z.string().nullable(),
@@ -670,6 +708,8 @@ export const AgentEvent = z.discriminatedUnion('type', [
   z.object({
     ...base,
     type: z.literal('ticket.answered'),
+    /** Project chat decision command, paired with the turn that accepts it. */
+    projectInputId: z.string().optional(),
     requestId: z.string(),
     answer: TicketAnswer,
     memberId: z.string().nullable(),
@@ -727,6 +767,8 @@ export const AgentEvent = z.discriminatedUnion('type', [
   z.object({
     ...base,
     type: z.literal('turn.started'),
+    /** Project chat decision command, paired with the turn that accepts it. */
+    projectInputId: z.string().optional(),
     teammateId: z.string(),
     /** The account it runs on; usage and sign-in problems after this belong to it. */
     accountId: z.string(),
@@ -764,6 +806,11 @@ export const AgentEvent = z.discriminatedUnion('type', [
      * answered a message written instead of an answer (ASIDE_PROTOCOL).
      */
     waiting: z.boolean().optional(),
+    /**
+     * A turn of a project's chat no person's message started, that ended with nothing to tell them
+     * (end_turn, and no message_user): it is no news, and folds away whole.
+     */
+    quiet: z.literal(true).optional(),
   }),
   /**
    * What the person who wrote last may write next, guessed by the teammate's harness once its
@@ -815,6 +862,10 @@ export const AgentEvent = z.discriminatedUnion('type', [
      * is not over, so a child's report waits for the try's end.
      */
     retrying: z.boolean().optional(),
+    /** The lead's input was recorded, but admission failed before the harness received it. */
+    beforeProjectTurn: z.literal(true).optional(),
+    /** A prompt stopped before the lead could read its log. */
+    projectMessage: z.object({ id: z.string(), messageId: z.string() }).optional(),
   }),
   z.object({ ...base, type: z.literal('raw'), source: z.string(), value: z.unknown() }),
 ])

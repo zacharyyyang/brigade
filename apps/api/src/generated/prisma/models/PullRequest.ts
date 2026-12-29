@@ -2629,7 +2629,8 @@ export type $PullRequestPayload<ExtArgs extends runtime.Types.Extensions.Interna
      */
     round: number
     /**
-     * The head when the author's turn to resolve the conflicts began: unchanged after it, nothing was pushed.
+     * The head when the author's turn to resolve the conflicts began: unchanged after it, nothing was
+     * pushed. With round 0, the head a person stopped its merge at (stoppedAt).
      */
     resolveFromSha: string | null
     /**
@@ -2643,8 +2644,8 @@ export type $PullRequestPayload<ExtArgs extends runtime.Types.Extensions.Interna
     note: string | null
     /**
      * When Brigade set it merging on its own, for its member's Auto-merge (src/pull-requests.ts):
-     * its conflicts go back to the author, as a person's merge's do; anything else that stops it
-     * (failed checks, a rule GitHub enforces) gives up and leaves it to a person, with no ticket.
+     * its conflicts and failed checks go back to the author, as a person's merge's do; anything else
+     * that stops it (a rule GitHub enforces) gives up and leaves it to a person, with no ticket.
      */
     autoMergeAt: Date | null
     /**

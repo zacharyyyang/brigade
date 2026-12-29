@@ -1375,6 +1375,36 @@ describe('Chief for the person', { skip: !database && 'no database answers' }, (
     }
   })
 
+  test('taking control has the page opened again, except over a screen someone else uses', async () => {
+    const { holdRecording, endRecording } = await import('../src/teaching.js')
+    const [first, second] = [await thread(), await thread()]
+    const conn = await runner()
+    const take = async (id: string) => {
+      const response = await call('ada', `/${id}/takeover`, { body: { interrupt: false } })
+      assert.equal(response.status, 200, await response.clone().text())
+      return conn.sent.findLast((m: Sent) => m.type === 'thread.takeover')?.openPage
+    }
+    const control = (id: string, p: Person | null) =>
+      db.session.updateMany({ where: { id }, data: { controlledByMemberId: p && member(p) } })
+    try {
+      assert.equal(await take(first), true)
+      // Her other thread in hand is not in her way; someone else's is.
+      assert.equal(await take(second), true)
+      await control(first, 'bob')
+      assert.equal(await take(second), false)
+      await control(first, null)
+      holdRecording(cloud, member('bob'))
+      assert.equal(await take(second), false)
+      endRecording(cloud, member('bob'))
+      assert.equal(await take(second), true)
+    } finally {
+      endRecording(cloud, member('bob'))
+      await control(first, null)
+      await control(second, null)
+      conn.close()
+    }
+  })
+
   test('taking the thread in hand, and handing it back, come before an answer not kept yet, which never goes', async () => {
     const { id, made, wakeup } = await answeredAway()
     const conn = await runner()

@@ -9,6 +9,7 @@ import {
   AlarmClock,
   ArrowRight,
   ChevronDown,
+  Eye,
   Globe,
   Hand,
   MessagesSquare,
@@ -20,7 +21,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CloseButton } from '@/components/close-button'
-import { StatusBadge, TeammateAvatar } from '@/components/dashboard'
+import { isAdmin, StatusBadge, TeammateAvatar, useDashboard } from '@/components/dashboard'
 import { TeammateTitle } from '@/components/teammate-title'
 import { CloudOffer, DesktopScreen } from '@/components/desktop-preview'
 import { TeammateModelLine } from '@/components/model-select'
@@ -471,6 +472,70 @@ function AwaitedReplies({ thread, onChange }: { thread: Thread; onChange: () => 
   )
 }
 
+/** Threads whose news wakes this one (follow_thread), until it ends or someone stops it. */
+function Following({
+  thread,
+  following,
+  onChange,
+}: {
+  thread: Thread
+  following: NonNullable<Thread['following']>
+  onChange: () => void
+}) {
+  // As the API decides (mayChange): who may write in the thread, and admins.
+  const { me } = useDashboard()
+  const mayStop = thread.mayPrompt || isAdmin(me)
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+  const stop = async (id: string) => {
+    setBusy(id)
+    setError(undefined)
+    try {
+      await api(`/threads/${thread.id}/following/${id}`, { method: 'DELETE' })
+      onChange()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  return (
+    <Section title="Following">
+      <ul className="flex flex-col">
+        {following.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 rounded-md px-2 py-1.5">
+            <Eye className="size-4 flex-none text-muted-foreground" aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <Link
+                href={`/app/threads/${f.id}`}
+                title={f.title}
+                className="truncate text-sm font-medium hover:underline"
+              >
+                {f.title}
+              </Link>
+              <span className="truncate text-xs text-muted-foreground">
+                {f.every ? 'Every update comes here' : 'Its next update comes here'}
+              </span>
+            </span>
+            {mayStop && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy === f.id}
+                onClick={() => void stop(f.id)}
+              >
+                Stop following
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </Section>
+  )
+}
+
 /** Sign-up addresses the thread made (Email App): their mail comes to it alone, for now. */
 function AwaitedMail({ thread }: { thread: Thread }) {
   return (
@@ -643,6 +708,8 @@ export function ComputerPanel({
   const teammate = thread.teammate
   const cloud = thread.computer.kind === 'cloud'
   const mine = !!memberId && thread.controlledByMemberId === memberId
+  // One never written in has nothing to come back to: "Side chat" in the + menu takes it up again.
+  const sideChats = thread.sideChats?.filter((chat) => chat.used) ?? []
 
   return (
     <Frame
@@ -687,6 +754,10 @@ export function ComputerPanel({
 
       {thread.wakeups.length > 0 && <Wakeups thread={thread} onChange={onChange} />}
 
+      {!!thread.following?.length && (
+        <Following thread={thread} following={thread.following} onChange={onChange} />
+      )}
+
       {thread.replyWatches.length > 0 && <AwaitedReplies thread={thread} onChange={onChange} />}
 
       {thread.mailAliases?.length > 0 && <AwaitedMail thread={thread} />}
@@ -695,10 +766,10 @@ export function ComputerPanel({
 
       {thread.children.length > 0 && <Tree thread={thread} onChange={onChange} />}
 
-      {onOpenSideChat && !!thread.sideChats?.length && (
-        <Section title={`Side chats · ${thread.sideChats.length}`}>
+      {onOpenSideChat && sideChats.length > 0 && (
+        <Section title={`Side chats · ${sideChats.length}`}>
           <div className="flex flex-col gap-1">
-            {thread.sideChats.map((chat) => (
+            {sideChats.map((chat) => (
               <button
                 key={chat.id}
                 type="button"
@@ -707,7 +778,6 @@ export function ComputerPanel({
               >
                 <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-                {!chat.used && <span className="text-xs text-muted-foreground">Not used</span>}
                 <StatusBadge status={chat.status} />
               </button>
             ))}

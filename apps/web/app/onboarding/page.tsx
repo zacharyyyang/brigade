@@ -1276,7 +1276,7 @@ function ConnectAI({
       }}
     >
       {seenPlans ? <ArrowLeft aria-hidden /> : <Cloud aria-hidden />}
-      {seenPlans ? 'Back to plans' : 'View cloud plans'}
+      <span>{seenPlans ? 'Back to plans' : 'View cloud plans'}</span>
     </Button>
   )
 
@@ -1298,7 +1298,9 @@ function ConnectAI({
           trialPending || billingData.trialAvailable ? (
             <Button size="lg" variant="outline" disabled={busy} onClick={() => void beginTrial()}>
               {opening === 'trial' && <ActivityIndicator label="Opening Stripe" />}
-              {trialPending ? 'Continue free trial' : `Start ${TRIAL_DAYS}-day free trial`}
+              <span>
+                {trialPending ? 'Continue free trial' : `Start ${TRIAL_DAYS}-day free trial`}
+              </span>
             </Button>
           ) : (
             <Button
@@ -1308,7 +1310,7 @@ function ConnectAI({
               onClick={() => subscribe('starter')}
             >
               {opening === 'starter' && <ActivityIndicator label="Opening Stripe" />}
-              Subscribe
+              <span>Subscribe</span>
             </Button>
           ),
       },
@@ -1322,7 +1324,7 @@ function ConnectAI({
               action: (
                 <Button size="lg" disabled={busy} onClick={() => subscribe('included')}>
                   {opening === 'included' && <ActivityIndicator label="Opening Stripe" />}
-                  Subscribe
+                  <span>Subscribe</span>
                 </Button>
               ),
             },

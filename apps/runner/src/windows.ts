@@ -63,6 +63,14 @@ export function windowsBash() {
 }
 
 /**
+ * pnpm's options for an install that is moved once made (Pi, the device tools). On Windows pnpm
+ * links packages with junctions, which hold absolute paths: after the move they still point into
+ * the folder the install was made in, and no package is found. `hoisted` makes plain folders, as
+ * npm does, with no link to break. Elsewhere pnpm's links are relative, and move with the install.
+ */
+export const movableInstall = () => (WINDOWS ? ['--config.node-linker=hoisted'] : [])
+
+/**
  * The program that runs a POSIX script: `sh` or `bash` on macOS and Linux, Git for Windows' bash
  * on Windows (its sh is the same bash).
  */

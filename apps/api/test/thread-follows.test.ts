@@ -37,10 +37,15 @@ async function reachable() {
 }
 const skip = (await reachable()) ? false : 'no database to reach (apps/api/.env DATABASE_URL)'
 
-const { childNote, FOLLOWERS_PER_THREAD } = await import('@brigade/contracts')
+const { childNote, FOLLOWERS_PER_THREAD, noteThreads } = await import('@brigade/contracts')
 const { prisma, scoped } = await import('../src/db.js')
-const { handleChildCall, noteChildEvents, noteFollowedEvents, settleOverdueChildren } =
-  await import('../src/children.js')
+const {
+  handleChildCall,
+  noteChildEvents,
+  noteFollowedEvents,
+  settleOverdueChildren,
+  unfollowThread,
+} = await import('../src/children.js')
 
 type Row = Awaited<ReturnType<typeof prisma.session.create>>
 const id = randomUUID().slice(0, 8)
@@ -150,8 +155,12 @@ const fixOf = (root: Row) =>
 const call = (session: Row, op: Parameters<typeof handleChildCall>[4]) =>
   handleChildCall(scoped(scope), scope, session, teammate, op) as Promise<Record<string, any>>
 
-const follow = (follower: Row, followed: { id: string }) =>
-  call(follower, { name: 'follow_thread', threadId: followed.id })
+const follow = (follower: Row, followed: { id: string }, keep?: boolean) =>
+  call(follower, {
+    name: 'follow_thread',
+    threadId: followed.id,
+    ...(keep !== undefined ? { keep } : {}),
+  })
 
 /** The child calls report, then its turn ends: what the hub does with its events. */
 async function reports(child: Row, summary = 'Fixed in #12, merged.') {
@@ -183,7 +192,7 @@ test('a run follows another run’s child, once', { skip }, async () => {
   assert.equal(first.error, undefined)
   assert.equal(first.following.threadId, fix.id)
   assert.equal(first.following.waitingForIt, true)
-  assert.match(first.note, /woken here once/)
+  assert.match(first.note, /each time it reports/)
   // Again: still one follow.
   assert.equal((await follow(mail, fix)).error, undefined)
   assert.equal(await prisma.threadFollow.count({ where: { sessionId: fix.id } }), 1)
@@ -459,7 +468,7 @@ test(
     await prisma.threadTeammate.create({
       data: { ...scope, sessionId: builder.id, teammateId: teammate.id },
     })
-    assert.equal((await follow(watcher, builder)).error, undefined)
+    assert.equal((await follow(watcher, builder, true)).error, undefined)
     await prisma.sessionEvent.create({
       data: {
         ...scope,
@@ -538,7 +547,7 @@ test(
     await prisma.threadTeammate.create({
       data: { ...scope, sessionId: builder.id, teammateId: teammate.id },
     })
-    assert.equal((await follow(watcher, builder)).error, undefined)
+    assert.equal((await follow(watcher, builder, true)).error, undefined)
     const end = async (seq: number, at: Date, text: string) => {
       await prisma.sessionEvent.createMany({
         data: [
@@ -590,7 +599,7 @@ test('two turn ends that come in together each bring their own answer', { skip }
   await prisma.threadTeammate.create({
     data: { ...scope, sessionId: builder.id, teammateId: teammate.id },
   })
-  assert.equal((await follow(watcher, builder)).error, undefined)
+  assert.equal((await follow(watcher, builder, true)).error, undefined)
   const first = new Date(Date.now() + 1_000)
   const second = new Date(first.getTime() + 60_000)
   const event = (seq: number, type: string, at: Date, text?: string) => ({
@@ -691,7 +700,7 @@ test(
     await prisma.threadTeammate.create({
       data: { ...scope, sessionId: builder.id, teammateId: teammate.id },
     })
-    assert.equal((await follow(watcher, builder)).error, undefined)
+    assert.equal((await follow(watcher, builder, true)).error, undefined)
     const event = (seq: number, type: string, at: Date, text?: string) => ({
       ...scope,
       sessionId: builder.id,
@@ -734,7 +743,7 @@ test('the sweep brings every missed turn end in order, and none past a gap', { s
   await prisma.threadTeammate.create({
     data: { ...scope, sessionId: builder.id, teammateId: teammate.id },
   })
-  assert.equal((await follow(watcher, builder)).error, undefined)
+  assert.equal((await follow(watcher, builder, true)).error, undefined)
   const at = new Date(Date.now() - 10 * 60_000)
   const event = (seq: number, type: string, text?: string) => ({
     ...scope,
@@ -786,7 +795,7 @@ test(
     await prisma.threadTeammate.create({
       data: { ...scope, sessionId: builder.id, teammateId: teammate.id },
     })
-    assert.equal((await follow(watcher, builder)).error, undefined)
+    assert.equal((await follow(watcher, builder, true)).error, undefined)
     const at = new Date(Date.now() - 10 * 60_000)
     const event = (seq: number, type: string, text?: string) => ({
       ...scope,
@@ -837,5 +846,264 @@ test(
     assert.equal(all.length, 2)
     assert.match(all[0]!, /First\./)
     assert.match(all[1]!, /Second\./)
+  },
+)
+
+// A follow of a thread at the top ends with the first turn end heard, unless asked to go on: one
+// made to wait for a single answer once relayed all of that thread's later news, for two weeks.
+
+/** A thread at the top, and one that may follow it. */
+async function topPair(title: string) {
+  const followed = await thread({ title })
+  const watcher = await thread({ title: `Watching: ${title}` })
+  await prisma.threadTeammate.create({
+    data: { ...scope, sessionId: followed.id, teammateId: teammate.id },
+  })
+  return { followed, watcher }
+}
+
+/** A turn of a thread at the top ends with an answer, stored; `seq` is its end's. */
+async function answers(followed: Row, seq: number, text: string) {
+  const at = new Date()
+  const row = { ...scope, sessionId: followed.id, at }
+  await prisma.sessionEvent.createMany({
+    data: [
+      { ...row, seq: seq - 1, type: 'message.done', data: { type: 'message.done', text } },
+      { ...row, seq, type: 'turn.completed', data: { type: 'turn.completed' } },
+    ],
+  })
+  await prisma.session.update({ where: { id: followed.id }, data: { lastSeq: seq } })
+  return { seq, event: { type: 'turn.completed', at: at.toISOString() } }
+}
+
+/** The minute's sweep finds the thread at rest, a few minutes after its last turn. */
+async function sweep(followed: Row) {
+  await prisma.session.update({
+    where: { id: followed.id },
+    data: { status: 'idle', updatedAt: new Date(Date.now() - 5 * 60_000) },
+  })
+  await settleOverdueChildren(scope.workspaceId)
+}
+
+test('a follow of a thread at the top ends with the first turn end heard', { skip }, async () => {
+  const { followed, watcher } = await topPair('Campaigns')
+  assert.match((await follow(watcher, followed)).note, /woken here once/)
+  await noteFollowedEvents(followed, [await answers(followed, 2, 'Here are the IDs.')])
+  await noteFollowedEvents(followed, [await answers(followed, 4, 'Something else entirely.')])
+  await sweep(followed)
+  const [note, ...more] = await notes(watcher)
+  assert.equal(more.length, 0)
+  assert.match(note!, /Here are the IDs\./)
+  assert.match(note!, /You no longer follow it/)
+  // People read it without the words meant for the teammate.
+  assert.equal(noteThreads(note!)!.threads[0]!.summary, 'Here are the IDs.')
+  // Still its to read, and said to be over.
+  const read = await call(watcher, { name: 'read_child', threadId: followed.id })
+  assert.equal(read.following, false)
+  assert.match(read.lastMessage, /Something else/)
+  assert.equal((await call(watcher, { name: 'list_children' })).following, undefined)
+
+  // Followed again: the next end after now, not the one it missed.
+  assert.equal((await follow(watcher, followed)).error, undefined)
+  await sweep(followed)
+  assert.equal((await notes(watcher)).length, 1)
+  await noteFollowedEvents(followed, [await answers(followed, 6, 'Third answer.')])
+  await noteFollowedEvents(followed, [await answers(followed, 8, 'Fourth answer.')])
+  const all = await notes(watcher)
+  assert.equal(all.length, 2)
+  assert.match(all[1]!, /Third answer\./)
+})
+
+test('the sweep too brings one missed end, then the follow is over', { skip }, async () => {
+  const { followed, watcher } = await topPair('Missed twice')
+  await follow(watcher, followed)
+  await answers(followed, 2, 'First.')
+  await answers(followed, 4, 'Second.')
+  await sweep(followed)
+  await sweep(followed)
+  const [note, ...more] = await notes(watcher)
+  assert.equal(more.length, 0)
+  assert.match(note!, /First\./)
+})
+
+test('keep hears every turn end, until unfollow_thread', { skip }, async () => {
+  const { followed, watcher } = await topPair('News')
+  await follow(watcher, followed)
+  // Asked to go on after all: the same follow, kept.
+  assert.match((await follow(watcher, followed, true)).note, /until you unfollow_thread/)
+  await noteFollowedEvents(followed, [await answers(followed, 2, 'One.')])
+  await noteFollowedEvents(followed, [await answers(followed, 4, 'Two.')])
+  assert.equal((await notes(watcher)).length, 2)
+  const listed = await call(watcher, { name: 'list_children' })
+  assert.deepEqual(
+    listed.following.map((f: { threadId: string }) => f.threadId),
+    [followed.id],
+  )
+  assert.equal(
+    (await call(watcher, { name: 'unfollow_thread', threadId: followed.id })).error,
+    undefined,
+  )
+  await noteFollowedEvents(followed, [await answers(followed, 6, 'Three.')])
+  await sweep(followed)
+  assert.equal((await notes(watcher)).length, 2)
+  assert.match(
+    (await call(watcher, { name: 'unfollow_thread', threadId: followed.id })).error,
+    /does not follow/,
+  )
+})
+
+test('a member stops a follow of that thread alone, once', { skip }, async () => {
+  const { followed, watcher } = await topPair('Stopped by a person')
+  const other = await thread({ title: 'Another follower' })
+  await follow(watcher, followed, true)
+  await follow(other, followed, true)
+  const stop = () =>
+    unfollowThread(scoped(scope), scope, watcher, { type: 'member', id: ids.member }, followed.id)
+  assert.equal(await stop(), true)
+  assert.equal(await stop(), false)
+  await noteFollowedEvents(followed, [await answers(followed, 2, 'News.')])
+  assert.equal((await notes(watcher)).length, 0)
+  assert.equal((await notes(other)).length, 1)
+})
+
+test('ended follows leave room for others', { skip }, async () => {
+  const { followed, watcher } = await topPair('Popular')
+  const past = await Promise.all(
+    Array.from({ length: FOLLOWERS_PER_THREAD }, (_, i) => thread({ title: `Past ${i}` })),
+  )
+  await prisma.threadFollow.createMany({
+    data: past.map((t) => ({
+      ...scope,
+      sessionId: followed.id,
+      followerId: t.id,
+      endedAt: new Date(),
+    })),
+  })
+  assert.equal((await follow(watcher, followed)).error, undefined)
+})
+
+test('keep asked while a delivery ends the follow starts it again, kept', { skip }, async () => {
+  const { followed, watcher } = await topPair('Raced')
+  await follow(watcher, followed)
+  await answers(followed, 2, 'One.')
+  // A delivery has ended the follow, and has not committed yet.
+  const delivery = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await delivery.connect()
+  try {
+    await delivery.query('begin')
+    await delivery.query(
+      'update "ThreadFollow" set "endedAt" = now(), "deliveredAt" = now(), "deliveredSeq" = 2 where "followerId" = $1',
+      [watcher.id],
+    )
+    const kept = follow(watcher, followed, true)
+    // Waits for it: seen blocked by its connection, not guessed from time.
+    const pid = (await delivery.query('select pg_backend_pid() as pid')).rows[0].pid as number
+    let blocked = false
+    for (let i = 0; i < 100 && !blocked; i++) {
+      const [row] = await prisma.$queryRaw<{ n: number }[]>`
+        select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`
+      blocked = !!row?.n
+      if (!blocked) await new Promise((r) => setTimeout(r, 50))
+    }
+    assert.ok(blocked)
+    await delivery.query('commit')
+    assert.match((await kept).note, /until you unfollow_thread/)
+  } finally {
+    await delivery.end()
+  }
+  await noteFollowedEvents(followed, [await answers(followed, 4, 'Two.')])
+  await noteFollowedEvents(followed, [await answers(followed, 6, 'Three.')])
+  const all = await notes(watcher)
+  assert.equal(all.length, 2)
+  assert.match(all[0]!, /Two\./)
+  assert.match(all[1]!, /Three\./)
+})
+
+test('following again never replays the end heard, with lastSeq behind it', { skip }, async () => {
+  const { followed, watcher } = await topPair('Behind')
+  await follow(watcher, followed)
+  const heard = await answers(followed, 2, 'One.')
+  await noteFollowedEvents(followed, [heard])
+  // The thread's committed place is behind the end already delivered.
+  await prisma.session.update({ where: { id: followed.id }, data: { lastSeq: 0 } })
+  await follow(watcher, followed)
+  await noteFollowedEvents(followed, [heard])
+  assert.equal((await notes(watcher)).length, 1)
+  await noteFollowedEvents(followed, [await answers(followed, 4, 'Two.')])
+  assert.equal((await notes(watcher)).length, 2)
+})
+
+test(
+  'keep asked while another call makes the follow is kept through a delivery',
+  { skip },
+  async () => {
+    const { followed, watcher } = await topPair('Made meanwhile')
+    await answers(followed, 2, 'Before.')
+    const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await other.connect()
+    await other.query("set lock_timeout = '300ms'")
+    let made = false
+    let ended: boolean | undefined
+    const db = scoped(scope)
+    // Between the statements of the follow's transaction: right after it found no row to lock,
+    // another call makes a follow for one end; right before it writes keep, a delivery ends that one.
+    const between = (tx: any) =>
+      new Proxy(tx, {
+        get(target, key) {
+          if (key === '$queryRaw')
+            return async (...args: unknown[]) => {
+              const rows = await target.$queryRaw(...args)
+              if (!made) {
+                made = true
+                await follow(watcher, followed)
+              }
+              return rows
+            }
+          if (key === 'threadFollow')
+            return new Proxy(target.threadFollow, {
+              get(model, name) {
+                if (name !== 'updateMany') return model[name]
+                return async (args: unknown) => {
+                  ended = await other
+                    .query(
+                      'update "ThreadFollow" set "endedAt" = now(), "deliveredSeq" = 2 where "followerId" = $1',
+                      [watcher.id],
+                    )
+                    .then(
+                      () => true,
+                      (error: { code?: string }) => {
+                        // lock_not_available: the row is held, the delivery waits.
+                        assert.equal(error.code, '55P03')
+                        return false
+                      },
+                    )
+                  return model.updateMany(args)
+                }
+              },
+            })
+          return target[key]
+        },
+      })
+    const raced = new Proxy(db as any, {
+      get: (target, key) =>
+        key === '$transaction'
+          ? (fn: (tx: unknown) => unknown) => target.$transaction((tx: unknown) => fn(between(tx)))
+          : target[key],
+    })
+    try {
+      const out = (await handleChildCall(raced, scope, watcher, teammate, {
+        name: 'follow_thread',
+        threadId: followed.id,
+        keep: true,
+      })) as Record<string, any>
+      assert.equal(out.error, undefined)
+    } finally {
+      await other.end()
+    }
+    assert.equal(made, true)
+    assert.equal(ended, false)
+    await noteFollowedEvents(followed, [await answers(followed, 4, 'One.')])
+    await noteFollowedEvents(followed, [await answers(followed, 6, 'Two.')])
+    assert.equal((await notes(watcher)).length, 2)
   },
 )

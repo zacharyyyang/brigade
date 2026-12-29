@@ -1,8 +1,8 @@
 diff --git a/dist/bridge/index.mjs b/dist/bridge/index.mjs
-index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f72fd6a87 100644
+index 8cd1ef29..f9655342 100644
 --- a/dist/bridge/index.mjs
 +++ b/dist/bridge/index.mjs
-@@ -1,5 +1,7 @@
+@@ -1,10 +1,13 @@
 -import { appendFile, mkdir, writeFile } from "node:fs/promises";
 -import { existsSync, readFileSync } from "node:fs";
 +import { once as onceEventFile } from "node:events";
@@ -12,10 +12,16 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  import { createHash, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
  import { argv, env, pid, stdout } from "node:process";
  import { WebSocketServer } from "ws";
-@@ -269,3 +271,52 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+ import { Buffer as Buffer$1 } from "node:buffer";
+ import path from "node:path";
++import { homedir } from "node:os";
+ import { fileURLToPath } from "node:url";
+ import { spawn } from "node:child_process";
+ import { isDeepStrictEqual } from "node:util";
+@@ -268,6 +271,55 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+ 	"on"
  ]);
--const WS_OPEN = 1;
-+const WS_OPEN = 1;
+ const WS_OPEN = 1;
 +// Brigade: a single ordered stream per turn. Each path-based append would
 +// close the log and retrigger on-close scanning for every batch on Windows.
 +function openBridgeEventLog(path, fail) {
@@ -66,7 +72,12 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
 +	}
 +}
  async function runBridge(options) {
-@@ -307,27 +358,17 @@ async function runBridge(options) {
+ 	const { bridgeType, bridgeStateDir, onStart, onStop, onDestroy } = options;
+ 	const teardownGraceMs = options.turnTeardownGraceMs ?? 1e4;
+@@ -304,33 +356,23 @@ async function runBridge(options) {
+ 	const envDebugEnabled = ENV_TRUTHY.has((env.HARNESS_DEBUG ?? "").toLowerCase());
+ 	let seqCounter = 0;
+ 	let eventLog = [];
 -	let diskBuffer = "";
 -	let flushPromise = null;
 -	const flushEventsToDisk = async () => {
@@ -86,14 +97,6 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
 -			flushPromise = null;
 -			if (diskBuffer.length > 0) scheduleEventFlush();
 -		});
--	};
--	const flushPendingEventsToDisk = async () => {
--		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
--		let inFlight = flushPromise;
--		while (inFlight) {
--			await inFlight;
--			inFlight = flushPromise;
--		}
 +	let eventFile;
 +	let eventFileError;
 +	let eventFileMessage;
@@ -104,143 +107,194 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
 +		rawStderrWrite(eventFileMessage + "\n");
 +		sendControl(activeSocket, { type: "error", error: { message: eventFileMessage } });
 +		turnAbort?.abort(error);
-+	};
+ 	};
 +	const failEventFile = (error) => failBridgeFile(error, "events");
-+	const flushPendingEventsToDisk = async () => {
+ 	const flushPendingEventsToDisk = async () => {
+-		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
+-		let inFlight = flushPromise;
+-		while (inFlight) {
+-			await inFlight;
+-			inFlight = flushPromise;
+-		}
 +		const file = eventFile;
 +		if (!file) return;
 +		await file.close();
 +		if (eventFile === file) eventFile = void 0;
-@@ -348,10 +389,13 @@ async function runBridge(options) {
+ 	};
+ 	if (env.BRIDGE_REPLAY_FROM_DISK === "1" && existsSync(eventLogPath)) try {
+ 		eventLog = readFileSync(eventLogPath, "utf8").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => ({
+@@ -345,15 +387,18 @@ async function runBridge(options) {
+ 	const pendingToolResults = /* @__PURE__ */ new Map();
+ 	const bufferedToolResults = [];
+ 	const pendingToolApprovals = /* @__PURE__ */ new Map();
 -	const writeBridgeMeta = async (state) => {
--		try {
++	const writeBridgeMeta = (state) => {
+ 		try {
 -			await writeFile(bridgeMetaPath, JSON.stringify({
--				type: bridgeType,
--				port: currentBoundPort,
--				state,
--				pid
++			publishBridgeMeta(bridgeMetaPath, {
+ 				type: bridgeType,
+ 				port: currentBoundPort,
+ 				state,
+ 				pid
 -			}));
 -		} catch {}
--	};
-+	const writeBridgeMeta = (state) => {
-+		try {
-+			publishBridgeMeta(bridgeMetaPath, {
-+				type: bridgeType,
-+				port: currentBoundPort,
-+				state,
-+				pid
 +			});
 +		} catch (error) {
 +			currentTurnState = "done";
 +			failBridgeFile(error, "state");
 +		}
-+	};
-@@ -365,1 +409,3 @@ async function runBridge(options) {
--	const emit = (event) => {
-+	const emit = (event) => {
+ 	};
+ 	const writeStartConfig = async (start) => {
+ 		try {
+@@ -363,6 +408,8 @@ async function runBridge(options) {
+ 		} catch {}
+ 	};
+ 	const emit = (event) => {
 +		if (eventFileError) throw eventFileError;
 +		if (!eventFile) throw new Error("Bridge event outside an active turn.");
-@@ -375,2 +421,1 @@ async function runBridge(options) {
+ 		const seq = ++seqCounter;
+ 		const line = JSON.stringify({
+ 			...event,
+@@ -372,8 +419,7 @@ async function runBridge(options) {
+ 			seq,
+ 			line
+ 		});
 -		diskBuffer += `${line}\n`;
 -		scheduleEventFlush();
 +		eventFile.write(line);
-@@ -409,1 +454,1 @@ async function runBridge(options) {
+ 		if (activeSocket?.readyState === WS_OPEN) try {
+ 			activeSocket.send(line);
+ 		} catch {}
+@@ -406,7 +452,7 @@ async function runBridge(options) {
+ 			message: input.message ?? "bridge error",
+ 			error: input.error
+ 		});
 -		emit({
 +		if (eventFile && !eventFileError) emit({
-@@ -444,1 +489,5 @@ async function runBridge(options) {
--			case "start": {
-+			case "start": {
+ 			type: "error",
+ 			error: serialiseError(input.error)
+ 		});
+@@ -442,6 +488,10 @@ async function runBridge(options) {
+ 	const handleInbound = async (msg, ws) => {
+ 		switch (msg.type) {
+ 			case "start": {
 +				if (eventFileError) {
 +					sendControl(ws, { type: "error", error: { message: eventFileMessage } });
 +					return;
 +				}
-@@ -470,3 +519,1 @@ async function runBridge(options) {
--				eventLog = [];
+ 				const startId = msg.startId;
+ 				if (startId != null) {
+ 					if (startId === lastStartId) return;
+@@ -468,8 +518,6 @@ async function runBridge(options) {
+ 				const firstTurn = isFirstTurn;
+ 				isFirstTurn = false;
+ 				eventLog = [];
 -				diskBuffer = "";
 -				writeFile(eventLogPath, "").catch(() => {});
-+				eventLog = [];
-@@ -484,3 +531,8 @@ async function runBridge(options) {
+ 				turnAbort = new AbortController();
+ 				currentTurnState = "running";
+ 				writeStartConfig(msg);
+@@ -481,9 +529,14 @@ async function runBridge(options) {
+ 					subsystems: startDebug?.subsystems ?? parseEnvList(env.HARNESS_DEBUG_SUBSYSTEMS)
+ 				};
+ 				if (debugConfig.enabled) installConsoleCapture();
 -				const userMessages = createBridgeUserMessageQueue({ respond: emit });
--				const turn = {
--					emit,
 +				let accepting = true;
 +				const forThisTurn = (forward) => bindBridgeEvent(
 +					() => activeTurn === thisTurn && accepting, writeErrorToStderr, forward
 +				);
 +				const emitForTurn = forThisTurn(emit);
 +				const userMessages = createBridgeUserMessageQueue({ respond: emitForTurn });
-+				const turn = {
+ 				const turn = {
+-					emit,
 +					emit: emitForTurn,
-@@ -507,1 +559,1 @@ async function runBridge(options) {
+ 					requestToolResult: (requestInput) => {
+ 						const request = typeof requestInput === "string" ? { toolCallId: requestInput } : requestInput;
+ 						const bufferedIndex = bufferedToolResults.findIndex((buffered) => buffered.toolCallId === request.toolCallId || request.matches?.(buffered.result) === true);
+@@ -504,7 +557,7 @@ async function runBridge(options) {
+ 					bridgeLog: (input) => {
+ 						const level = input.level ?? "debug";
+ 						if (!shouldEmitDebugEvent(level, input.subsystem)) return;
 -						emit({
 +						emitForTurn({
-@@ -517,17 +569,26 @@ async function runBridge(options) {
+ 							type: "debug-event",
+ 							level,
+ 							subsystem: input.subsystem,
+@@ -514,23 +567,32 @@ async function runBridge(options) {
+ 						});
+ 					},
+ 					emitWarning,
 -					emitError
--				};
--				currentUserMessages = userMessages;
--				try {
--					await onStart(msg, turn);
--				} catch (err) {
--					emitError({
--						error: err,
--						message: "bridge turn failed"
--					});
--				} finally {
--					userMessages.close();
--					if (currentUserMessages === userMessages) currentUserMessages = void 0;
--					if (activeTurn === thisTurn) {
--						activeTurn = void 0;
--						currentTurnState = "waiting";
--						writeBridgeMeta("waiting");
 +					emitError: forThisTurn(emitError)
-+				};
-+				currentUserMessages = userMessages;
-+				try {
+ 				};
+ 				currentUserMessages = userMessages;
+ 				try {
+-					await onStart(msg, turn);
 +					if (eventFile) await flushPendingEventsToDisk();
 +					if (eventFileError) throw eventFileError;
 +					if (activeTurn !== thisTurn || currentTurnState === "done") return;
 +					eventFile = openBridgeEventLog(eventLogPath, failEventFile);
 +					await eventFile.opened;
 +					if (activeTurn === thisTurn && currentTurnState !== "done" && !turn.abortSignal.aborted) await onStart(msg, turn);
-+				} catch (err) {
+ 				} catch (err) {
+-					emitError({
 +					if (err !== eventFileError) turn.emitError({
-+						error: err,
-+						message: "bridge turn failed"
-+					});
-+				} finally {
-+					userMessages.close();
-+					if (currentUserMessages === userMessages) currentUserMessages = void 0;
+ 						error: err,
+ 						message: "bridge turn failed"
+ 					});
+ 				} finally {
+ 					userMessages.close();
+ 					if (currentUserMessages === userMessages) currentUserMessages = void 0;
 +					accepting = false;
 +					if (activeTurn === thisTurn) await flushPendingEventsToDisk();
-+					if (activeTurn === thisTurn) {
-+						activeTurn = void 0;
+ 					if (activeTurn === thisTurn) {
+ 						activeTurn = void 0;
+-						currentTurnState = "waiting";
+-						writeBridgeMeta("waiting");
 +						if (currentTurnState !== "done") {
 +							currentTurnState = "waiting";
 +							writeBridgeMeta("waiting");
 +						}
-@@ -620,1 +681,2 @@ async function runBridge(options) {
--	writeBridgeMeta("init");
-+	writeBridgeMeta("init");
+ 						clearHostDisconnectTimer();
+ 					}
+ 					turnFinished();
+@@ -618,6 +680,7 @@ async function runBridge(options) {
+ 		}
+ 	};
+ 	writeBridgeMeta("init");
 +	if (eventFileError) throw new Error(eventFileMessage);
-@@ -630,2 +692,2 @@ async function runBridge(options) {
+ 	const wss = new WebSocketServer({
+ 		port: bridgeWsPort,
+ 		host: "0.0.0.0"
+@@ -627,8 +690,8 @@ async function runBridge(options) {
+ 			options.onExit();
+ 			return;
+ 		}
 -		wss.close(() => process.exit(0));
 -		setTimeout(() => process.exit(0), 1e3).unref();
 +		wss.close(() => process.exit(eventFileError ? 1 : 0));
 +		setTimeout(() => process.exit(eventFileError ? 1 : 0), 1e3).unref();
-@@ -654,1 +716,5 @@ async function runBridge(options) {
--		writeBridgeMeta("waiting");
-+		writeBridgeMeta("waiting");
+ 	};
+ 	const drainThenExit = (ws, code, reason) => {
+ 		const start = Date.now();
+@@ -652,6 +715,10 @@ async function runBridge(options) {
+ 		currentBoundPort = typeof addr === "object" && addr ? addr.port : 0;
+ 		currentTurnState = "waiting";
+ 		writeBridgeMeta("waiting");
 +		if (eventFileError) {
 +			wss.close();
 +			return;
 +		}
-@@ -725,2 +791,3 @@ async function runBridge(options) {
--	return {
--		port: currentBoundPort,
+ 		stdout.write(JSON.stringify({
+ 			type: "bridge-ready",
+ 			port: currentBoundPort
+@@ -722,11 +789,13 @@ async function runBridge(options) {
+ 		wss.once("listening", resolve);
+ 		wss.once("error", reject);
+ 	});
 +	if (eventFileError) throw new Error(eventFileMessage);
-+	return {
-+		port: currentBoundPort,
-@@ -727,3 +794,4 @@ async function runBridge(options) {
+ 	return {
+ 		port: currentBoundPort,
 -		close: () => new Promise((resolve) => {
 -			wss.close(() => resolve());
 -		})
@@ -248,7 +302,98 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
 +			await flushPendingEventsToDisk();
 +			await new Promise((resolve) => wss.close(resolve));
 +		}
-@@ -972,6 +1040,7 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
+ 	};
+ }
+ function sendControl(socket, message) {
+@@ -771,6 +840,37 @@ var CodexAppServerRequestError = class extends Error {
+ 		this.data = error.data;
+ 	}
+ };
++// Brigade: what app-server last wrote to stderr goes into the error its exit makes, which people read
++// and Brigade keeps: without its secrets, the person's email or their home folder.
++const STDERR_KEPT = 16384;
++const STDERR_SHOWN = 2048;
++/** How long an exit waits for the rest of stderr, which a process it left behind may hold open. */
++const STDERR_WAIT_MS = 500;
++/** Its server only: an MCP server's address can hold its key in the path, as well as before the @ or after the ?. */
++function redactUrl(url, scheme) {
++	if (scheme.toLowerCase() === "file") return url;
++	const origin = url.includes("@") ? null : /^[^:]+:\/\/(?:[\w.-]+|\[[\da-f:.]+\])(?::\d+)?(?![\w.:-])/i.exec(url)?.[0];
++	if (!origin) return `${scheme}://[redacted]`;
++	return origin === url ? url : `${origin}/[redacted]`;
++}
++function redactStderr(text, environment = process.env, home = homedir()) {
++	let clean = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");
++	for (const [name, value] of Object.entries(environment)) if (value && value.length >= 8 && /key|token|secret|password|passwd|credential|auth/i.test(name) && !/^(?:[~\/]|[A-Za-z]:[\\/])/.test(value)) clean = clean.replaceAll(value, "[redacted]");
++	for (const folder of new Set([home, environment.HOME, environment.USERPROFILE])) if (folder && folder.length > 3) for (const written of new Set([folder, folder.replaceAll("\\", "\\\\"), folder.replaceAll("\\", "/")])) clean = clean.replaceAll(written, "~");
++	return clean
++		.replace(/-----BEGIN [^-]*-----[\s\S]*?(?:-----END [^-]*-----|$)/g, "[redacted]")
++		.replace(/(\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\n"':]+/gi, "~")
++		.replace(/(?<![a-z0-9])([a-z][a-z0-9+.-]*):\/\/[^\s"`<>]+/gi, redactUrl)
++		.replace(/\bUrl \{[^}\n]*\}?/g, "Url [redacted]")
++		.replace(/\b(endpoint_path|(?:http|url)\.(?:target|path|route|query|full|url)|ur[il])(["']?\s*[:=]\s*)(?![a-z][a-z0-9+.-]*:\/\/|["'][a-z][a-z0-9+.-]*:\/\/)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, "$1$2[redacted]")
++		.replace(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi, "[email]")
++		.replace(/\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s*[:=]\s*).*/gi, "$1$2[redacted]")
++		.replace(/\b(bearer|basic)\s+[\w.~+\/=-]{8,}/gi, "$1 [redacted]")
++		.replace(/\b([\w-]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key))(["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, "$1$2[redacted]")
++		.replace(/\b(?:sk|pk|rk|ghp|gho|ghs|ghu|github_pat|xox[a-z])[-_][\w-]{8,}/g, "[redacted]")
++		.replace(/\beyJ[\w-]+(?:\.[\w-]*)*/g, "[redacted]")
++		.replace(/(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{32,}/g, "[redacted]");
++}
+ var CodexAppServerClient = class {
+ 	constructor({ executable, args, cwd, env, onNotification, onRequest, onStderr }) {
+ 		this.pending = /* @__PURE__ */ new Map();
+@@ -780,6 +880,7 @@ var CodexAppServerClient = class {
+ 		this.closed = false;
+ 		this.resolveFailure = () => {};
+ 		this.exitResult = null;
++		this.stderrTail = "";
+ 		this.onNotification = onNotification;
+ 		this.onRequest = onRequest;
+ 		this.onStderr = onStderr;
+@@ -801,7 +902,15 @@ var CodexAppServerClient = class {
+ 					code,
+ 					signal
+ 				};
+-				this.fail(/* @__PURE__ */ new Error(`Codex app-server exited (code ${code ?? "null"}, signal ${signal ?? "null"}).`));
++				// Brigade: its last words can still be on their way when it exits.
++				let timer;
++				const failed = () => {
++					clearTimeout(timer);
++					const said = this.lastWords();
++					this.fail(/* @__PURE__ */ new Error(`Codex app-server exited (code ${code ?? "null"}, signal ${signal ?? "null"}).${said ? `\n${said}` : ""}`));
++				};
++				this.child.once("close", failed);
++				timer = setTimeout(failed, STDERR_WAIT_MS);
+ 				resolve(this.exitResult);
+ 			});
+ 		});
+@@ -809,7 +918,23 @@ var CodexAppServerClient = class {
+ 		this.child.stdout.setEncoding("utf8");
+ 		this.child.stdout.on("data", (chunk) => this.consumeStdout(String(chunk)));
+ 		this.child.stderr.setEncoding("utf8");
+-		this.child.stderr.on("data", (chunk) => this.onStderr(String(chunk)));
++		this.child.stderr.on("data", (chunk) => {
++			this.stderrTail += String(chunk);
++			// Cut at a line's end: the rest of a secret cut in two would no longer look like one.
++			if (this.stderrTail.length > STDERR_KEPT) {
++				const cut = this.stderrTail.indexOf("\n", this.stderrTail.length - STDERR_KEPT);
++				this.stderrTail = cut < 0 ? "" : this.stderrTail.slice(cut + 1);
++			}
++			this.onStderr(String(chunk));
++		});
++		// Brigade: written to as it exits, its stdin breaks (EPIPE): the exit says why, not that.
++		this.child.stdin.on("error", () => {});
++	}
++	lastWords() {
++		const said = redactStderr(this.stderrTail).trim();
++		if (said.length <= STDERR_SHOWN) return said;
++		const tail = said.slice(-STDERR_SHOWN);
++		return tail.slice(tail.indexOf("\n") + 1);
+ 	}
+ 	async initialize({ clientName, clientVersion }) {
+ 		await this.request({
+@@ -972,6 +1097,7 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
  	const textByItem = /* @__PURE__ */ new Map();
  	const reasoningByItem = /* @__PURE__ */ new Map();
  	const nativeToolCalls = /* @__PURE__ */ new Map();
@@ -256,7 +401,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  	let resolveCompletion = () => {};
  	const completion = new Promise((resolve) => {
  		resolveCompletion = resolve;
-@@ -997,6 +1066,39 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
+@@ -997,6 +1123,39 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
  			if (call?.name === "apply_patch" && item.type === "fileChange") call.successConfirmed = item.status === "completed";
  			else if (call?.name === "view_image" && item.type === "imageView") call.successConfirmed = true;
  		}
@@ -296,7 +441,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  		const normalized = normalizeItem({
  			item,
  			textByItem,
-@@ -1514,6 +1616,9 @@ function createCodexAppServerRuntime() {
+@@ -1514,6 +1673,9 @@ function createCodexAppServerRuntime() {
  				onRequest: (request) => {
  					const active = activeTurn;
  					const params = asRecord(request.params);
@@ -306,7 +451,18 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  					if (client !== created || active == null || params?.threadId !== active.threadId || params?.turnId !== active.turnId || active.turnId == null) return Promise.reject(/* @__PURE__ */ new Error("Codex app-server requested a tool for an inactive turn."));
  					return handleAppServerRequest({
  						request,
-@@ -1637,8 +1742,50 @@ function createCodexAppServerRuntime() {
+@@ -1541,7 +1703,9 @@ function createCodexAppServerRuntime() {
+ 		}
+ 		const runningClient = client;
+ 		const clientFailure = runningClient.waitUntilFailure();
+-		const exitFailure = runningClient.waitUntilExit().then(({ code, signal }) => {
++		const exitFailure = runningClient.waitUntilExit().then(async ({ code, signal }) => {
++			// Brigade: the failure that carries what it last said comes just after its exit.
++			await clientFailure;
+ 			throw new Error(`Codex app-server exited before the turn completed (code ${code ?? "null"}, signal ${signal ?? "null"}).`);
+ 		});
+ 		let removeAbortListener = () => {};
+@@ -1637,8 +1801,50 @@ function createCodexAppServerRuntime() {
  				}) }),
  				hook: trustedHook
  			});
@@ -358,7 +514,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  				const threadResponse = await raceWithProcess({ operation: runningClient.request({
  					method: threadMethod,
  					params: threadId == null ? {
-@@ -1686,12 +1833,19 @@ function createCodexAppServerRuntime() {
+@@ -1686,12 +1892,19 @@ function createCodexAppServerRuntime() {
  			currentTurn.turnId = readNestedString({
  				value: await raceWithProcess({ operation: runningClient.request({
  					method: "turn/start",
@@ -384,7 +540,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  				}) }),
  				path: ["turn", "id"],
  				method: "turn/start"
-@@ -1699,12 +1853,11 @@ function createCodexAppServerRuntime() {
+@@ -1699,12 +1912,11 @@ function createCodexAppServerRuntime() {
  			handler.setTurnId(currentTurn.turnId);
  			userMessageLoop();
  			const result = await raceWithProcess({ operation: handler.waitForCompletion() });
@@ -401,7 +557,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  		} catch (error) {
  			if (turn.abortSignal.aborted && currentTurn.turnId != null) {
  				let timer;
-@@ -1748,9 +1901,13 @@ function createCodexAppServerArgs({ cliOverrides = [] } = {}) {
+@@ -1748,9 +1960,13 @@ function createCodexAppServerArgs({ cliOverrides = [] } = {}) {
  }
  function splitModelProviderConfig(codexConfig) {
  	const { model_provider: modelProvider, model_providers: modelProviders, ...threadConfig } = codexConfig;
@@ -416,7 +572,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  	};
  }
  function createThreadParams({ start, workdir, codexModel, codexConfig }) {
-@@ -1791,6 +1948,28 @@ function createTurnParams({ threadId, start, codexModel, disableEnvironments = f
+@@ -1791,6 +2007,28 @@ function createTurnParams({ threadId, start, codexModel, disableEnvironments = f
  		...start.responseFormat?.type === "json" && start.responseFormat.schema != null ? { outputSchema: start.responseFormat.schema } : {}
  	};
  }
@@ -445,7 +601,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  function assertCodexThreadPermissions({ response, method }) {
  	const value = asRecord(response);
  	const sandbox = asRecord(value?.sandbox);
-@@ -1807,6 +1986,9 @@ function createDynamicTools(tools) {
+@@ -1807,6 +2045,9 @@ function createDynamicTools(tools) {
  	const originalNameByAlias = /* @__PURE__ */ new Map();
  	const specs = [];
  	const deferredSpecs = [];
@@ -455,7 +611,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  	tools.forEach((tool, index) => {
  		let alias = tool.name;
  		if (!isValidDynamicToolName(alias) || usedAliases.has(alias)) {
-@@ -1817,13 +1999,23 @@ function createDynamicTools(tools) {
+@@ -1817,13 +2058,23 @@ function createDynamicTools(tools) {
  		}
  		usedAliases.add(alias);
  		originalNameByAlias.set(alias, tool.name);
@@ -481,7 +637,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f
  			...spec,
  			deferLoading: true
  		});
-@@ -1836,7 +2028,7 @@ function createDynamicTools(tools) {
+@@ -1836,7 +2087,7 @@ function createDynamicTools(tools) {
  		tools: deferredSpecs
  	});
  	return {
@@ -635,10 +791,20 @@ index f5ca689ca86c803a3977e2088a9b6930a402ef60..c75d10897857b20ee5761bc6fa5c396b
     * When `true`, allow the underlying runtime to use live web search.
     */
 diff --git a/dist/index.js b/dist/index.js
-index 05226f78f32077736dcd782799f88113f7e28d95..e78a9ce6a1e0528c2ac78ecd85be1b3691e6b683 100644
+index 05226f78f32077736dcd782799f88113f7e28d95..95e09dd5f5bb7ccf81307820713ee1147a504c92 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -387,7 +387,9 @@ const startMessageSchema = harnessV1BridgeStartBaseSchema.extend({
+@@ -26,6 +26,9 @@ async function getCodexBootstrap() {
+ 	cachedBootstrap = {
+ 		harnessId: "codex",
+ 		bootstrapDir: CODEX_BOOTSTRAP_DIR,
++		// Brigade: whose native program must be there for the install to count (applyBootstrapRecipe in
++		// the harness). Not part of the recipe's identity.
++		nativePackages: ["@openai/codex"],
+ 		files: [
+ 			{
+ 				path: `${CODEX_BOOTSTRAP_DIR}/package.json`,
+@@ -387,7 +390,9 @@ const startMessageSchema = harnessV1BridgeStartBaseSchema.extend({
  		"medium",
  		"high",
  		"xhigh",
@@ -649,7 +815,7 @@ index 05226f78f32077736dcd782799f88113f7e28d95..e78a9ce6a1e0528c2ac78ecd85be1b36
  	]).optional(),
  	webSearch: z.boolean().optional(),
  	codexConfig: z.record(z.string(), z.unknown()).optional(),
-@@ -743,9 +745,14 @@ function createSession({ sessionId, channel, proc, model, reasoningEffort, webSe
+@@ -743,9 +748,14 @@ function createSession({ sessionId, channel, proc, model, reasoningEffort, webSe
  			instructions,
  			tools
  		});
@@ -666,7 +832,7 @@ index 05226f78f32077736dcd782799f88113f7e28d95..e78a9ce6a1e0528c2ac78ecd85be1b36
  		return { restartThread };
  	};
  	const wireTurn = (turnOpts) => {
-@@ -1077,15 +1084,22 @@ function createSession({ sessionId, channel, proc, model, reasoningEffort, webSe
+@@ -1077,15 +1087,22 @@ function createSession({ sessionId, channel, proc, model, reasoningEffort, webSe
  		}
  	};
  }

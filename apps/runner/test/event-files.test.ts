@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
+  largeOutput,
   STORED_FILE,
   THREAD_FILE_MAX,
   type AgentEvent,
@@ -226,4 +227,73 @@ test('the connection sends events with files only once they are uploaded', async
   assert.ok(json.includes(`${STORED_FILE}${nameOf(image, 'png')}`))
   assert.deepEqual(stored, [nameOf(image, 'png')])
   assert.ok(JSON.stringify(outbox.unacknowledged()).includes(STORED_FILE))
+})
+
+const finished = (output: unknown): AgentEvent => ({
+  at: new Date().toISOString(),
+  type: 'tool.finished',
+  toolCallId: 'c1',
+  toolName: 'dataforseo_api_request',
+  output,
+  isError: false,
+})
+const outputOf = (event: SequencedEvent) => (event.event as { output: unknown }).output
+
+test('a large output leaves its start in the event, the whole in a text file, masked', async () => {
+  const outbox = new Outbox(join(home, 'outbox-large'))
+  const stored = new Map<string, Buffer>()
+  const files = new EventFiles({
+    store: async (_sessionId, name, bytes, type) => {
+      assert.equal(type, 'text/plain')
+      stored.set(name, Buffer.from(bytes))
+    },
+    outbox,
+  })
+  const key = `ghp_${'a1B2'.repeat(9)}`
+  const output = { items: Array.from({ length: 3000 }, (_, i) => `${i} ${'é'.repeat(200)}`), key }
+  const small = outbox.push('l', finished({ items: ['one'] }))
+  const large = outbox.push('l', finished(output))
+  const later: SequencedEvent[] = []
+  assert.deepEqual(
+    files.take([small, large], (events) => later.push(...events)),
+    [small],
+  )
+  await until(() => later.length === 1)
+  const cut = largeOutput(outputOf(later[0]!))
+  assert.ok(cut)
+  assert.ok(JSON.stringify(later).length < 100_000)
+  const whole = stored.get(cut.name)!.toString()
+  assert.equal(cut.name, nameOf(stored.get(cut.name)!, 'txt'))
+  assert.equal(whole.length, cut.chars)
+  assert.ok(whole.startsWith(cut.start))
+  assert.deepEqual(JSON.parse(whole).items, output.items)
+  assert.ok(!whole.includes(key), 'its secrets are masked')
+  // Sent again after a reset, the event is the small one: nothing is uploaded twice.
+  const again = files.take(outbox.unacknowledged(), () => assert.fail('nothing is held'))
+  assert.deepEqual(again.map(outputOf), [outputOf(small), outputOf(later[0]!)])
+  assert.equal(stored.size, 1)
+})
+
+test('a large output waits while storage fails, and goes cut when it is refused', async () => {
+  const outbox = new Outbox(join(home, 'outbox-large-refused'))
+  let status = 503
+  const files = new EventFiles({
+    store: async () => {
+      throw new UploadError('no', status)
+    },
+    outbox,
+  })
+  outbox.push('r', finished('line\n'.repeat(100_000)))
+  const sent: SequencedEvent[] = []
+  const take = () => files.take(outbox.unacknowledged(), (events) => sent.push(...events))
+  assert.deepEqual(take(), [])
+  await sleep(20)
+  assert.equal(sent.length, 0)
+  assert.equal((outputOf(outbox.unacknowledged()[0]!) as string).length, 500_000)
+  status = 400
+  take()
+  await until(() => sent.length === 1)
+  const output = outputOf(sent[0]!) as string
+  assert.equal(largeOutput(output), undefined)
+  assert.match(output, /\[The start of 500000 characters; the rest was not kept\]$/)
 })

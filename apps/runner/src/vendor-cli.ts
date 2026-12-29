@@ -11,10 +11,11 @@
 // Turns themselves always run the harnesses' copies (harness/index.ts).
 import { execFile } from 'node:child_process'
 import { accessSync, constants, readFileSync, statSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
+import { findNativePrograms } from '@ai-sdk/harness/agent'
 import { harnessEnv } from './harness/env.js'
 import { WINDOWS } from './windows.js'
 
@@ -62,6 +63,13 @@ function installed(vendor: Vendor, home?: string): [string, string[]] | undefine
     // native download failed, postinstall still succeeds and Windows gets "spawn UNKNOWN".
     // The real executable is hundreds of MB on every platform.
     if (vendor === 'claude' && file.size < 4096) return undefined
+    // Codex's command is a script that starts its native program, from an optional package too:
+    // without it, it is there and exits at once.
+    if (
+      vendor === 'codex' &&
+      findNativePrograms(bootstrapDir(vendor, home), ['@openai/codex']).missing.length > 0
+    )
+      return undefined
   } catch {
     // Reading machine logins at connect must also work without access to the install.
     return undefined
@@ -103,6 +111,14 @@ async function install(vendor: Vendor) {
       throw new Error(
         'Claude Code could not finish installing. Check your connection and try again.',
       )
+  }
+  if (vendor === 'codex' && !installed(vendor)) {
+    // From nothing: pnpm leaves a package it takes for installed as it is. What it downloaded
+    // stays in its store.
+    await rm(join(dir, 'node_modules'), { recursive: true, force: true, maxRetries: 5 })
+    await run('install', '--frozen-lockfile')
+    if (!installed(vendor))
+      throw new Error('Codex could not finish installing. Check your connection and try again.')
   }
 }
 

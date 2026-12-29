@@ -10,7 +10,36 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentEvent, SequencedEvent } from '@brigade/contracts'
+import type { AgentEvent, ApiToRunner, SequencedEvent, ThreadSpec } from '@brigade/contracts'
+
+/** These commands can be the first event source after a computer replacement. */
+export function arrivalOf(
+  message: ApiToRunner,
+): Pick<ThreadSpec, 'sessionId' | 'moved'> | undefined {
+  if ('thread' in message) return message.thread
+  if (message.type === 'thread.queued' || message.type === 'thread.settle') return message
+  return undefined
+}
+
+/** Events after which a thread is no longer running a turn. */
+const OUT_OF_TURN = new Set<AgentEvent['type']>([
+  'approval.requested',
+  'question.asked',
+  'ticket.opened',
+  'control.changed',
+])
+
+export function turnEnded(event: AgentEvent) {
+  return (
+    event.type === 'turn.completed' ||
+    event.type === 'error' ||
+    (event.type === 'account.switched' && event.toAccountId === null)
+  )
+}
+
+export function outOfTurn(event: AgentEvent) {
+  return OUT_OF_TURN.has(event.type) || turnEnded(event)
+}
 
 type Stream = {
   lastSeq: number
@@ -183,9 +212,22 @@ export class Outbox {
     return (this.streams.get(sessionId)?.pending.length ?? 0) === 0
   }
 
-  /** The latest event of a thread the API has not acknowledged yet. */
+  /** Last pending turn state for welcome. A queue edit or log line
+   * after a pause must not make the runner resume the paused turn. */
   lastUnacknowledged(sessionId: string): AgentEvent | undefined {
-    return this.streams.get(sessionId)?.pending.at(-1)?.event
+    return this.streams.get(sessionId)?.pending.findLast(
+      ({ event }) =>
+        outOfTurn(event) ||
+        event.type === 'turn.started' ||
+        event.type === 'account.switched' ||
+        (event.type === 'message.user' && event.side?.route !== 'answer') ||
+        // Project decisions are receipts until their own turn starts.
+        // An unstarted answer must not hide a preceding usage pause.
+        ((event.type === 'question.answered' ||
+          event.type === 'ticket.answered' ||
+          event.type === 'approval.resolved') &&
+          !event.projectInputId),
+    )?.event
   }
 
   /** A thread's events the API has not acknowledged yet, in order. */
@@ -214,6 +256,33 @@ export class Outbox {
       waiting.push({ sessionId, since: stream.since!.at, events: stream.pending })
     }
     return waiting
+  }
+
+  /** Tell the API which turns won't have a completion in this replay.
+   * A crash can leave turn.started here while the API still sees idle. */
+  replayThrough() {
+    const through = []
+    for (const [sessionId, { pending }] of this.streams) {
+      const last = pending.at(-1)
+      if (!last) continue
+      // The old account's error may already have reached the API.
+      // A successful switch continues the turn with the same responder,
+      // even when its original start is no longer in the outbox.
+      const boundary = pending.findLast(
+        ({ event }) =>
+          event.type === 'turn.started' ||
+          outOfTurn(event) ||
+          (event.type === 'account.switched' && !!event.teammateId),
+      )
+      through.push({
+        sessionId,
+        seq: last.seq,
+        ...(boundary && !outOfTurn(boundary.event) && boundary.event.teammateId
+          ? { started: { seq: boundary.seq, teammateId: boundary.event.teammateId } }
+          : {}),
+      })
+    }
+    return through
   }
 
   /** Every event the API has not acknowledged yet, in order per thread. */

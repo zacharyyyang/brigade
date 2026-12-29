@@ -370,6 +370,7 @@ enum HubMode {
 }
 
 model Workspace {
+  projectChatsPaused    Boolean                @default(false)
   id                    String                 @id @default(cuid())
   organizationId        String
   organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -422,6 +423,7 @@ model Workspace {
   pullRequestReviews    PullRequestReview[]
   tasks                 Task[]
   schedules             Schedule[]
+  chatTasks             ProjectChatTask[]
   wakeups               Wakeup[]
   chiefDecisions        ChiefDecision[]
   chiefPasses           ChiefPass[]
@@ -746,6 +748,26 @@ enum SessionOrigin {
   child
 }
 
+model ProjectChatTask {
+  id             String    @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  chatId         String
+  chat           Session   @relation("ChatTasks", fields: [chatId], references: [id], onDelete: Cascade)
+  /// Most recent worker, retained for context after the lead takes over.
+  threadId       String?   @unique
+  thread         Session?  @relation("TaskExecutor", fields: [threadId], references: [id], onDelete: SetNull)
+  state          String    @default("queued")
+  priority       String    @default("normal")
+  version        Int       @default(1)
+  work           Json
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([chatId, state, createdAt])
+}
+
 model Session {
   id                   String             @id @default(cuid())
   organizationId       String
@@ -890,7 +912,19 @@ model Session {
   startedThreads       Session[]          @relation("StartedThreads")
   /// The project the thread works in: its brief, memory, folder and repositories come with each turn.
   projectId            String?
-  project              Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  project              Project?           @relation("ProjectThreads", fields: [projectId], references: [id], onDelete: SetNull)
+  /// Set on a member's chat of a project (docs/project-chat.md), one per member and project: its
+  /// teammate leads the work there. Null on any other thread, and once the project is deleted.
+  chatWork             Json?
+  chatTasks            ProjectChatTask[]  @relation("ChatTasks")
+  delegatedTask        ProjectChatTask?   @relation("TaskExecutor")
+  chatOfProjectId      String?
+  chatOfProject        Project?           @relation("ProjectChats", fields: [chatOfProjectId], references: [id], onDelete: SetNull)
+  /// A project chat whose inbox is held until the person writes (ChatPause): stopped, they stopped
+  /// its turn; limit, its threads' news started too many turns without them.
+  chatPause            String?
+  /// Distinguish two Stops separated by a Resume, including delayed requests.
+  chatPauseVersion     Int                @default(0)
   /// Times a teammate set to be prompted here again.
   wakeups              Wakeup[]
   replyWatches         ReplyWatch[]
@@ -969,6 +1003,7 @@ model Session {
   @@index([workspaceId, doneAt])
   @@index([startedFromId])
   @@index([initiativeId])
+  @@unique([chatOfProjectId, startedByMemberId])
 }
 
 /// One AgentEvent with its sequence number. Append-only.
@@ -1325,9 +1360,13 @@ model Wakeup {
   createdAt      DateTime     @default(now())
   /// What brought it, for a reply: the email's id (gmail:<message id>), so reading it again wakes nobody twice.
   sourceId       String?
+  /// In a project's chat: the first wake-up of the group it went with, in one prompt
+  /// (src/project-chat.ts), whose id the prompt and its message have. Null: on its own.
+  batchId        String?
 
   @@unique([sessionId, sourceId])
   @@index([status, wakeAt])
+  @@index([batchId])
   @@index([sessionId, status])
 }
 
@@ -1645,7 +1684,8 @@ model PullRequest {
   requestedByMemberId String?
   /// The author's turns at resolving its conflicts and getting it merged, from 1.
   round               Int                 @default(0)
-  /// The head when the author's turn to resolve the conflicts began: unchanged after it, nothing was pushed.
+  /// The head when the author's turn to resolve the conflicts began: unchanged after it, nothing was
+  /// pushed. With round 0, the head a person stopped its merge at (stoppedAt).
   resolveFromSha      String?             @map("reviewedSha")
   /// A head the author pushed to resolve its conflicts that left its own changes (the lines it
   /// adds and removes) as its latest approval read them: that approval holds for this head too.
@@ -1653,8 +1693,8 @@ model PullRequest {
   /// Why a merge is waiting or stopped, shown on the pull request.
   note                String?
   /// When Brigade set it merging on its own, for its member's Auto-merge (src/pull-requests.ts):
-  /// its conflicts go back to the author, as a person's merge's do; anything else that stops it
-  /// (failed checks, a rule GitHub enforces) gives up and leaves it to a person, with no ticket.
+  /// its conflicts and failed checks go back to the author, as a person's merge's do; anything else
+  /// that stops it (a rule GitHub enforces) gives up and leaves it to a person, with no ticket.
   autoMergeAt         DateTime?
   /// As last seen on GitHub: open, closed or merged.
   state               String              @default("open")
@@ -3173,7 +3213,9 @@ model Project {
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
   repositories           ProjectRepository[]
-  sessions               Session[]
+  sessions               Session[]              @relation("ProjectThreads")
+  /// Its members' chats (Session.chatOfProjectId).
+  chats                  Session[]              @relation("ProjectChats")
   tasks                  Task[]
   schedules              Schedule[]
   triggers               Trigger[]
@@ -3468,6 +3510,12 @@ model ThreadFollow {
   /// A thread at the top: the seq of the last turn end the follower heard, or that the sweep found
   /// it up to date at. By sequence, never by a computer's clock.
   deliveredSeq   Int?
+  /// A thread at the top: whether the follower hears every turn end, as its teammate asked
+  /// (follow_thread's keep). Otherwise the first one it hears ends the follow (endedAt).
+  keep           Boolean   @default(false)
+  /// When a follow that hears one turn end heard it. It wakes nobody any more; the row stays so
+  /// read_child still reads that thread, and following it again starts from there.
+  endedAt        DateTime?
   createdAt      DateTime  @default(now())
 
   @@unique([sessionId, followerId])
@@ -3884,6 +3932,9 @@ model RunnerCommand {
   status         RunnerCommandStatus @default(pending)
   /// Times it was sent.
   attempts       Int                 @default(0)
+  /// Give a pending project chat command a fresh delivery window on release.
+  /// Its original createdAt still determines delivery order.
+  releasedAt     DateTime?
   sentAt         DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt

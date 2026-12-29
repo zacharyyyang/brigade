@@ -83,9 +83,9 @@ export default function PreferencesPage() {
             detail="Brigade merges a pull request once its teammate is done, its checks pass and no review is under way or asked for."
             more={
               <>
-                One that conflicts goes back to its teammate to resolve, and its reviewer looks
-                again if resolving did more than bring in the base branch&apos;s changes. One with
-                failed checks or changes asked for waits for you.
+                One that conflicts or fails its checks goes back to its teammate to fix, up to three
+                times, then you get a ticket. Its reviewer looks again if the fix did more than
+                bring in the base branch&apos;s changes. One with changes asked for waits for you.
               </>
             }
             control={({ id, describedBy }) => (

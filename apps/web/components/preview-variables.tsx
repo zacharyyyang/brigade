@@ -329,7 +329,7 @@ export function VariablesAsk({
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={!ready || busy} onClick={() => void save()}>
           {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-          Save for the preview
+          <span>Save for the preview</span>
         </Button>
         {(error ?? existing.error?.message) && (
           <span className="text-sm text-destructive-text">{error ?? existing.error?.message}</span>
@@ -547,7 +547,7 @@ function VariableForm({
         )}
         <Button type="submit" size="sm" disabled={!ready || busy}>
           {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-          Save
+          <span>Save</span>
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           Cancel
@@ -608,7 +608,7 @@ function NewVariables({
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={!ready || busy}>
           {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-          {list.length > 1 ? `Save ${list.length} variables` : 'Save'}
+          <span>{list.length > 1 ? `Save ${list.length} variables` : 'Save'}</span>
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           Cancel

@@ -754,7 +754,7 @@ function ArchiveSection() {
           onClick={() => void run(project.archivedAt ? 'unarchive' : 'archive')}
         >
           {project.archivedAt ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-          {project.archivedAt ? 'Unarchive' : 'Archive'}
+          <span>{project.archivedAt ? 'Unarchive' : 'Archive'}</span>
         </Button>
         {confirmDelete ? (
           <>

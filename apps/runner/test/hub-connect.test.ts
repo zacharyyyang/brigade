@@ -95,6 +95,7 @@ test('events the API had not acknowledged when its hub object reset are sent aga
   await new Promise((resolve) => server.once('listening', resolve))
   const sockets: import('ws').WebSocket[] = []
   const received: number[][] = []
+  const boundaries: unknown[] = []
   server.on('connection', (ws) => {
     const index = sockets.push(ws) - 1
     received[index] = []
@@ -102,7 +103,9 @@ test('events the API had not acknowledged when its hub object reset are sent aga
       const message = JSON.parse(String(raw)) as {
         type: string
         events?: { sessionId: string; seq: number }[]
+        replayThrough?: unknown
       }
+      if (message.type === 'hello') boundaries.push(message.replayThrough)
       if (message.type === 'hello')
         ws.send(
           JSON.stringify({ type: 'welcome', runnerId: 'r', computerId: 'c', workspaceId: 'ws-1' }),
@@ -140,6 +143,7 @@ test('events the API had not acknowledged when its hub object reset are sent aga
 
     await until(() => (received[1]?.length ?? 0) === 2, 'the events sent again')
     assert.deepEqual(received[1], [2, 3])
+    assert.deepEqual(boundaries, [[], [{ sessionId: 't', seq: 3 }]])
     sockets[1]!.send(JSON.stringify({ type: 'ack', sessionId: 't', seq: 3 }))
     await until(() => outbox.unacknowledged().length === 0, 'all acknowledged')
   } finally {

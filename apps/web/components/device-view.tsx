@@ -969,7 +969,7 @@ function OpenButton({
       onClick={() => onOpen(device)}
     >
       {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-      {device.booted ? 'Open' : 'Start'}
+      <span>{device.booted ? 'Open' : 'Start'}</span>
     </Button>
   )
 }

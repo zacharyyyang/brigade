@@ -421,6 +421,7 @@ export const ModelName = {
   SidebarOrder: 'SidebarOrder',
   ThreadLater: 'ThreadLater',
   HomeDismissal: 'HomeDismissal',
+  ProjectChatTask: 'ProjectChatTask',
   Session: 'Session',
   Task: 'Task',
   Schedule: 'Schedule',
@@ -542,7 +543,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "analyticsFirst" | "downloadSource" | "adConversion" | "billingSubscription" | "billingTrial" | "authSession" | "authAccount" | "verification" | "rateLimit" | "organization" | "billingClosing" | "member" | "invitation" | "invitationSend" | "workspace" | "computer" | "runner" | "teammate" | "threadRead" | "threadPin" | "sidebarOrder" | "threadLater" | "homeDismissal" | "session" | "task" | "schedule" | "chiefDecision" | "chiefPass" | "goal" | "goalMeasurement" | "wakeup" | "connectorLease" | "replyWatch" | "threadTeammate" | "sessionEvent" | "coldEventChunk" | "threadEventVolume" | "workspaceEventDay" | "tokenUsage" | "account" | "pullRequest" | "pullRequestReview" | "comment" | "mcpClient" | "app" | "connection" | "vaultSecret" | "credential" | "credentialGrant" | "grant" | "connectionCall" | "trigger" | "subscription" | "ticket" | "document" | "listItem" | "listItemThread" | "listItemPull" | "libraryLock" | "listPin" | "documentPin" | "memoryLine" | "documentVersion" | "libraryObjectFolder" | "libraryObject" | "libraryFolder" | "libraryFolderGrant" | "libraryShare" | "toolState" | "theme" | "themeAsset" | "themeChange" | "toolAccount" | "documentAsset" | "bucketCleanup" | "workspaceCleanup" | "auditEntry" | "upload" | "attachment" | "threadAttachment" | "feedback" | "designSystem" | "skill" | "skillPack" | "previewRecipe" | "previewMachine" | "vmRun" | "previewVariable" | "project" | "projectRepository" | "pushDevice" | "desktopDevice" | "desktopMessage" | "pushNotice" | "playbookInstallation" | "playbookAction" | "playbookRun" | "playbookDryRun" | "threadFollow" | "mailAddress" | "mailProject" | "mailAlias" | "mailMessage" | "mailHtml" | "mailDomain" | "contact" | "mailMute" | "contactHandle" | "opsAlert" | "heldCall" | "runnerCommand" | "specPart" | "triggerDelivery" | "inboundEvent" | "folderBackup" | "teammateBackup" | "browserProfile" | "browserProfileGrant" | "browserProfileBackup" | "accountLoginBackup" | "computerReplacement" | "featureFlag" | "specPull" | "initiative" | "initiativeAction" | "initiativeOutput" | "initiativeValue" | "includedAiPeriod" | "includedAiCall"
+    modelProps: "user" | "analyticsFirst" | "downloadSource" | "adConversion" | "billingSubscription" | "billingTrial" | "authSession" | "authAccount" | "verification" | "rateLimit" | "organization" | "billingClosing" | "member" | "invitation" | "invitationSend" | "workspace" | "computer" | "runner" | "teammate" | "threadRead" | "threadPin" | "sidebarOrder" | "threadLater" | "homeDismissal" | "projectChatTask" | "session" | "task" | "schedule" | "chiefDecision" | "chiefPass" | "goal" | "goalMeasurement" | "wakeup" | "connectorLease" | "replyWatch" | "threadTeammate" | "sessionEvent" | "coldEventChunk" | "threadEventVolume" | "workspaceEventDay" | "tokenUsage" | "account" | "pullRequest" | "pullRequestReview" | "comment" | "mcpClient" | "app" | "connection" | "vaultSecret" | "credential" | "credentialGrant" | "grant" | "connectionCall" | "trigger" | "subscription" | "ticket" | "document" | "listItem" | "listItemThread" | "listItemPull" | "libraryLock" | "listPin" | "documentPin" | "memoryLine" | "documentVersion" | "libraryObjectFolder" | "libraryObject" | "libraryFolder" | "libraryFolderGrant" | "libraryShare" | "toolState" | "theme" | "themeAsset" | "themeChange" | "toolAccount" | "documentAsset" | "bucketCleanup" | "workspaceCleanup" | "auditEntry" | "upload" | "attachment" | "threadAttachment" | "feedback" | "designSystem" | "skill" | "skillPack" | "previewRecipe" | "previewMachine" | "vmRun" | "previewVariable" | "project" | "projectRepository" | "pushDevice" | "desktopDevice" | "desktopMessage" | "pushNotice" | "playbookInstallation" | "playbookAction" | "playbookRun" | "playbookDryRun" | "threadFollow" | "mailAddress" | "mailProject" | "mailAlias" | "mailMessage" | "mailHtml" | "mailDomain" | "contact" | "mailMute" | "contactHandle" | "opsAlert" | "heldCall" | "runnerCommand" | "specPart" | "triggerDelivery" | "inboundEvent" | "folderBackup" | "teammateBackup" | "browserProfile" | "browserProfileGrant" | "browserProfileBackup" | "accountLoginBackup" | "computerReplacement" | "featureFlag" | "specPull" | "initiative" | "initiativeAction" | "initiativeOutput" | "initiativeValue" | "includedAiPeriod" | "includedAiCall"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2319,6 +2320,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.HomeDismissalCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.HomeDismissalCountAggregateOutputType> | number
+        }
+      }
+    }
+    ProjectChatTask: {
+      payload: Prisma.$ProjectChatTaskPayload<ExtArgs>
+      fields: Prisma.ProjectChatTaskFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ProjectChatTaskFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ProjectChatTaskFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>
+        }
+        findFirst: {
+          args: Prisma.ProjectChatTaskFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ProjectChatTaskFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>
+        }
+        findMany: {
+          args: Prisma.ProjectChatTaskFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>[]
+        }
+        create: {
+          args: Prisma.ProjectChatTaskCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>
+        }
+        createMany: {
+          args: Prisma.ProjectChatTaskCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ProjectChatTaskCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>[]
+        }
+        delete: {
+          args: Prisma.ProjectChatTaskDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>
+        }
+        update: {
+          args: Prisma.ProjectChatTaskUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>
+        }
+        deleteMany: {
+          args: Prisma.ProjectChatTaskDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ProjectChatTaskUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ProjectChatTaskUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>[]
+        }
+        upsert: {
+          args: Prisma.ProjectChatTaskUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ProjectChatTaskPayload>
+        }
+        aggregate: {
+          args: Prisma.ProjectChatTaskAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateProjectChatTask>
+        }
+        groupBy: {
+          args: Prisma.ProjectChatTaskGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ProjectChatTaskGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ProjectChatTaskCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ProjectChatTaskCountAggregateOutputType> | number
         }
       }
     }
@@ -10428,6 +10503,7 @@ export type InvitationSendScalarFieldEnum = (typeof InvitationSendScalarFieldEnu
 
 
 export const WorkspaceScalarFieldEnum = {
+  projectChatsPaused: 'projectChatsPaused',
   id: 'id',
   organizationId: 'organizationId',
   name: 'name',
@@ -10561,6 +10637,23 @@ export const HomeDismissalScalarFieldEnum = {
 export type HomeDismissalScalarFieldEnum = (typeof HomeDismissalScalarFieldEnum)[keyof typeof HomeDismissalScalarFieldEnum]
 
 
+export const ProjectChatTaskScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  workspaceId: 'workspaceId',
+  chatId: 'chatId',
+  threadId: 'threadId',
+  state: 'state',
+  priority: 'priority',
+  version: 'version',
+  work: 'work',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ProjectChatTaskScalarFieldEnum = (typeof ProjectChatTaskScalarFieldEnum)[keyof typeof ProjectChatTaskScalarFieldEnum]
+
+
 export const SessionScalarFieldEnum = {
   id: 'id',
   organizationId: 'organizationId',
@@ -10615,6 +10708,10 @@ export const SessionScalarFieldEnum = {
   taskId: 'taskId',
   startedFromId: 'startedFromId',
   projectId: 'projectId',
+  chatWork: 'chatWork',
+  chatOfProjectId: 'chatOfProjectId',
+  chatPause: 'chatPause',
+  chatPauseVersion: 'chatPauseVersion',
   playbookRunId: 'playbookRunId',
   playbookTeammate: 'playbookTeammate',
   surfacedAt: 'surfacedAt',
@@ -10793,7 +10890,8 @@ export const WakeupScalarFieldEnum = {
   status: 'status',
   firedAt: 'firedAt',
   createdAt: 'createdAt',
-  sourceId: 'sourceId'
+  sourceId: 'sourceId',
+  batchId: 'batchId'
 } as const
 
 export type WakeupScalarFieldEnum = (typeof WakeupScalarFieldEnum)[keyof typeof WakeupScalarFieldEnum]
@@ -11960,6 +12058,8 @@ export const ThreadFollowScalarFieldEnum = {
   deliveredAt: 'deliveredAt',
   fromSeq: 'fromSeq',
   deliveredSeq: 'deliveredSeq',
+  keep: 'keep',
+  endedAt: 'endedAt',
   createdAt: 'createdAt'
 } as const
 
@@ -12187,6 +12287,7 @@ export const RunnerCommandScalarFieldEnum = {
   message: 'message',
   status: 'status',
   attempts: 'attempts',
+  releasedAt: 'releasedAt',
   sentAt: 'sentAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -13533,6 +13634,7 @@ export type GlobalOmitConfig = {
   sidebarOrder?: Prisma.SidebarOrderOmit
   threadLater?: Prisma.ThreadLaterOmit
   homeDismissal?: Prisma.HomeDismissalOmit
+  projectChatTask?: Prisma.ProjectChatTaskOmit
   session?: Prisma.SessionOmit
   task?: Prisma.TaskOmit
   schedule?: Prisma.ScheduleOmit

@@ -7,6 +7,7 @@ import { AskReply, QuestionAnswer, ReplyTo, SequencedEvent, TicketAnswer } from 
 import { LibraryAccess, LibraryPath } from './library.js'
 import { StartOnLines } from './lists.js'
 import { isHarnessModel } from './models.js'
+import { TaskAnswer } from './project-chat.js'
 import { Logo } from './projects.js'
 import { CLIPBOARD_MAX, Effort, EndpointUrl, HarnessId, TeammateHarness } from './runner.js'
 import { TriggerInstructions } from './triggers.js'
@@ -421,6 +422,15 @@ export const StartThread = z
      * thread, whose id comes back, rather than a second one.
      */
     setup: z.literal(true).optional(),
+    /**
+     * The member's chat of `projectId` (docs/project-chat.md, the project_chat feature): one per
+     * member and project, whose teammate leads the work there.
+     */
+    projectChat: z.literal(true).optional(),
+  })
+  .refine((v) => !v.projectChat || !!v.projectId, {
+    path: ['projectId'],
+    message: 'A project chat needs its project',
   })
   .refine(hasContent, { path: ['text'], message: 'Write a message or attach a file' })
 
@@ -503,6 +513,12 @@ export const SendMessage = z
     replyTo: ReplyTo.optional(),
     /** Continue the thread on this computer: it moves there first, and this message goes with it. */
     moveTo: z.string().min(1).max(64).optional(),
+    /**
+     * In the member's own project chat: the task whose question this answers, or the suggested goal
+     * it starts (docs/project-chat.md). An answer names the ticket it was written under: refused
+     * once that question was replaced or answered.
+     */
+    projectTask: TaskAnswer.optional(),
   })
   .refine(hasContent, { path: ['text'], message: 'Write a message or attach a file' })
 /**
@@ -663,6 +679,8 @@ export const ApiToBrowser = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('thread.updated'),
     sessionId: z.string(),
+    /** Lets the lead refresh even before a new worker appears in its list. */
+    rootId: z.string().optional(),
     status: z.string(),
     /** Its computer changed, or a move to another started or ended: fetch the thread again. */
     moved: z.boolean().optional(),

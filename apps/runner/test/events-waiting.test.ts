@@ -227,7 +227,7 @@ test('a thread waiting for over a day is no longer sent again but on reconnect',
   )
 })
 
-test('a replay goes in batches small enough for the WebSocket, an image-sized event alone', () => {
+test('a replay goes in batches small enough for the hub, a large event alone', () => {
   const at = new Date().toISOString()
   const image = (seq: number): SequencedEvent => ({
     sessionId: 's1',
@@ -242,8 +242,13 @@ test('a replay goes in batches small enough for the WebSocket, an image-sized ev
   const small = (seq: number): SequencedEvent => ({ sessionId: 's1', seq, event })
   const sizes = (events: SequencedEvent[]) =>
     eventBatches(events).map((batch) => batch.map((e) => e.seq))
-  // Three 5 MiB images: one with the small events before it, then one each.
-  assert.deepEqual(sizes([small(1), image(2), image(3), image(4), small(5)]), [[1, 2], [3], [4, 5]])
+  // 5 MiB images go one each, apart from the small events around them.
+  assert.deepEqual(sizes([small(1), image(2), image(3), small(4), small(5)]), [
+    [1],
+    [2],
+    [3],
+    [4, 5],
+  ])
   // Small events still go 200 at a time.
   const many = Array.from({ length: 450 }, (_, i) => small(i + 1))
   assert.deepEqual(

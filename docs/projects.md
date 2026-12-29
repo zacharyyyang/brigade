@@ -127,6 +127,11 @@ the same recipe in both. A per-project override (an optional `projectId` on
 - **Moving a thread** to another project, or out of one, sets `projectId`. Its next turn
   gets the new context. Earlier turns and the thread's summary stay as they were.
 
+### Project chat
+
+Behind the `project_chat` feature, each member may have one chat per project, whose teammate leads the
+work there: [project-chat.md](project-chat.md).
+
 ## Mentions
 
 A project is mentionable like a teammate or a repository: `@[Acme web](project:<id>)`.

@@ -329,6 +329,8 @@ export function piAppToolsNote(names: readonly string[]): string {
  */
 export const PI_EAGER_TOOLS: ReadonlySet<string> = new Set([
   'answer_message',
+  'message_user',
+  'end_turn',
   'search_workspace',
   'report',
   'complete_thread',

@@ -12,7 +12,8 @@ process.env.VAULT_KEY ??= Buffer.alloc(32).toString('base64')
 
 const { googleAds, listAdsCustomers, metricsOf, dateClause, GOOGLE_ADS_VERSION } =
   await import('../src/connectors/google-ads.js')
-const { GOOGLE_SCOPES } = await import('../src/connectors/google-oauth.js')
+const { GOOGLE_KINDS, GOOGLE_SCOPES, googleAuthUrl } =
+  await import('../src/connectors/google-oauth.js')
 const { appCatalog, connectors } = await import('../src/connectors/index.js')
 
 const API = `https://googleads.googleapis.com/${GOOGLE_ADS_VERSION}`
@@ -67,6 +68,15 @@ test('Google Ads signs in on adwords, behind its feature, as a personal Marketin
   assert.equal(connectors.google_ads, googleAds)
   assert.equal(appCatalog.google_ads.personal, true)
   assert.equal(googleAds.auth, 'google')
+})
+
+test("a Google App's sign-in asks for its own scopes, never those granted to other Apps", () => {
+  for (const kind of GOOGLE_KINDS) {
+    const params = new URL(googleAuthUrl(kind, 'state')).searchParams
+    assert.equal(params.get('scope'), GOOGLE_SCOPES[kind].join(' '))
+    // It would bring in the MCP client's unverified scopes, and Google's warning with them.
+    assert.equal(params.has('include_granted_scopes'), false)
+  }
 })
 
 test('reads and writes are declared as such', () => {

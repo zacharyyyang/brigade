@@ -36,6 +36,7 @@ test.after(async () => {
 type Outcome = {
   status: 'idle' | 'failed'
   error?: string
+  hold?: Promise<void>
   memoryStop?: string
   /** What the turn runs in the background when it ends (Claude Code's tasks). */
   background?: { kind: 'agent' | 'command'; description: string }[]
@@ -47,6 +48,7 @@ type Outcome = {
  */
 function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promise<boolean>) {
   const events: AgentEvent[] = []
+  const sessions: string[] = []
   const prompts: string[] = []
   /** What each turn was given: a prompt, an approval, an answer. */
   const kinds: string[] = []
@@ -77,11 +79,13 @@ function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promis
       _signal: AbortSignal,
       options: { retryLimits?: boolean } = {},
     ) => {
+      sessions.push(spec.sessionId)
       prompts.push(input.text ?? '')
       kinds.push(input.kind)
       retries.push(!!input.retry)
       retryLimits.push(!!options.retryLimits)
       const outcome = outcomes.shift() ?? { status: 'idle' }
+      if (outcome.hold) await outcome.hold
       // The memory guard stops the turn while it runs: its harness's process goes with it.
       if (outcome.memoryStop) threads.stoppedForMemory(spec.sessionId, outcome.memoryStop)
       if (outcome.background) seat.background = outcome.background
@@ -128,7 +132,19 @@ function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promis
     background: [] as NonNullable<Outcome['background']>,
   }
   seats.push(seat)
-  ;(threads as unknown as { harness: () => unknown }).harness = () => seat
+  const otherSeats = new Map<string, typeof seat>()
+  ;(threads as unknown as { harness: (thread: unknown, spec: ThreadSpec) => unknown }).harness = (
+    _,
+    spec,
+  ) => {
+    if (spec.sessionId === sessionId) return seat
+    if (!otherSeats.has(spec.sessionId)) {
+      const other = { ...seat, parkTimer: undefined, turn: [], told: new Set(), background: [] }
+      otherSeats.set(spec.sessionId, other)
+      seats.push(other)
+    }
+    return otherSeats.get(spec.sessionId)
+  }
   const spec = {
     sessionId,
     teammate: { id: 'mark', name: 'Mark', harness: 'claude_code' },
@@ -148,7 +164,7 @@ function setup(sessionId: string, outcomes: Outcome[], memoryRoom?: () => Promis
     })
   const notes = () =>
     events.flatMap((e) => (e.type === 'raw' && typeof e.value === 'string' ? [e.value] : []))
-  return { threads, events, prompts, kinds, retries, retryLimits, spec, message, notes }
+  return { sessions, threads, events, prompts, kinds, retries, retryLimits, spec, message, notes }
 }
 
 const turns = (events: AgentEvent[]) => events.filter((e) => e.type === 'turn.started').length
@@ -797,4 +813,145 @@ test('stopping the runner while a restore rejects does not emit a permanent fail
     [],
     'no permanent error emitted during shutdown so the next runner resumes it',
   )
+})
+
+function resumeLimits(t: ReturnType<typeof setup>, names: string[], tries = 1) {
+  t.threads.resumeRetries(
+    names.map((sessionId) => ({
+      thread: {
+        ...t.spec,
+        sessionId,
+        account: { ...t.spec.account, id: sessionId.endsWith('-other') ? 'other' : 'acct' },
+      },
+      error: RATE_LIMITED,
+      tries,
+      failedAt: new Date(0).toISOString(),
+    })),
+    () => [],
+  )
+}
+
+async function untilRun(t: ReturnType<typeof setup>, name: string) {
+  for (let i = 0; i < 200 && !t.sessions.includes(name); i++) await sleep(10)
+  assert.ok(t.sessions.includes(name), 'expected a turn in ' + name)
+}
+
+test('simultaneous quota retries share one attempt per account without tying up other slots', async () => {
+  const held = Promise.withResolvers<void>()
+  const t = setup('quota-a', [{ status: 'idle', hold: held.promise }])
+  try {
+    // Hold the first account's turn before the independent account can take the mock outcome.
+    resumeLimits(t, ['quota-a'])
+    await untilRun(t, 'quota-a')
+    resumeLimits(t, ['quota-b', 'quota-other'])
+    await untilRun(t, 'quota-other')
+    assert.deepEqual(t.sessions, ['quota-a', 'quota-other'])
+  } finally {
+    held.resolve()
+  }
+  await untilRun(t, 'quota-b')
+  assert.deepEqual(t.retries, [true, true, true])
+  assert.deepEqual(t.retryLimits, [true, true, true])
+})
+
+test('stopping a thread while another tests the account cancels its pending retry', async () => {
+  const held = Promise.withResolvers<void>()
+  const t = setup('cancel-a', [{ status: 'idle', hold: held.promise }])
+  try {
+    // Hold the first account's turn before the independent account can take the mock outcome.
+    resumeLimits(t, ['cancel-a'])
+    await untilRun(t, 'cancel-a')
+    resumeLimits(t, ['cancel-b', 'cancel-other'])
+    await untilRun(t, 'cancel-other')
+    t.threads.handle({ type: 'thread.interrupt', sessionId: 'cancel-b', commandId: 'stop' })
+  } finally {
+    held.resolve()
+  }
+  await (t.threads as unknown as { settle: () => Promise<void> }).settle()
+  assert.ok(!t.sessions.includes('cancel-b'))
+})
+
+test('model progress releases the account before a long retry finishes', async () => {
+  const held = Promise.withResolvers<void>()
+  const t = setup('progress-a', [{ status: 'idle', hold: held.promise }])
+  try {
+    resumeLimits(t, ['progress-a', 'progress-b'])
+    await untilRun(t, 'progress-a')
+    assert.deepEqual(t.sessions, ['progress-a'])
+    const runner = t.threads as unknown as {
+      threads: Map<string, unknown>
+      harnessEvent: (thread: unknown, event: AgentEvent) => AgentEvent
+    }
+    runner.harnessEvent(runner.threads.get('progress-a'), {
+      type: 'message.done',
+      at: new Date().toISOString(),
+      id: 'msg',
+      text: 'Connected.',
+    })
+    await untilRun(t, 'progress-b')
+  } finally {
+    held.resolve()
+  }
+})
+
+test('a second quota failure delays the next due thread without spending its retry budget', async () => {
+  const t = setup('again-a', [{ status: 'failed', error: RATE_LIMITED }])
+  resumeLimits(t, ['again-a', 'again-b'])
+  await (t.threads as unknown as { settle: () => Promise<void> }).settle()
+  assert.deepEqual(t.sessions, ['again-a'])
+  t.threads.handle({ type: 'thread.interrupt', sessionId: 'again-a', commandId: 'stop' })
+  await untilRun(t, 'again-b')
+  assert.deepEqual(t.retryLimits, [true, true])
+})
+
+test('a manual retry supersedes an automatic one waiting for the account', async () => {
+  const held = Promise.withResolvers<void>()
+  const t = setup('manual-b', [{ status: 'idle', hold: held.promise }])
+  try {
+    resumeLimits(t, ['manual-a', 'manual-b'])
+    await untilRun(t, 'manual-a')
+    t.threads.handle({
+      type: 'thread.retry',
+      commandId: 'retry',
+      thread: t.spec,
+      error: RATE_LIMITED,
+      memberId: 'member',
+    })
+    await untilRun(t, 'manual-b')
+  } finally {
+    held.resolve()
+  }
+  await (t.threads as unknown as { settle: () => Promise<void> }).settle()
+  assert.deepEqual(t.sessions, ['manual-a', 'manual-b'])
+})
+
+test('a manual retry just after the automatic one queues does not lose the turn', async () => {
+  const t = setup('quota-queued', [])
+  resumeLimits(t, ['quota-queued'], 4)
+  t.threads.handle({
+    type: 'thread.retry',
+    commandId: 'manual',
+    thread: t.spec,
+    error: RATE_LIMITED,
+    memberId: 'member',
+  })
+  await (t.threads as unknown as { settle: () => Promise<void> }).settle()
+  assert.deepEqual(t.sessions, ['quota-queued'])
+  assert.deepEqual(t.retryLimits, [true], 'the manual request resets the last try’s budget')
+})
+
+test('a restart only counts a quota retry once it gets the account', async () => {
+  const held = Promise.withResolvers<void>()
+  const t = setup('restart-a', [{ status: 'idle', hold: held.promise }])
+  const notes = () => t.notes().filter((note) => note.includes('restarted before the retry'))
+  try {
+    resumeLimits(t, ['restart-a', 'restart-b'], 4)
+    await untilRun(t, 'restart-a')
+    assert.equal(notes().length, 1, 'a crash here must leave the waiting thread its last try')
+  } finally {
+    held.resolve()
+  }
+  await untilRun(t, 'restart-b')
+  assert.equal(notes().length, 2)
+  assert.deepEqual(t.retryLimits, [false, false])
 })

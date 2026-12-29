@@ -24,9 +24,15 @@ export type HarnessModel = {
 
 const CLAUDE_MODELS = [
   {
+    id: 'claude-opus-5-6',
+    label: 'Opus 5.6',
+    description: 'For complex coding, analysis and long tasks.',
+    effort: 'medium',
+  },
+  {
     id: 'claude-opus-5-5',
     label: 'Opus 5.5',
-    description: 'Most capable Opus for complex, agentic work.',
+    description: 'Previous Opus model.',
     effort: 'medium',
   },
   {
@@ -42,9 +48,15 @@ const CLAUDE_MODELS = [
     effort: 'high',
   },
   {
+    id: 'claude-sonnet-5-6',
+    label: 'Sonnet 5.6',
+    description: 'Fast and capable for everyday coding and agent work.',
+    effort: 'medium',
+  },
+  {
     id: 'claude-sonnet-5-5',
     label: 'Sonnet 5.5',
-    description: 'Fast and capable for everyday coding and agent work.',
+    description: 'Previous Sonnet model.',
     effort: 'medium',
   },
   {
@@ -263,18 +275,19 @@ export const parseEndpointModel = (model: string | null | undefined) => {
   return match ? { accountId: match[1]!, model: match[2]! } : undefined
 }
 
-/** Codex models Pi's catalog doesn't have yet. */
-const PI_MISSING_MODELS: ReadonlySet<string> = new Set(['gpt-6.3-astra'])
+/** Models missing from the pinned @earendil-works/pi-ai catalog. */
+const PI_MISSING_MODELS: ReadonlySet<string> = new Set([
+  'gpt-6.3-astra',
+  'claude-opus-5-6',
+  'claude-sonnet-5-6',
+])
 
 export const HARNESS_MODELS = {
   claude_code: CLAUDE_MODELS,
   codex: CODEX_MODELS,
-  // Pi calls the vendor's API itself, on the login of the model's vendor (loginOf): Claude's
-  // models on a Claude login, GPT's on a ChatGPT one, OpenRouter's on an OpenRouter key.
-  // Pi runs only models of its own catalog (@earendil-works/pi-ai), whose 1.9.1 doesn't have GPT-6.3
-  // Astra yet: add it back here once Pi's catalog has it.
+  // Keep older selections recognizable. piRunsOn restricts runs to OpenRouter and endpoints.
   pi: [
-    ...CLAUDE_MODELS,
+    ...CLAUDE_MODELS.filter((m) => !PI_MISSING_MODELS.has(m.id)),
     ...CODEX_MODELS.filter((m) => !PI_MISSING_MODELS.has(m.id)),
     ...OPENROUTER_MODELS,
   ],

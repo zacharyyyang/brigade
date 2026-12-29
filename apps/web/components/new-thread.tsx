@@ -432,7 +432,10 @@ export function NewThread({
   fill,
   sendRef,
   compose,
+  projectChat = false,
 }: {
+  /** The thread it starts is the member's chat of `projectId` (docs/project-chat.md). */
+  projectChat?: boolean
   /** The project the thread starts in unless changed, e.g. on a project page. */
   projectId?: string
   teammate: Teammate
@@ -515,7 +518,10 @@ export function NewThread({
     setPicked(undefined)
   }, [initialProject, setPicked])
   const projectId =
-    picked ?? initialProject ?? (last && pickable.some((p) => p.id === last) ? last : 'none')
+    (projectChat ? initialProject : undefined) ??
+    picked ??
+    initialProject ??
+    (last && pickable.some((p) => p.id === last) ? last : 'none')
   const chosenProject = pickable.find((p) => p.id === projectId)
   const setProjectId = (next: string) => {
     // Radix Select sometimes reports "" on its own; that is no choice.
@@ -683,6 +689,7 @@ export function NewThread({
         text: message,
         attachmentIds,
         ...(projectId !== 'none' && { projectId }),
+        ...(projectChat && { projectChat: true }),
         // Always sent: null is Default, which a new thread takes only when picked.
         effort: effortValue,
         ...(runToSend && { run: runToSend }),
@@ -912,7 +919,7 @@ export function NewThread({
       <span className="truncate">{chosenProject?.name ?? 'No project'}</span>
     </span>
   )
-  const projectPicker = pickable.length > 0 && (
+  const projectPicker = pickable.length > 0 && !projectChat && (
     <Select value={projectId} onValueChange={setProjectId}>
       <SelectTrigger size="sm" aria-label="Project" className={cn(quietSelect, 'max-w-48')}>
         {/* Written out: SelectValue misses a value set once the projects have loaded. The same as

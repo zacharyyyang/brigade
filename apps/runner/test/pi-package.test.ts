@@ -1,9 +1,19 @@
 // Pi's package: installed by the runner on first use, not carried in its bundle (pi-package.ts).
 // The install itself (pnpm from npm) runs with PI_TEST_INSTALL_ROOT in pi-harness.test.ts.
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { PI_MANIFEST_DIR, installFailure, loadPi, piInstallDir } from '../src/pi-package.js'
 
@@ -25,7 +35,7 @@ test('the bundle carries Pi’s manifest, not Pi: the version the repository tes
   // `--frozen-lockfile` refuses a lockfile that doesn't match the manifest.
   const lock = await readFile(join(PI_MANIFEST_DIR, 'pnpm-lock.yaml'), 'utf8')
   assert.match(
-    lock,
+    lock.replaceAll('\r\n', '\n'),
     new RegExp(`'@ai-sdk/harness-pi':\\n\\s+specifier: ${version.replaceAll('.', '\\.')}\\n`),
   )
 })
@@ -64,6 +74,36 @@ test('a new lockfile installs in a folder of its own', async () => {
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+// pnpm links packages with junctions on Windows, which hold absolute paths: a tree installed in one
+// folder and moved to another kept pointing into the first, and Pi's package was missing there.
+// A real install from npm (elsewhere, CI's Runner bundle job makes one: pi-harness.test.ts).
+test(
+  'on Windows, Pi loads from its install, also over a folder left broken by an older runner',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pi-package-'))
+    try {
+      const root = join(dir, 'pi')
+      const installed = await piInstallDir(PI_MANIFEST_DIR, root)
+      // As the older runner left it: links into the staging folder, which is gone.
+      const staging = `${installed}.staging`
+      const target = join(staging, 'node_modules', '.pnpm', 'pi')
+      const scope = join(staging, 'node_modules', '@ai-sdk')
+      await mkdir(target, { recursive: true })
+      await mkdir(scope, { recursive: true })
+      await symlink(target, join(scope, 'harness-pi'), 'junction')
+      await rename(staging, installed)
+
+      const pi = await loadPi({ fromPackage: false, root })
+      assert.equal(typeof pi.createPi, 'function')
+      // The install took the broken folder's place, and left no staging folder beside it.
+      assert.deepEqual(await readdir(root), [basename(installed)])
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    }
+  },
+)
 
 test('a failed install says why: a manifest that does not match the lockfile', async () => {
   // As on a cloud computer whose restore brought back an older runner's pi/package.json.

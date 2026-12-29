@@ -34,13 +34,17 @@ export const mayManage = (
     isShared(account.computer) &&
     (by.role === 'owner' || by.role === 'admin'))
 
-/** Whether members other than its starter write in a thread. */
-export const openToOthers = (thread: { othersMayPrompt: boolean; computer: { kind: string } }) =>
-  thread.othersMayPrompt || isShared(thread.computer)
+/** Include the project chat marker in every permission check, even on a shared computer. */
+export const openToOthers = (thread: {
+  chatOfProjectId: string | null
+  othersMayPrompt: boolean
+  computer: { kind: string }
+}) => !thread.chatOfProjectId && (thread.othersMayPrompt || isShared(thread.computer))
 
 /** Whether a member writes in a thread: its starter, or anyone once it is open; never a viewer. */
 export const mayWrite = (
   thread: {
+    chatOfProjectId: string | null
     startedByMemberId: string | null
     othersMayPrompt: boolean
     computer: { kind: string }
@@ -50,7 +54,12 @@ export const mayWrite = (
 
 /** mayWrite for a member known by id only (a mail, a teammate's call): their role read here. */
 export async function memberMayWrite(
-  thread: { startedByMemberId: string | null; othersMayPrompt: boolean; computerId: string },
+  thread: {
+    chatOfProjectId: string | null
+    startedByMemberId: string | null
+    othersMayPrompt: boolean
+    computerId: string
+  },
   memberId: string,
 ) {
   const [member, computer] = await Promise.all([

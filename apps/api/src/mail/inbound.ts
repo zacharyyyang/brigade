@@ -567,6 +567,7 @@ async function deliverMail(db: ScopedDb, scope: Scope, row: Row): Promise<Outcom
         id: true,
         status: true,
         startedByMemberId: true,
+        chatOfProjectId: true,
         othersMayPrompt: true,
         computerId: true,
         controlledByMemberId: true,

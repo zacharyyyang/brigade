@@ -195,7 +195,7 @@ export function TeammateForm({
         <span className="flex-1" />
         <Button type="submit" disabled={busy} aria-busy={busy}>
           {busy && <ActivityIndicator label="Saving" />}
-          {submitLabel}
+          <span>{submitLabel}</span>
         </Button>
       </div>
     </form>

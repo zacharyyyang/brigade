@@ -3,12 +3,13 @@
 // on it failed at once, saying only "For more information, try '--help'." (vendor-cli.ts).
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fakeNativeProgram } from './fixtures/native-program.js'
 
 const home = await mkdtemp(join(tmpdir(), 'brigade-sign-in-cli-'))
 process.env.BRIGADE_ACCOUNTS_DIR = join(home, 'accounts')
@@ -233,6 +234,46 @@ test('a partial Claude install is repaired once, even when two sign-ins retry to
   ])
   assert.deepEqual(await read(true), [cli, []])
   assert.deepEqual(calls, ['install', 'rebuild'])
+})
+
+test('a Codex install without its native program is not taken for installed, and is repaired', async (t) => {
+  // codex.js is there and exits at once: pnpm skipped the program, whose download failed.
+  const dir = bootstrapDir('codex')
+  const codex = join(dir, 'node_modules', '@openai', 'codex')
+  const cli = join(codex, 'bin', 'codex.js')
+  const partial = () => {
+    mkdirSync(join(codex, 'bin'), { recursive: true })
+    writeFileSync(
+      join(codex, 'package.json'),
+      '{"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}',
+    )
+    writeFileSync(cli, '')
+  }
+  partial()
+  const calls: string[] = []
+  let downloaded = false
+  const mock = t.mock.method(childProcess, 'execFile', (_node, args, _options, done) => {
+    calls.push(args[1])
+    // As pnpm does: a package it has already is left as it is.
+    const fresh = !existsSync(codex)
+    if (fresh) partial()
+    void (fresh && downloaded ? fakeNativeProgram(dir, '@openai/codex') : Promise.resolve()).then(
+      () => done(null, '', ''),
+    )
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  })
+  const read = (install = false) => vendorCli('codex', { own: true, install })
+  assert.equal(await read(), undefined)
+  await assert.rejects(read(true), /Codex could not finish installing.*try again/i)
+  calls.length = 0
+  downloaded = true
+  assert.deepEqual(await read(true), [process.execPath, [cli]])
+  assert.deepEqual(calls, ['install', 'install'])
+  assert.deepEqual(await read(true), [process.execPath, [cli]])
 })
 
 test("a member's machine's own Claude login signs in again with `claude auth login`, in its own place", async () => {

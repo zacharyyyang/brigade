@@ -109,6 +109,9 @@ export const auth = betterAuth({
           clientId: env.GOOGLE_CLIENT_ID,
           clientSecret: env.GOOGLE_CLIENT_SECRET,
           prompt: 'select_account',
+          // Signing in asks for the profile only, never the scopes the account's Apps were
+          // granted, which can bring Google's unverified-app warning (googleAuthUrl).
+          includeGrantedScopes: false,
           // Keep the name and profile picture current: an account made with a
           // password and later signed in with Google gets its picture too.
           overrideUserInfoOnSignIn: true,

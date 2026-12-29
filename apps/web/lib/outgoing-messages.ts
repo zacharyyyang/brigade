@@ -21,6 +21,14 @@ export const inThread = (m: Outgoing) => !m.movingTo && m.state !== 'moving'
 export const showNotThrough = (m: Outgoing, fresh: boolean) =>
   m.state === 'unsent' || (m.state === 'failed' && fresh)
 
+/** An id for a message sent from here (crypto.randomUUID is missing on a plain http page). */
+export const newMessageId = () =>
+  typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+        b.toString(16).padStart(2, '0'),
+      ).join('')
+
 const NONE: Outgoing[] = []
 const lists = new Map<string, Outgoing[]>()
 const listeners = new Map<string, Set<() => void>>()

@@ -40,6 +40,8 @@ type MovePrompt = {
   teammateIds?: string[]
   attachments: ThreadAttachmentRef[]
   messageId?: string
+  /** When the person sent it: `since` starts anew with each phase. */
+  sentAt?: string
   replyTo?: ReplyTo
 }
 
@@ -394,6 +396,7 @@ async function deliver(db: ScopedDb, scope: Scope, sessionId: string, move: Move
           memberId: move.prompt.memberId,
           ...(move.prompt.teammateIds?.length ? { teammateIds: move.prompt.teammateIds } : {}),
           attachments: move.prompt.attachments,
+          ...(move.prompt.sentAt ? { sentAt: move.prompt.sentAt } : {}),
           ...(move.prompt.messageId ? { messageId: move.prompt.messageId } : {}),
           ...(move.prompt.replyTo ? { replyTo: move.prompt.replyTo } : {}),
         }

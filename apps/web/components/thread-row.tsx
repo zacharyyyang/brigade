@@ -41,7 +41,10 @@ export function ThreadRow({
   onDeleted,
   drag,
   caret,
+  icon,
 }: {
+  /** Before the title: a project chat's project. */
+  icon?: ReactNode
   thread: ThreadSummary
   href: string
   active: boolean
@@ -135,6 +138,7 @@ export function ThreadRow({
           }}
         >
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            {icon}
             <FadeText textClassName={cn(working && 'text-shimmer-dim')}>
               <StreamedTitle threadId={thread.id} text={title} />
             </FadeText>
@@ -158,6 +162,8 @@ export function ThreadRow({
                   e.stopPropagation()
                   caret.onToggle()
                 }}
+                // Two quick clicks fold and unfold it: not a double-click on the title, which renames.
+                onDoubleClick={(e) => e.stopPropagation()}
               >
                 <Play
                   className={cn(

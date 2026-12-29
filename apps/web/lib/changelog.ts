@@ -30,16 +30,77 @@ export type ChangelogRelease = {
 export const RELEASES: ChangelogRelease[] = [
   {
     slug: '2026-12-29',
-    version: '0.10.19',
-    title: 'Keep memory search results distinct',
-    summary: 'Search shows current memory alongside each matching archived line.',
+    version: '0.11.0',
+    title: 'Opus 5.6, Sonnet 5.6 and retries that survive a restart',
+    summary:
+      'Claude Code teammates can run Opus 5.6 and Sonnet 5.6. A failed turn waiting to be tried again keeps its retry when its computer restarts, and more threads that could not start now recover on their own. An error that a retry fixed folds into one line, and a teammate following another thread stops after the update it was waiting for.',
     sections: [
+      {
+        heading: 'Highlights',
+        items: [
+          {
+            title: 'Opus 5.6 and Sonnet 5.6',
+            text: 'Claude Code teammates can run Opus 5.6, for complex coding, analysis and long tasks, and Sonnet 5.6, for everyday coding and agent work. Teammates set to Opus 5.5 or Sonnet 5.5 stay on them until you change it. Computers now run Claude Code 2.1.354.',
+            prs: [1190],
+          },
+          {
+            title: 'Retries that survive a restart',
+            text: 'When a turn fails on an error that passes, such as a network cut, Brigade tries it again on its own. If the computer or its runner restarts during the wait and is back within a day, that retry now resumes with the tries it had left, instead of leaving the thread failed until someone writes in it.',
+            prs: [1183],
+          },
+        ],
+      },
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'What recovered, in one line',
+            text: 'Once a retry succeeds, the error before it folds into “Earlier attempt failed · Recovered”, which opens on the details, and the time a turn worked no longer counts the wait between tries. When a routine’s run fails and then recovers, the thread it reports to shows the run’s latest result in place of the failure.',
+            prs: [1179, 1182],
+          },
+          {
+            title: 'Following a thread',
+            text: 'A teammate that follows another thread to wait for an answer now hears its next update and stops there, instead of being woken at the end of every turn. Ask it to keep following to get them all; a sub-thread it follows still wakes it at each report. Thread details list what a thread follows, with Stop following.',
+            prs: [1191],
+          },
+          {
+            title: 'Rate limits shared by several threads',
+            text: 'When several threads on a computer wait out a rate limit on the same AI account, and the provider does not say when it ends, their automatic retries go one at a time instead of all at once. A thread waiting for its turn says so.',
+            prs: [1193],
+          },
+          {
+            title: 'Files in a reply',
+            text: 'Outside private threads, a teammate that can save to the library is told to save a finished file you asked for there and link it, so it opens in the thread. If its reply to you still links a file on its own computer, such as a PDF or a video, it is asked once to correct it.',
+            prs: [1193],
+          },
+        ],
+      },
       {
         heading: 'Fixes',
         items: [
           {
             title: 'Search the same memory across revisions',
             text: 'When several archived lines match, each keeps its own place in search and recent results as the query changes.',
+          },
+          {
+            title: 'Threads that could not start',
+            text: 'Putting a large thread’s files back on a busy computer can now take up to an hour as long as data keeps coming, instead of being cut off after 15 minutes. A restore that is interrupted or times out is tried again on its own, and so is a turn whose agent was not ready in time.',
+            prs: [1178, 1180],
+          },
+          {
+            title: 'Routines that recovered',
+            text: 'When a routine’s run failed and the thread it reports to could not restore its files to hear about it, that thread no longer stays marked as failed once the run has recovered with nothing to report.',
+            prs: [1185],
+          },
+          {
+            title: 'Links in browser tickets',
+            text: 'When a ticket asks you to do something in a teammate’s browser on a cloud computer, a link in it now takes over that browser instead of opening the page in yours. Taking over also brings the thread’s own tab to the front.',
+            prs: [1184],
+          },
+          {
+            title: 'Signing in',
+            text: 'Going back to a Google sign-in that was already used brings you to the sign-in page instead of a page not found. Signing in by email sends your code or password once, even when the form is submitted twice.',
+            prs: [1186],
           },
         ],
       },
