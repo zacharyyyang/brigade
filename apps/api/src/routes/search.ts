@@ -11,6 +11,7 @@ import {
   designFolderOf,
   designName,
   SCORE,
+  searchHitId,
   titleScore,
   TOOL_ENTRY,
   toolManifestPath,
@@ -372,7 +373,7 @@ export const search = new Hono<AppEnv>()
         memory.push(
           result({
             kind: 'memory',
-            id: hit.documentId,
+            id: searchHitId(hit),
             title: hit.title,
             snippet: hit.snippet,
             score: SCORE.text,

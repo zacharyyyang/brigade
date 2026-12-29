@@ -93,11 +93,30 @@ test('local Git binding isolates project, task, external checkout and commit per
     )
     assert.deepEqual(await runLocalGit(home, 'r', 'q', { action: 'list' }), [])
     assert.deepEqual(await runLocalGit(home, 'r', 'p', { action: 'list' }), [
-      { name: 'one', base: 'main', existing: true, allowCommit: false },
+      {
+        name: 'one',
+        base: 'main',
+        existing: true,
+        allowCommit: false,
+        mode: 'external',
+        scope: null,
+      },
     ])
+    const reuse = await runLocalGit(home, 'r', 'p', {
+      action: 'prepare',
+      name: 'one',
+      scope: ['docs'],
+    })
+    assert.ok('next' in reuse && reuse.next === 'reuse_existing_checkout')
+    assert.ok('prepared' in reuse && !reuse.prepared)
     await assert.rejects(
-      runLocalGit(home, 'r', 'p', { action: 'prepare', name: 'one', scope: ['docs'] }),
-      /existing working directory/,
+      runLocalGit(home, 'r', 'p', {
+        action: 'checkpoint',
+        name: 'one',
+        files: ['file.txt'],
+        message: 'test',
+      }),
+      /external working directory/,
     )
     await assert.rejects(
       runLocalGit(home, 'other', 'p', {

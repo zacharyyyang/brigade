@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import {
   codexIdentity,
   codexLimits,
@@ -10,6 +10,7 @@ import {
   readCodexLimits,
   refreshCodexLogin,
 } from '../src/codex-usage.js'
+import { bootstrapDir } from '../src/vendor-cli.js'
 
 // The shape of codex-cli 0.163's reply to account/rateLimits/read (GetAccountRateLimitsResponse).
 const REPLY = {
@@ -39,7 +40,33 @@ test('other windows by their length, and none when Codex gives none', () => {
 })
 
 /** A stand-in `codex` on PATH that answers app-server's JSON-RPC as the real one does. */
-async function fakeCodex(answer: string) {
+// The Windows runner resolves the bundled JS entry under the user's home.
+// Never look up or overwrite a real user's CLI when testing account queries.
+async function installFixture(t: TestContext, dir: string, script: string) {
+  if (process.platform === 'win32') {
+    const original = process.env.USERPROFILE
+    t.after(() => {
+      if (original === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = original
+    })
+    process.env.USERPROFILE = dir
+    assert.equal(homedir(), dir)
+    const bin = join(bootstrapDir('codex'), 'node_modules', '@openai', 'codex', 'bin')
+    await mkdir(bin, { recursive: true })
+    await writeFile(join(bin, 'codex.js'), script, { flag: 'wx' })
+    return
+  }
+  const original = process.env.PATH
+  t.after(() => {
+    if (original === undefined) delete process.env.PATH
+    else process.env.PATH = original
+  })
+  await writeFile(join(dir, 'codex'), script, { flag: 'wx' })
+  await chmod(join(dir, 'codex'), 0o755)
+  process.env.PATH = `${dir}${delimiter}${original}`
+}
+
+async function fakeCodex(t: TestContext, answer: string) {
   const dir = await mkdtemp(join(tmpdir(), 'fake-codex-'))
   const script = `#!/usr/bin/env node
 const rl = require('node:readline').createInterface({ input: process.stdin })
@@ -49,13 +76,11 @@ rl.on('line', (line) => {
   if (m.id === 2) console.log(${JSON.stringify(answer)})
 })
 `
-  await writeFile(join(dir, 'codex'), script)
-  await chmod(join(dir, 'codex'), 0o755)
-  process.env.PATH = `${dir}${delimiter}${process.env.PATH}`
+  await installFixture(t, dir, script)
 }
 
-test('asks codex app-server, once a minute at most per account', async () => {
-  await fakeCodex(JSON.stringify({ id: 2, result: REPLY }))
+test('asks codex app-server, once a minute at most per account', async (t) => {
+  await fakeCodex(t, JSON.stringify({ id: 2, result: REPLY }))
   const account = { id: 'acct1', provider: 'codex', source: 'machine' } as const
   const [first, together] = await Promise.all([readCodexLimits(account), readCodexLimits(account)])
   assert.equal(first?.[0]?.utilization, 0.42)
@@ -65,8 +90,9 @@ test('asks codex app-server, once a minute at most per account', async () => {
   assert.equal(await readCodexLimits({ ...account, id: 'c', provider: 'claude_code' }), null)
 })
 
-test('null when Codex cannot say, such as signed out', async () => {
+test('null when Codex cannot say, such as signed out', async (t) => {
   await fakeCodex(
+    t,
     JSON.stringify({
       id: 2,
       error: { code: -32600, message: 'codex account authentication required to read rate limits' },
@@ -75,7 +101,7 @@ test('null when Codex cannot say, such as signed out', async () => {
   assert.equal(await readCodexLimits({ id: 'acct2', provider: 'codex', source: 'machine' }), null)
 })
 
-test('a ChatGPT login is refreshed by Codex itself: account/read with refreshToken (Pi)', async () => {
+test('a ChatGPT login is refreshed by Codex itself: account/read with refreshToken (Pi)', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'fake-codex-'))
   const asked = join(dir, 'asked.jsonl')
   // Keeps what it was asked, and answers as codex-cli 0.169 does (GetAccountResponse).
@@ -89,9 +115,7 @@ rl.on('line', (line) => {
   if (m.id === 2) console.log(JSON.stringify({ id: 2, result: { account: { type: 'chatgpt' }, requiresOpenaiAuth: true } }))
 })
 `
-  await writeFile(join(dir, 'codex'), script)
-  await chmod(join(dir, 'codex'), 0o755)
-  process.env.PATH = `${dir}${delimiter}${process.env.PATH}`
+  await installFixture(t, dir, script)
   const account = { id: 'acct3', provider: 'codex', source: 'machine' } as const
   // Turns that need it together share one refresh.
   await Promise.all([refreshCodexLogin(account), refreshCodexLogin(account)])
@@ -132,7 +156,7 @@ test('no one for an API key, a signed-out login or a reply it cannot read', () =
   assert.deepEqual(codexIdentity(null), {})
 })
 
-test('reads who it is from codex app-server without refreshing its login', async () => {
+test('reads who it is from codex app-server without refreshing its login', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'fake-codex-'))
   // Refuses account/read without its params, as codex-cli 0.171 does.
   const script = `#!/usr/bin/env node
@@ -144,9 +168,7 @@ rl.on('line', (line) => {
   else if (m.id === 2 && m.params.refreshToken === false) console.log(${JSON.stringify(JSON.stringify({ id: 2, result: ACCOUNT }))})
 })
 `
-  await writeFile(join(dir, 'codex'), script)
-  await chmod(join(dir, 'codex'), 0o755)
-  process.env.PATH = `${dir}${delimiter}${process.env.PATH}`
+  await installFixture(t, dir, script)
   const found = await readCodexIdentity({ id: 'acct4', provider: 'codex', source: 'machine' })
   assert.equal(found.org, 'chatgpt:acct-123')
 })

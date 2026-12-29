@@ -96,11 +96,30 @@ test('a pinned owner and its workers reuse the same checkout without a new grant
   assert.equal(worker.count, 1)
   assert.equal(worker.mode, 'reuse')
   assert.deepEqual(await runLocalGit(home, 'root', 'p', { action: 'list' }), [
-    { name: 'source', base: 'main', existing: true, allowCommit: false },
+    {
+      name: 'source',
+      base: 'main',
+      existing: true,
+      allowCommit: false,
+      mode: 'external',
+      scope: null,
+    },
   ])
+  const reuse = await runLocalGit(home, 'root', 'p', {
+    action: 'prepare',
+    name: 'source',
+    scope: ['file.txt'],
+  })
+  assert.ok('next' in reuse && reuse.next === 'reuse_existing_checkout')
+  assert.ok('prepared' in reuse && !reuse.prepared)
   await assert.rejects(
-    runLocalGit(home, 'root', 'p', { action: 'prepare', name: 'source', scope: ['file.txt'] }),
-    /external checkout/,
+    runLocalGit(home, 'root', 'p', {
+      action: 'checkpoint',
+      name: 'source',
+      files: ['file.txt'],
+      message: 'test',
+    }),
+    /external working directory/,
   )
   assert.deepEqual(await runLocalGit(home, 'other', 'p', { action: 'list' }), [])
   await assert.rejects(

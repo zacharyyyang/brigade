@@ -1,8 +1,254 @@
 diff --git a/dist/bridge/index.mjs b/dist/bridge/index.mjs
-index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafefbea87ae4 100644
+index 8cd1ef291364e78836bb7d7771458351909ea62b..cd33390ba2a67aeb38aba47b0516118f72fd6a87 100644
 --- a/dist/bridge/index.mjs
 +++ b/dist/bridge/index.mjs
-@@ -972,6 +972,7 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
+@@ -1,5 +1,7 @@
+-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+-import { existsSync, readFileSync } from "node:fs";
++import { once as onceEventFile } from "node:events";
++import * as bridgeStateFs from "node:fs";
++import { mkdir, writeFile } from "node:fs/promises";
++import { createWriteStream, existsSync, readFileSync } from "node:fs";
+ import { createHash, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
+ import { argv, env, pid, stdout } from "node:process";
+ import { WebSocketServer } from "ws";
+@@ -269,3 +271,52 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+ ]);
+-const WS_OPEN = 1;
++const WS_OPEN = 1;
++// Brigade: a single ordered stream per turn. Each path-based append would
++// close the log and retrigger on-close scanning for every batch on Windows.
++function openBridgeEventLog(path, fail) {
++	const file = createWriteStream(path, { flags: "w" });
++	const closed = new Promise((resolve) => file.once("close", resolve));
++	const opened = onceEventFile(file, "open");
++	file.once("error", fail);
++	return {
++		opened,
++		write(line) {
++			if (!file.writable) throw new Error("Bridge event log is not writable.");
++			file.write(line + "\n");
++		},
++		close() {
++			if (!file.writableEnded && !file.destroyed) file.end();
++			return closed;
++		}
++	};
++}
++// After the teardown deadline an old adapter may still call back. Do
++// not give that event a sequence in the replacement turn.
++function bindBridgeEvent(isCurrent, report, forward) {
++	return (value) => {
++		if (!isCurrent()) {
++			report({
++				message: "bridge event rejected",
++				error: new Error("The producing turn is no longer active.")
++			});
++			return;
++		}
++		forward(value);
++	};
++}
++function publishBridgeMeta(path, meta) {
++	// Status changes are infrequent. Finish each one before the next transition.
++	const next = path + "." + meta.pid + ".new";
++	const fd = bridgeStateFs.openSync(next, "wx", 0o600);
++	try {
++		try {
++			bridgeStateFs.writeFileSync(fd, JSON.stringify(meta));
++		} finally {
++			bridgeStateFs.closeSync(fd);
++		}
++		bridgeStateFs.renameSync(next, path);
++	} catch (error) {
++		bridgeStateFs.unlinkSync(next);
++		throw error;
++	}
++}
+ async function runBridge(options) {
+@@ -307,27 +358,17 @@ async function runBridge(options) {
+-	let diskBuffer = "";
+-	let flushPromise = null;
+-	const flushEventsToDisk = async () => {
+-		while (diskBuffer.length > 0) {
+-			const buf = diskBuffer;
+-			diskBuffer = "";
+-			await appendFile(eventLogPath, buf).catch(() => {});
+-		}
+-	};
+-	const scheduleEventFlush = () => {
+-		if (flushPromise) return;
+-		flushPromise = new Promise((resolve) => {
+-			setImmediate(() => {
+-				flushEventsToDisk().finally(resolve);
+-			});
+-		}).finally(() => {
+-			flushPromise = null;
+-			if (diskBuffer.length > 0) scheduleEventFlush();
+-		});
+-	};
+-	const flushPendingEventsToDisk = async () => {
+-		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
+-		let inFlight = flushPromise;
+-		while (inFlight) {
+-			await inFlight;
+-			inFlight = flushPromise;
+-		}
++	let eventFile;
++	let eventFileError;
++	let eventFileMessage;
++	const failBridgeFile = (error, kind) => {
++		if (eventFileError) return;
++		eventFileError = error;
++		eventFileMessage = "Could not persist bridge " + kind + (error.code ? " (" + error.code + ")" : "");
++		rawStderrWrite(eventFileMessage + "\n");
++		sendControl(activeSocket, { type: "error", error: { message: eventFileMessage } });
++		turnAbort?.abort(error);
++	};
++	const failEventFile = (error) => failBridgeFile(error, "events");
++	const flushPendingEventsToDisk = async () => {
++		const file = eventFile;
++		if (!file) return;
++		await file.close();
++		if (eventFile === file) eventFile = void 0;
+@@ -348,10 +389,13 @@ async function runBridge(options) {
+-	const writeBridgeMeta = async (state) => {
+-		try {
+-			await writeFile(bridgeMetaPath, JSON.stringify({
+-				type: bridgeType,
+-				port: currentBoundPort,
+-				state,
+-				pid
+-			}));
+-		} catch {}
+-	};
++	const writeBridgeMeta = (state) => {
++		try {
++			publishBridgeMeta(bridgeMetaPath, {
++				type: bridgeType,
++				port: currentBoundPort,
++				state,
++				pid
++			});
++		} catch (error) {
++			currentTurnState = "done";
++			failBridgeFile(error, "state");
++		}
++	};
+@@ -365,1 +409,3 @@ async function runBridge(options) {
+-	const emit = (event) => {
++	const emit = (event) => {
++		if (eventFileError) throw eventFileError;
++		if (!eventFile) throw new Error("Bridge event outside an active turn.");
+@@ -375,2 +421,1 @@ async function runBridge(options) {
+-		diskBuffer += `${line}\n`;
+-		scheduleEventFlush();
++		eventFile.write(line);
+@@ -409,1 +454,1 @@ async function runBridge(options) {
+-		emit({
++		if (eventFile && !eventFileError) emit({
+@@ -444,1 +489,5 @@ async function runBridge(options) {
+-			case "start": {
++			case "start": {
++				if (eventFileError) {
++					sendControl(ws, { type: "error", error: { message: eventFileMessage } });
++					return;
++				}
+@@ -470,3 +519,1 @@ async function runBridge(options) {
+-				eventLog = [];
+-				diskBuffer = "";
+-				writeFile(eventLogPath, "").catch(() => {});
++				eventLog = [];
+@@ -484,3 +531,8 @@ async function runBridge(options) {
+-				const userMessages = createBridgeUserMessageQueue({ respond: emit });
+-				const turn = {
+-					emit,
++				let accepting = true;
++				const forThisTurn = (forward) => bindBridgeEvent(
++					() => activeTurn === thisTurn && accepting, writeErrorToStderr, forward
++				);
++				const emitForTurn = forThisTurn(emit);
++				const userMessages = createBridgeUserMessageQueue({ respond: emitForTurn });
++				const turn = {
++					emit: emitForTurn,
+@@ -507,1 +559,1 @@ async function runBridge(options) {
+-						emit({
++						emitForTurn({
+@@ -517,17 +569,26 @@ async function runBridge(options) {
+-					emitError
+-				};
+-				currentUserMessages = userMessages;
+-				try {
+-					await onStart(msg, turn);
+-				} catch (err) {
+-					emitError({
+-						error: err,
+-						message: "bridge turn failed"
+-					});
+-				} finally {
+-					userMessages.close();
+-					if (currentUserMessages === userMessages) currentUserMessages = void 0;
+-					if (activeTurn === thisTurn) {
+-						activeTurn = void 0;
+-						currentTurnState = "waiting";
+-						writeBridgeMeta("waiting");
++					emitError: forThisTurn(emitError)
++				};
++				currentUserMessages = userMessages;
++				try {
++					if (eventFile) await flushPendingEventsToDisk();
++					if (eventFileError) throw eventFileError;
++					if (activeTurn !== thisTurn || currentTurnState === "done") return;
++					eventFile = openBridgeEventLog(eventLogPath, failEventFile);
++					await eventFile.opened;
++					if (activeTurn === thisTurn && currentTurnState !== "done" && !turn.abortSignal.aborted) await onStart(msg, turn);
++				} catch (err) {
++					if (err !== eventFileError) turn.emitError({
++						error: err,
++						message: "bridge turn failed"
++					});
++				} finally {
++					userMessages.close();
++					if (currentUserMessages === userMessages) currentUserMessages = void 0;
++					accepting = false;
++					if (activeTurn === thisTurn) await flushPendingEventsToDisk();
++					if (activeTurn === thisTurn) {
++						activeTurn = void 0;
++						if (currentTurnState !== "done") {
++							currentTurnState = "waiting";
++							writeBridgeMeta("waiting");
++						}
+@@ -620,1 +681,2 @@ async function runBridge(options) {
+-	writeBridgeMeta("init");
++	writeBridgeMeta("init");
++	if (eventFileError) throw new Error(eventFileMessage);
+@@ -630,2 +692,2 @@ async function runBridge(options) {
+-		wss.close(() => process.exit(0));
+-		setTimeout(() => process.exit(0), 1e3).unref();
++		wss.close(() => process.exit(eventFileError ? 1 : 0));
++		setTimeout(() => process.exit(eventFileError ? 1 : 0), 1e3).unref();
+@@ -654,1 +716,5 @@ async function runBridge(options) {
+-		writeBridgeMeta("waiting");
++		writeBridgeMeta("waiting");
++		if (eventFileError) {
++			wss.close();
++			return;
++		}
+@@ -725,2 +791,3 @@ async function runBridge(options) {
+-	return {
+-		port: currentBoundPort,
++	if (eventFileError) throw new Error(eventFileMessage);
++	return {
++		port: currentBoundPort,
+@@ -727,3 +794,4 @@ async function runBridge(options) {
+-		close: () => new Promise((resolve) => {
+-			wss.close(() => resolve());
+-		})
++		close: async () => {
++			await flushPendingEventsToDisk();
++			await new Promise((resolve) => wss.close(resolve));
++		}
+@@ -972,6 +1040,7 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
  	const textByItem = /* @__PURE__ */ new Map();
  	const reasoningByItem = /* @__PURE__ */ new Map();
  	const nativeToolCalls = /* @__PURE__ */ new Map();
@@ -10,7 +256,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  	let resolveCompletion = () => {};
  	const completion = new Promise((resolve) => {
  		resolveCompletion = resolve;
-@@ -997,6 +998,39 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
+@@ -997,6 +1066,39 @@ function createAppServerEventHandler({ stepTracker, emitStreamEvent, emitWarning
  			if (call?.name === "apply_patch" && item.type === "fileChange") call.successConfirmed = item.status === "completed";
  			else if (call?.name === "view_image" && item.type === "imageView") call.successConfirmed = true;
  		}
@@ -50,7 +296,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  		const normalized = normalizeItem({
  			item,
  			textByItem,
-@@ -1514,6 +1548,9 @@ function createCodexAppServerRuntime() {
+@@ -1514,6 +1616,9 @@ function createCodexAppServerRuntime() {
  				onRequest: (request) => {
  					const active = activeTurn;
  					const params = asRecord(request.params);
@@ -60,7 +306,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  					if (client !== created || active == null || params?.threadId !== active.threadId || params?.turnId !== active.turnId || active.turnId == null) return Promise.reject(/* @__PURE__ */ new Error("Codex app-server requested a tool for an inactive turn."));
  					return handleAppServerRequest({
  						request,
-@@ -1637,8 +1674,50 @@ function createCodexAppServerRuntime() {
+@@ -1637,8 +1742,50 @@ function createCodexAppServerRuntime() {
  				}) }),
  				hook: trustedHook
  			});
@@ -112,7 +358,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  				const threadResponse = await raceWithProcess({ operation: runningClient.request({
  					method: threadMethod,
  					params: threadId == null ? {
-@@ -1686,12 +1765,19 @@ function createCodexAppServerRuntime() {
+@@ -1686,12 +1833,19 @@ function createCodexAppServerRuntime() {
  			currentTurn.turnId = readNestedString({
  				value: await raceWithProcess({ operation: runningClient.request({
  					method: "turn/start",
@@ -138,7 +384,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  				}) }),
  				path: ["turn", "id"],
  				method: "turn/start"
-@@ -1699,12 +1785,11 @@ function createCodexAppServerRuntime() {
+@@ -1699,12 +1853,11 @@ function createCodexAppServerRuntime() {
  			handler.setTurnId(currentTurn.turnId);
  			userMessageLoop();
  			const result = await raceWithProcess({ operation: handler.waitForCompletion() });
@@ -155,7 +401,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  		} catch (error) {
  			if (turn.abortSignal.aborted && currentTurn.turnId != null) {
  				let timer;
-@@ -1748,9 +1833,13 @@ function createCodexAppServerArgs({ cliOverrides = [] } = {}) {
+@@ -1748,9 +1901,13 @@ function createCodexAppServerArgs({ cliOverrides = [] } = {}) {
  }
  function splitModelProviderConfig(codexConfig) {
  	const { model_provider: modelProvider, model_providers: modelProviders, ...threadConfig } = codexConfig;
@@ -170,7 +416,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  	};
  }
  function createThreadParams({ start, workdir, codexModel, codexConfig }) {
-@@ -1791,6 +1880,28 @@ function createTurnParams({ threadId, start, codexModel, disableEnvironments = f
+@@ -1791,6 +1948,28 @@ function createTurnParams({ threadId, start, codexModel, disableEnvironments = f
  		...start.responseFormat?.type === "json" && start.responseFormat.schema != null ? { outputSchema: start.responseFormat.schema } : {}
  	};
  }
@@ -199,7 +445,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  function assertCodexThreadPermissions({ response, method }) {
  	const value = asRecord(response);
  	const sandbox = asRecord(value?.sandbox);
-@@ -1807,6 +1918,9 @@ function createDynamicTools(tools) {
+@@ -1807,6 +1986,9 @@ function createDynamicTools(tools) {
  	const originalNameByAlias = /* @__PURE__ */ new Map();
  	const specs = [];
  	const deferredSpecs = [];
@@ -209,7 +455,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  	tools.forEach((tool, index) => {
  		let alias = tool.name;
  		if (!isValidDynamicToolName(alias) || usedAliases.has(alias)) {
-@@ -1817,13 +1931,23 @@ function createDynamicTools(tools) {
+@@ -1817,13 +1999,23 @@ function createDynamicTools(tools) {
  		}
  		usedAliases.add(alias);
  		originalNameByAlias.set(alias, tool.name);
@@ -235,7 +481,7 @@ index 8cd1ef291364e78836bb7d7771458351909ea62b..bd427b93540c8c8d9d41e04620cbafef
  			...spec,
  			deferLoading: true
  		});
-@@ -1836,7 +1960,7 @@ function createDynamicTools(tools) {
+@@ -1836,7 +2028,7 @@ function createDynamicTools(tools) {
  		tools: deferredSpecs
  	});
  	return {

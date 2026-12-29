@@ -28,6 +28,7 @@ overrides:
   undici@>=7.0.0 <7.30.1: ^7.30.1
 
 patchedDependencies:
+  '@ai-sdk/harness-acp@1.0.148': patches/@ai-sdk__harness-acp@1.0.148.patch
   '@ai-sdk/harness-claude-code@1.0.212': patches/@ai-sdk__harness-claude-code@1.0.212.patch
   '@ai-sdk/harness-codex@1.0.210': patches/@ai-sdk__harness-codex@1.0.210.patch
   '@ai-sdk/harness@1.0.208': patches/@ai-sdk__harness@1.0.208.patch

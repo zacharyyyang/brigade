@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { after, before, describe, test } from 'node:test'
 import { parseEnv } from 'node:util'
-import { SCORE, type SearchResult } from '@brigade/contracts'
+import { memoryLineKey, SCORE, type SearchResult } from '@brigade/contracts'
 import { Hono } from 'hono'
 import { sessionStub } from './session-stub.js'
 
@@ -192,6 +192,51 @@ describe('search', { skip: !database && 'no database answers, or without pg_trgm
   }
   const titles = (results: SearchResult[], kind: SearchResult['kind']) =>
     results.filter((r) => r.kind === kind).map((r) => r.title)
+
+  test('current memory and archived lines from one document keep distinct, stable search keys', async () => {
+    const scope = { organizationId: orgs[0]!, workspaceId: workspaces[0]! }
+    const text = 'Coppernebula current choice'
+    const doc = await prisma.document.create({
+      data: {
+        ...scope,
+        kind: 'workspace_memory',
+        path: 'workspace.md',
+        contentType: 'text/markdown',
+        size: text.length,
+        text,
+      },
+    })
+    const archivedAt = new Date('2026-12-01T12:00:00Z')
+    const lines = await Promise.all(
+      ['blue', 'green', 'yellow'].map((color) => {
+        const text = `Coppernebula archivedchoice ${color}`
+        return prisma.memoryLine.create({
+          data: {
+            ...scope,
+            documentId: doc.id,
+            text,
+            key: memoryLineKey(text),
+            archivedAt,
+            archivedReason: 'merged',
+          },
+        })
+      }),
+    )
+    const hits = (q: string) => find(q).then((rows) => rows.filter((r) => r.kind === 'memory'))
+    const all = await hits('coppernebula')
+    assert.equal(all.length, 4)
+    assert.equal(new Set(all.map((r) => `${r.kind}:${r.id}`)).size, 4)
+    assert.equal(all.filter((r) => r.id === doc.id).length, 1)
+    const onlyArchived = await hits('archivedchoice')
+    assert.equal(onlyArchived.length, 3)
+    for (const line of lines) {
+      const id = `archived:${line.id}`
+      assert.ok(all.some((r) => r.id === id))
+      assert.ok(onlyArchived.some((r) => r.id === id))
+    }
+    const [single] = await hits('archivedchoice green')
+    assert.equal(single?.id, `archived:${lines[1]!.id}`)
+  })
 
   test('a typo still finds the file, and nothing that lacks a word', async () => {
     const results = await find('launch cecklist')

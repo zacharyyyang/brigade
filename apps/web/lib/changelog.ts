@@ -29,8 +29,25 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-29',
+    version: '0.10.19',
+    title: 'Keep memory search results distinct',
+    summary: 'Search shows current memory alongside each matching archived line.',
+    sections: [
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Search the same memory across revisions',
+            text: 'When several archived lines match, each keeps its own place in search and recent results as the query changes.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-28',
-    version: '0.10.15',
+    version: '0.10.18',
     title: 'Keep local tasks and new files within their approved scope',
     summary:
       'Local task rules follow the original thread and its children, including resumed conversations.',
@@ -38,6 +55,18 @@ export const RELEASES: ChangelogRelease[] = [
       {
         heading: 'Improvements',
         items: [
+          {
+            title: 'Reuse a task workspace when the next edit needs different files',
+            text: 'Local Git reports the actual checkout and scope. A clean, integrated task branch can refresh in place. Authorized builders can checkpoint tested files locally. Remote pull requests and published reviews keep their own permissions.',
+          },
+          {
+            title: 'Keep bridge status readable during rapid restarts',
+            text: 'Codex, Claude Code and ACP now publish complete state files in order, even when a stop follows a start immediately.',
+          },
+          {
+            title: 'Reduce disk traffic during streaming replies',
+            text: 'Codex, Claude Code and ACP keep one event log open per turn. Reconnecting still replays the recorded events. Late events from an earlier turn cannot enter the next log.',
+          },
           {
             title: 'Create an explicitly approved task file once',
             text: 'A local operator can bind a new source file to one executor in one task. The runner checks the original directory and verifies the result. Existing files and global configuration remain protected.',

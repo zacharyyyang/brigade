@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { toolFolderOf, type LibraryFile } from '@brigade/contracts'
+import { searchHitId, toolFolderOf, type LibraryFile } from '@brigade/contracts'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
@@ -675,10 +675,10 @@ function SearchResults({
     return <p className="text-sm text-muted-foreground">Nothing matches “{query}”.</p>
   return (
     <Card className="gap-0 divide-y py-0">
-      {hits.map((h, i) => {
+      {hits.map((h) => {
         const title = <span className="block truncate text-sm font-semibold">{h.title}</span>
         return (
-          <div key={`${h.kind}:${h.documentId}:${i}`} className="flex flex-col gap-1 px-5 py-3">
+          <div key={searchHitId(h)} className="flex flex-col gap-1 px-5 py-3">
             <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
               <StatusBadge status={h.kind} tone="neutral" label={KIND_LABEL[h.kind]} />
               {h.kind === 'library' ? (

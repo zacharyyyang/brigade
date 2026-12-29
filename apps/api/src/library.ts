@@ -11,6 +11,7 @@ import {
   LIBRARY_VIEWS_PROTOCOL,
   libraryAccessFor,
   MEMORY_MAX,
+  type DocumentKind,
   type LibraryFile,
   type LibraryManifest,
   changeMemoryFile,
@@ -1168,7 +1169,7 @@ export async function search(
   const rows = await prisma.$queryRaw<
     {
       id: string
-      kind: SearchHit['kind']
+      kind: DocumentKind
       path: string
       sessionId: string | null
       teammateName: string | null
@@ -1202,6 +1203,7 @@ export async function search(
     : Prisma.empty
   const archived = await prisma.$queryRaw<
     {
+      lineId: string
       documentId: string
       kind: string
       path: string
@@ -1216,7 +1218,7 @@ export async function search(
     WITH q AS (
       SELECT websearch_to_tsquery('english', ${input.query}) || websearch_to_tsquery('simple', ${input.query}) AS query
     )
-    SELECT l."documentId", d.kind, d.path, t.name AS "teammateName", p.name AS "projectName",
+    SELECT l.id AS "lineId", l."documentId", d.kind, d.path, t.name AS "teammateName", p.name AS "projectName",
       l."archivedReason" AS reason, l."archivedAt", l."sessionId",
       ts_headline('english', l.text, q.query, 'StartSel=«, StopSel=», HighlightAll=true') AS snippet
     FROM "MemoryLine" l
@@ -1229,11 +1231,12 @@ export async function search(
       AND l."archivedAt" IS NOT NULL
       AND l.search @@ q.query
       ${ownArchive}
-    ORDER BY ts_rank(l.search, q.query) DESC, l."archivedAt" DESC
+    ORDER BY ts_rank(l.search, q.query) DESC, l."archivedAt" DESC, l.id
     LIMIT ${Math.min(3, Math.ceil(input.limit / 4))}`
   const day = (d: Date) => d.toISOString().slice(0, 10)
   const archivedHits: SearchHit[] = archived.map((r) => ({
     kind: 'archived_memory',
+    lineId: r.lineId,
     path: r.path,
     documentId: r.documentId,
     sessionId: r.sessionId,

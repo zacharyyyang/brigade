@@ -9,6 +9,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   unlink,
   writeFile,
 } from 'node:fs/promises'
@@ -16,12 +17,16 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { preserveOutputs } from './local-ignored.js'
 
 export type LocalWorktreePolicy = {
   repo: string
   baseBranch: string
   paths: readonly string[]
   allowCommit: boolean
+  /** A role grant may checkpoint only the individual tested files. */
+  filesOnly?: boolean
+  preserveIgnored?: boolean
 }
 export type LocalWorktreeContext = { home: string; rootTaskId: string; policy: LocalWorktreePolicy }
 
@@ -98,7 +103,8 @@ async function runGit(cwd: string, args: string[], input?: string) {
     'git',
     [
       '--no-optional-locks',
-      '--literal-pathspecs',
+      // check-ignore --stdin consumes file names directly and rejects pathspec magic.
+      ...(args[0] === 'check-ignore' ? [] : ['--literal-pathspecs']),
       '-c',
       'core.fsmonitor=false',
       '-c',
@@ -201,7 +207,13 @@ function registrationKey(repo: string, rootTaskId: string) {
     .digest('hex')
     .slice(0, 24)
 }
-function registrationRecord(repo: string, id: string, base: string, paths: readonly string[]) {
+function registrationRecord(
+  repo: string,
+  id: string,
+  base: string,
+  paths: readonly string[],
+  readOnly?: readonly string[],
+) {
   return JSON.stringify({
     v: 1,
     repo: canonical(repo),
@@ -209,6 +221,7 @@ function registrationRecord(repo: string, id: string, base: string, paths: reado
     branch: 'brigade/local-' + id,
     base,
     paths,
+    ...(readOnly?.length ? { readOnly } : {}),
   })
 }
 
@@ -250,7 +263,21 @@ async function identify({ home, rootTaskId, policy }: LocalWorktreeContext) {
   const admin = join(repo, '.git', 'worktrees', id)
   const record = registrationRecord(repo, id, base, paths)
   const retired = path + '.retired'
-  return { repo, root, path, branch, registry, retired, admin, baseRef, paths, record }
+  return {
+    repo,
+    root,
+    path,
+    branch,
+    registry,
+    retired,
+    admin,
+    baseRef,
+    paths,
+    record,
+    base,
+    id,
+    readOnly: [] as string[],
+  }
 }
 type Entry = Awaited<ReturnType<typeof identify>>
 
@@ -269,6 +296,8 @@ async function locked<T>(ctx: LocalWorktreeContext, create: boolean, fn: (e: Ent
     await prior
     const file = await open(lock, 'wx', 0o600)
     try {
+      check(!(await exists(e.registry + '.refresh')), 'incomplete worktree refresh')
+      await noHold(e.registry)
       return await fn(e)
     } finally {
       await file.close()
@@ -332,9 +361,18 @@ async function verifyAdmin(e: Entry) {
   return head
 }
 
+async function noHold(registry: string) {
+  check(
+    !(await exists(registry + '.hold')),
+    'unfinished output preservation: ' + registry + '.hold',
+  )
+}
+
 async function verified(e: Entry) {
-  await plain(e.registry, 'file')
-  check((await readFile(e.registry, 'utf8')) === e.record, 'policy or ownership changed')
+  check(!(await exists(e.registry + '.refresh')), 'incomplete worktree refresh')
+  const live = await readRegisteredPaths(e.repo, e.id, e.base, e.registry)
+  if (!e.readOnly.length && live.readOnly.length) bindDependencies(e, live.readOnly)
+  check(live.record === e.record, 'policy or ownership changed')
   const head = await verifyAdmin(e)
   await plain(join(e.admin, 'index'), 'file')
   await plain(join(e.admin, 'config.worktree'), 'file')
@@ -380,13 +418,19 @@ export async function listOwnedLocalWorktrees(
     const file = join(root, name)
     await plain(file, 'file')
     const body = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(file))
-    const { repo, base, paths } = z
-      .object({ repo: z.string(), base: z.string().min(1), paths: z.array(z.string()) })
+    const { repo, base, paths, readOnly } = z
+      .object({
+        repo: z.string(),
+        base: z.string().min(1),
+        paths: z.array(z.string()),
+        readOnly: z.array(z.string()).optional(),
+      })
       .parse(JSON.parse(body))
     localPath(repo)
     const id = name.slice(0, 24)
     check(
-      body === registrationRecord(repo, id, base, scope(paths)),
+      body === registrationRecord(repo, id, base, scope(paths), readOnly && scope(readOnly)) &&
+        (!readOnly || readOnly.every((p) => within(p, paths))),
       'invalid worktree registration',
     )
     if (registrationKey(repo, rootTaskId) !== id) continue
@@ -422,11 +466,11 @@ async function checkTree(e: Entry, rev: string) {
 // Retirement preserves the branch. Only the same task, repository, scope, base
 // and exact branch tip may use that branch again. A name alone is insufficient.
 function retirementRecord(e: Entry, head: string) {
-  return (
+  const checksum =
     createHash('sha256')
       .update(e.record + '\0' + head)
       .digest('hex') + '\n'
-  )
+  return e.readOnly.length ? JSON.stringify({ readOnly: e.readOnly, checksum }) : checksum
 }
 
 async function retiredHead(e: Entry) {
@@ -442,53 +486,390 @@ async function retiredHead(e: Entry) {
     row.length === 3 && name === ref && head && /^[a-f0-9]{40,64}$/.test(head) && target === '',
     'missing or indirect retired checkout branch',
   )
-  check(
-    (await readFile(e.retired, 'utf8')) === retirementRecord(e, head),
-    'retired checkout policy or branch changed',
-  )
+  const receipt = await readFile(e.retired, 'utf8')
+  if (receipt.startsWith('{')) {
+    const info = z
+      .object({ readOnly: z.array(z.string()).min(1), checksum: z.string() })
+      .strict()
+      .parse(JSON.parse(receipt))
+    bindDependencies(e, info.readOnly)
+  }
+  check(receipt === retirementRecord(e, head), 'retired checkout policy or branch changed')
   await git(e.repo, 'merge-base', '--is-ancestor', head, e.baseRef)
   return head
 }
 
-// Fail before materializing a symlink, a gitlink or a file outside the allowlist.
-// A failed creation is left visible and unregistered; never adopt a directory.
+// Existing roots bind the repository and branch, but successive assignments
+// may request different files. Never treat a caller's scope as proof of the
+// previous assignment: recover that from the exact, verified registration.
+async function readRegisteredPaths(repo: string, id: string, base: string, registry: string) {
+  await plain(registry, 'file')
+  const raw = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(registry))
+  const parsed = z
+    .object({ paths: z.array(z.string()), readOnly: z.array(z.string()).optional() })
+    .parse(JSON.parse(raw))
+  const paths = scope(parsed.paths)
+  const readOnly = parsed.readOnly ? scope(parsed.readOnly) : []
+  check(
+    raw === registrationRecord(repo, id, base, paths, readOnly) &&
+      readOnly.every((p) => within(p, paths)),
+    'invalid worktree registration or changed base',
+  )
+  return { record: raw, paths, readOnly }
+}
+
+export async function registeredLocalScope(
+  home: string,
+  rootTaskId: string,
+  repo: string,
+  baseBranch: string,
+): Promise<string[] | null> {
+  check(rootTaskId?.trim(), 'missing root task')
+  const root = join(await trustedRoot(home), 'local-worktrees')
+  const primary = await trustedRoot(repo)
+  const id = registrationKey(primary, rootTaskId)
+  if (await exists(root)) await plain(root, 'directory')
+  const registry = join(root, id + '.json')
+  check(!(await exists(registry + '.lock')), 'active worktree operation')
+  check(!(await exists(registry + '.refresh')), 'incomplete worktree refresh')
+  if (!(await exists(registry))) {
+    check(
+      !(await exists(join(root, id))) && !(await exists(join(primary, '.git', 'worktrees', id))),
+      'unregistered worktree already exists',
+    )
+    return null
+  }
+  await noHold(registry)
+  const { paths } = await readRegisteredPaths(primary, id, baseBranch, registry)
+  const e = await identify({
+    home,
+    rootTaskId,
+    policy: { repo: primary, paths, baseBranch, allowCommit: false },
+  })
+  await verified(e)
+  check(
+    !(await exists(registry + '.lock')) && (await readFile(registry, 'utf8')) === e.record,
+    'worktree changed during inspection',
+  )
+  return paths
+}
+
+async function setSparse(e: Entry) {
+  await git(
+    e.path,
+    'sparse-checkout',
+    'set',
+    '--no-cone',
+    '--no-sparse-index',
+    '--',
+    ...e.paths.map((p) => '/' + p),
+  )
+}
+
+async function withOutputs<T>(
+  e: Entry,
+  head: string,
+  target: string,
+  canRefresh: (() => boolean) | undefined,
+  run: (held?: ReadonlySet<string>) => Promise<T>,
+) {
+  return preserveOutputs(
+    e.path,
+    e.registry,
+    (args, input) => runGit(e.path, args, input),
+    head,
+    target,
+    await changes(e, true),
+    async () => {
+      await idle(e)
+      await checkRefLocks(e)
+      check(
+        (await verified(e)).head === head && (!canRefresh || canRefresh()),
+        'busy or changed before preserving outputs',
+      )
+    },
+    run,
+  )
+}
+async function refreshLocalWorktree(e: Entry, canRefresh?: () => boolean, preserveIgnored = false) {
+  const old = { ...e, ...(await readRegisteredPaths(e.repo, e.id, e.base, e.registry)) }
+  const before = await verified(old)
+  await idle(old)
+  check(!(await exists(old.retired)), 'conflicting retirement record')
+  bindDependencies(
+    e,
+    old.readOnly.filter((p) => within(p, e.paths)),
+  )
+  const scopeChanged = e.record !== old.record
+  const headOfBase = async () =>
+    (await git(e.repo, 'rev-parse', '--verify', e.baseRef + '^{commit}')).trim()
+  const target = await headOfBase()
+  const advance = before.head !== target
+  const kept = { ...before, reused: true as const }
+  if (!scopeChanged && !advance) return kept
+
+  // A task may continue using its original in-progress checkout. Changing the
+  // file set, or advancing the branch under it, requires a pristine checkout.
+  if ((await changes(old, true)).some((x) => !preserveIgnored || !x.startsWith('!! '))) {
+    check(!scopeChanged, 'cannot change scope with dirty or ignored files')
+    return { ...kept, held: 'dirty' as const }
+  }
+  if (
+    advance &&
+    (await git(e.repo, 'rev-list', '--max-count=1', before.head, '--not', target)).trim()
+  ) {
+    check(!scopeChanged, 'cannot change scope with commits outside local base')
+    return { ...kept, held: 'unmerged' as const }
+  }
+  if (advance) await checkTree(old, target)
+  if (scopeChanged) await checkTree(e, target)
+
+  const preflight = async (head: string, held?: ReadonlySet<string>) => {
+    await removable(old, held)
+    await checkRefLocks(e)
+    check(
+      (await verified(old)).head === head && (await headOfBase()) === target,
+      'branch moved during refresh',
+    )
+    check(!canRefresh || canRefresh(), 'another active task is using this worktree')
+  }
+
+  const run = async (held?: ReadonlySet<string>) => {
+    if (advance) {
+      await preflight(before.head, held)
+      // Only local, already reachable commits. No automatic stash or merge commit.
+      await git(
+        e.path,
+        'merge',
+        '--ff-only',
+        '--no-autostash',
+        '--no-overwrite-ignore',
+        '--no-edit',
+        target,
+      )
+      check((await verifyAdmin(old)) === target, 'branch changed during fast-forward')
+    }
+    if (scopeChanged) {
+      await preflight(target, held)
+      // A failed/interrupted sparse update leaves an explicit intent, never a
+      // silently adopted checkout. The registration changes by one atomic rename.
+      const pending = e.registry + '.refresh'
+      await writeFile(pending, e.record, { flag: 'wx', mode: 0o600 })
+      await plain(pending, 'file')
+      check((await readFile(pending, 'utf8')) === e.record, 'invalid scope update')
+      await setSparse(e)
+      await removable(e, held)
+      check(
+        (await verifyAdmin(e)) === target && (await readFile(e.registry, 'utf8')) === old.record,
+        'worktree changed during scope update',
+      )
+      await rename(pending, e.registry)
+    }
+    const result = await verified(e)
+    check(result.head === target && (await headOfBase()) === target, 'branch moved during refresh')
+    return { ...result, reused: true as const, advanced: advance, scopeChanged }
+  }
+  return preserveIgnored ? withOutputs(old, before.head, target, canRefresh, run) : run()
+}
+
+const guarded = (name: string, roots: readonly string[]) =>
+  within(name, roots) || roots.some((p) => p.startsWith(name + '/'))
+
+function bindDependencies(e: Entry, readOnly: readonly string[]) {
+  const paths = readOnly.length ? scope(readOnly) : []
+  check(
+    paths.every((p) => within(p, e.paths)),
+    'invalid dependency scope',
+  )
+  e.readOnly = paths
+  e.record = registrationRecord(e.repo, e.id, e.base, e.paths, paths)
+}
+
+async function checkRefLocks(e: Entry) {
+  const gitDir = join(e.repo, '.git')
+  for (const name of [
+    'packed-refs.lock',
+    'config.lock',
+    'refs/heads/' + e.branch + '.lock',
+    e.baseRef + '.lock',
+  ])
+    check(!(await exists(join(gitDir, name))), 'active Git reference lock')
+}
+
+// The index and all bytes that were present before adding the dependencies
+// must survive. Only the requested skip-worktree flags may move from S to H.
+async function inclusionState(
+  e: Entry,
+  old: Entry,
+  additions: readonly string[],
+  before: boolean,
+  held?: ReadonlySet<string>,
+) {
+  const info = await verified(e)
+  await checkRefLocks(e)
+  const rows = await inspectedIndex(e, held)
+  const status = await changes(e, true)
+  check(
+    status.every(
+      (s) =>
+        s.startsWith(' M ') && within(s.slice(3), old.paths) && !guarded(s.slice(3), old.readOnly),
+    ),
+    'include requires only unstaged modifications to existing files',
+  )
+  const wanted = new Set(additions)
+  const hash = createHash('sha256')
+  const expectedIndex = rows.map((row) => {
+    const name = row.slice(row.indexOf('\t') + 1)
+    if (wanted.delete(name)) {
+      check(row.startsWith(before ? 'S ' : 'H '), 'dependency already present or not materialized')
+      return 'H' + row.slice(1)
+    }
+    return row
+  })
+  check(wanted.size === 0, 'missing dependency in index')
+  // Include every original in-scope tracked file, even unchanged and binary
+  // ones. inspectFiles already rejected hardlinks, directory links and extras.
+  for (const row of rows) {
+    if (!row.startsWith('H ')) continue
+    const name = row.slice(row.indexOf('\t') + 1)
+    if (!within(name, old.paths)) continue
+    const file = join(old.path, name)
+    await plain(file, 'file')
+    hash.update(name + '\0').update(
+      createHash('sha256')
+        .update(await readFile(file))
+        .digest(),
+    )
+  }
+  return {
+    info,
+    fingerprint: hash.digest('hex'),
+    index: expectedIndex.join('\0'),
+    status: status.join('\0'),
+  }
+}
+
+// Read-only dependencies are an explicit operation. Unlike prepare, this
+// never advances the branch or replaces any previously authorized path.
+export async function includeLocalWorktree(ctx: LocalWorktreeContext, canRefresh?: () => boolean) {
+  return locked(ctx, false, async (e) => {
+    check(
+      !(await exists(e.retired)) && (await exists(e.registry)),
+      'include requires an existing active checkout',
+    )
+    const old = { ...e, ...(await readRegisteredPaths(e.repo, e.id, e.base, e.registry)) }
+    const includes = e.paths
+    check(ctx.policy.paths.length === includes.length, 'duplicate dependency path')
+    const folded = old.paths.map((p) => p.toLowerCase())
+    for (const name of includes) {
+      const lower = name.toLowerCase()
+      check(!guarded(lower, folded), 'dependency overlaps existing or requested scope')
+      folded.push(lower)
+    }
+    await verified(old)
+    await idle(old)
+    check(!canRefresh || canRefresh(), 'another active task is using this worktree')
+    const head = await verifyAdmin(old)
+    const entries = fields(
+      await git(e.path, 'ls-tree', '-rz', '--full-tree', head, '--', ...includes),
+    )
+    check(
+      entries.length === includes.length &&
+        entries.every(
+          (row) =>
+            /^100(?:644|755) blob [a-f0-9]+\t/.test(row) &&
+            includes.includes(row.slice(row.indexOf('\t') + 1)),
+        ),
+      'include requires exact ordinary files tracked at HEAD',
+    )
+    await checkTree(e, head)
+    const run = async (held?: ReadonlySet<string>) => {
+      const before = await inclusionState(old, old, includes, true, held)
+      check(before.info.head === head, 'branch moved before include')
+      for (const name of includes) {
+        await checkCommitPath(e, name, false)
+        check(!(await exists(join(e.path, name))), 'dependency target already exists')
+      }
+      const next = { ...e, paths: scope([...old.paths, ...includes]) }
+      bindDependencies(next, [...old.readOnly, ...includes])
+      const pending = e.registry + '.refresh'
+      check(!canRefresh || canRefresh(), 'another active task is using this worktree')
+      await writeFile(pending, next.record, { flag: 'wx', mode: 0o600 })
+      await plain(pending, 'file')
+      check((await readFile(pending, 'utf8')) === next.record, 'invalid dependency update')
+      check(
+        (await verifyAdmin(old)) === head && (await readFile(old.registry, 'utf8')) === old.record,
+        'worktree changed before dependency update',
+      )
+      await idle(old)
+      await checkRefLocks(old)
+      check(!canRefresh || canRefresh(), 'another active task is using this worktree')
+      await setSparse(next)
+      const after = await inclusionState({ ...next, registry: pending }, old, includes, false, held)
+      check(
+        after.info.head === head &&
+          before.fingerprint === after.fingerprint &&
+          before.status === after.status &&
+          before.index === after.index,
+        'old files, status, index or HEAD changed during include',
+      )
+      check(
+        (await verifyAdmin(next)) === head &&
+          (await readFile(old.registry, 'utf8')) === old.record &&
+          (await readFile(pending, 'utf8')) === next.record,
+        'worktree changed during dependency update',
+      )
+      await rename(pending, e.registry)
+      return { ...after.info, reused: true as const, scope: next.paths, included: includes }
+    }
+    return ctx.policy.preserveIgnored === true
+      ? withOutputs(old, head, head, canRefresh, run)
+      : run()
+  })
+}
+
+// Only prepare can intentionally replace a live assignment. Existing strict
+// ensure, status, checkpoint and retirement paths cannot implicitly retarget it.
+export async function prepareLocalWorktree(ctx: LocalWorktreeContext, canRefresh?: () => boolean) {
+  return locked(ctx, true, async (e) =>
+    (await exists(e.registry))
+      ? refreshLocalWorktree(e, canRefresh, ctx.policy.preserveIgnored === true)
+      : createLocalWorktree(e),
+  )
+}
+
 export async function ensureLocalWorktree(ctx: LocalWorktreeContext) {
   return locked(ctx, true, async (e) => {
     if (await exists(e.registry)) return { ...(await verified(e)), reused: true }
-    check(
-      !(await exists(e.path)) && !(await exists(e.admin)),
-      'unregistered worktree already exists',
-    )
-    const worktrees = join(e.repo, '.git', 'worktrees')
-    if (await exists(worktrees)) await plain(worktrees, 'directory')
-    const reopening = await exists(e.retired)
-    const rev = reopening
-      ? await retiredHead(e)
-      : (await git(e.repo, 'rev-parse', '--verify', e.baseRef + '^{commit}')).trim()
-    await checkTree(e, rev)
-    if (reopening) {
-      await git(e.repo, 'worktree', 'add', '--no-checkout', '--', e.path, e.branch)
-    } else {
-      await git(e.repo, 'worktree', 'add', '--no-checkout', '-b', e.branch, e.path, rev)
-    }
-    check((await verifyAdmin(e)) === rev, 'branch moved during creation')
-    await checkHooks(e.path)
-    await git(
-      e.path,
-      'sparse-checkout',
-      'set',
-      '--no-cone',
-      '--no-sparse-index',
-      '--',
-      ...e.paths.map((p) => '/' + p),
-    )
-    await git(e.path, 'read-tree', '-mu', 'HEAD')
-    await writeFile(e.registry, e.record, { flag: 'wx', mode: 0o600 })
-    const info = await verified(e)
-    check(info.head === rev, 'branch moved during checkout')
-    if (reopening) await unlink(e.retired)
-    return { ...info, reused: false }
+    return createLocalWorktree(e)
   })
+}
+
+// Fail before materializing a symlink, a gitlink or a file outside the allowlist.
+// A failed creation is left visible and unregistered; never adopt a directory.
+async function createLocalWorktree(e: Entry) {
+  check(!(await exists(e.path)) && !(await exists(e.admin)), 'unregistered worktree already exists')
+  const worktrees = join(e.repo, '.git', 'worktrees')
+  if (await exists(worktrees)) await plain(worktrees, 'directory')
+  const reopening = await exists(e.retired)
+  const rev = reopening
+    ? await retiredHead(e)
+    : (await git(e.repo, 'rev-parse', '--verify', e.baseRef + '^{commit}')).trim()
+  await checkTree(e, rev)
+  if (reopening) {
+    await git(e.repo, 'worktree', 'add', '--no-checkout', '--', e.path, e.branch)
+  } else {
+    await git(e.repo, 'worktree', 'add', '--no-checkout', '-b', e.branch, e.path, rev)
+  }
+  check((await verifyAdmin(e)) === rev, 'branch moved during creation')
+  await checkHooks(e.path)
+  await setSparse(e)
+  await git(e.path, 'read-tree', '-mu', 'HEAD')
+  await writeFile(e.registry, e.record, { flag: 'wx', mode: 0o600 })
+  const info = await verified(e)
+  check(info.head === rev, 'branch moved during checkout')
+  if (reopening) await unlink(e.retired)
+  return { ...info, reused: false }
 }
 
 async function changes(e: Entry, ignore: boolean) {
@@ -572,9 +953,37 @@ export async function commitLocalWorktree(
   return locked(ctx, false, async (e) => {
     const before = await verified(e)
     await idle(e)
+    const filesOnly = ctx.policy.filesOnly === true
+    const selected = new Set(paths)
+    const allowed = (name: string) => (filesOnly ? selected.has(name) : within(name, paths))
     for (const path of paths) {
       check(within(path, e.paths), 'outside authorized scope')
-      await checkCommitPath(e, path)
+      check(
+        !guarded(
+          path.toLowerCase(),
+          e.readOnly.map((p) => p.toLowerCase()),
+        ),
+        'cannot commit read-only dependencies',
+      )
+      await checkCommitPath(e, path, !filesOnly)
+    }
+    if (filesOnly) {
+      // A deleted directory still expands to all its tracked descendants in
+      // git add. Also reject replacing a tracked file with a parent directory.
+      const tracked = new Set(fields(await git(e.path, 'ls-files', '--cached', '-z')))
+      const reason = 'role checkpoint requires exact files'
+      for (const path of paths) {
+        const file = join(e.path, path)
+        check((await exists(file)) ? (await lstat(file)).isFile() : tracked.has(path), reason)
+        for (let i = path.indexOf('/'); i >= 0; i = path.indexOf('/', i + 1)) {
+          const prefix = path.slice(0, i)
+          check(!tracked.has(prefix) && !selected.has(prefix), reason)
+        }
+      }
+      for (const name of tracked) {
+        for (let i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1))
+          check(!selected.has(name.slice(0, i)), reason)
+      }
     }
     check(
       (
@@ -590,30 +999,27 @@ export async function commitLocalWorktree(
     const staged = fields(
       await git(e.path, 'diff', '--cached', '--no-renames', '--name-only', '-z'),
     )
-    check(
-      staged.length && staged.every((p) => within(p, paths)),
-      'no changes or unexpected staged paths',
-    )
+    check(staged.length && staged.every(allowed), 'no changes or unexpected staged paths')
     check((await verifyAdmin(e)) === before.head, 'branch moved during staging')
     await git(e.path, 'commit', '--only', '-m', request.message, '--', ...paths)
     const { head } = await verified(e)
     const committed = fields(
       await git(e.path, 'diff', '--name-only', '--no-renames', '-z', before.head, head),
     )
-    check(
-      committed.length && committed.every((p) => within(p, paths)),
-      'unexpected committed paths',
-    )
+    check(committed.length && committed.every(allowed), 'unexpected committed paths')
     return { head }
   })
 }
 
 // A clean status alone is insufficient: Git can hide ignored, assume-unchanged
 // and skip-worktree files, and does not report empty untracked directories.
-async function removable(e: Entry) {
+async function inspectedIndex(e: Entry, held?: ReadonlySet<string>) {
   await idle(e)
-  const files = new Set<string>()
-  for (const item of fields(await git(e.path, 'ls-files', '-v', '--stage', '-z'))) {
+  // Directory entries only. Each file still requires its own materialized
+  // index record. Retirement always calls this check without held parents.
+  const files = new Set<string>(held)
+  const rows = fields(await git(e.path, 'ls-files', '-v', '--stage', '-z'))
+  for (const item of rows) {
     const name = item.slice(item.indexOf('\t') + 1)
     if (item.startsWith('S ') && !within(name, e.paths)) continue
     check(
@@ -625,7 +1031,6 @@ async function removable(e: Entry) {
       files.add(name.slice(0, i + 1))
   }
   await inspectFiles(e.path, files)
-  check(!(await changes(e, true)).length, 'dirty or ignored files')
   for (const item of await readdir(e.admin, { recursive: true, withFileTypes: true })) {
     check(!item.isSymbolicLink() && !item.name.endsWith('.lock'), 'unsafe admin link or lock')
     if (item.isDirectory()) continue
@@ -633,10 +1038,17 @@ async function removable(e: Entry) {
     await plain(p, 'file')
     check(!relative(e.admin, p).split(sep).includes('refs'), 'worktree has private refs')
   }
+  return rows
+}
+
+async function removable(e: Entry, held?: ReadonlySet<string>) {
+  await inspectedIndex(e, held)
+  check(!(await changes(e, true)).length, 'dirty or ignored files')
 }
 
 async function verifyRemoval(e: Entry) {
   check(!(await exists(e.retired)), 'conflicting retirement record')
+  await noHold(e.registry)
   const info = await verified(e)
   await removable(e)
   await git(e.repo, 'merge-base', '--is-ancestor', info.head, e.baseRef)

@@ -1,0 +1,500 @@
+diff --git a/dist/bridge/index.mjs b/dist/bridge/index.mjs
+index 121895963182391664c8dcca3a9e229eecd0fd14..41cbf7b5e25f1a8b63875b34831c3cf0bf1b8768 100644
+--- a/dist/bridge/index.mjs
++++ b/dist/bridge/index.mjs
+@@ -1,5 +1,7 @@
+-import { appendFile, lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+-import { existsSync, readFileSync } from "node:fs";
++import { once as onceEventFile } from "node:events";
++import * as bridgeStateFs from "node:fs";
++import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
++import { createWriteStream, existsSync, readFileSync } from "node:fs";
+ import { createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from "node:crypto";
+ import { argv, env, execPath, pid, stdout } from "node:process";
+ import { WebSocketServer } from "ws";
+@@ -451,3 +453,52 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+ ]);
+-const WS_OPEN = 1;
++const WS_OPEN = 1;
++// Brigade: a single ordered stream per turn. Each path-based append would
++// close the log and retrigger on-close scanning for every batch on Windows.
++function openBridgeEventLog(path, fail) {
++	const file = createWriteStream(path, { flags: "w" });
++	const closed = new Promise((resolve) => file.once("close", resolve));
++	const opened = onceEventFile(file, "open");
++	file.once("error", fail);
++	return {
++		opened,
++		write(line) {
++			if (!file.writable) throw new Error("Bridge event log is not writable.");
++			file.write(line + "\n");
++		},
++		close() {
++			if (!file.writableEnded && !file.destroyed) file.end();
++			return closed;
++		}
++	};
++}
++// After the teardown deadline an old adapter may still call back. Do
++// not give that event a sequence in the replacement turn.
++function bindBridgeEvent(isCurrent, report, forward) {
++	return (value) => {
++		if (!isCurrent()) {
++			report({
++				message: "bridge event rejected",
++				error: new Error("The producing turn is no longer active.")
++			});
++			return;
++		}
++		forward(value);
++	};
++}
++function publishBridgeMeta(path, meta) {
++	// Status changes are infrequent. Finish each one before the next transition.
++	const next = path + "." + meta.pid + ".new";
++	const fd = bridgeStateFs.openSync(next, "wx", 0o600);
++	try {
++		try {
++			bridgeStateFs.writeFileSync(fd, JSON.stringify(meta));
++		} finally {
++			bridgeStateFs.closeSync(fd);
++		}
++		bridgeStateFs.renameSync(next, path);
++	} catch (error) {
++		bridgeStateFs.unlinkSync(next);
++		throw error;
++	}
++}
+ async function runBridge(options) {
+@@ -489,27 +540,17 @@ async function runBridge(options) {
+-	let diskBuffer = "";
+-	let flushPromise = null;
+-	const flushEventsToDisk = async () => {
+-		while (diskBuffer.length > 0) {
+-			const buf = diskBuffer;
+-			diskBuffer = "";
+-			await appendFile(eventLogPath, buf).catch(() => {});
+-		}
+-	};
+-	const scheduleEventFlush = () => {
+-		if (flushPromise) return;
+-		flushPromise = new Promise((resolve) => {
+-			setImmediate(() => {
+-				flushEventsToDisk().finally(resolve);
+-			});
+-		}).finally(() => {
+-			flushPromise = null;
+-			if (diskBuffer.length > 0) scheduleEventFlush();
+-		});
+-	};
+-	const flushPendingEventsToDisk = async () => {
+-		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
+-		let inFlight = flushPromise;
+-		while (inFlight) {
+-			await inFlight;
+-			inFlight = flushPromise;
+-		}
++	let eventFile;
++	let eventFileError;
++	let eventFileMessage;
++	const failBridgeFile = (error, kind) => {
++		if (eventFileError) return;
++		eventFileError = error;
++		eventFileMessage = "Could not persist bridge " + kind + (error.code ? " (" + error.code + ")" : "");
++		rawStderrWrite(eventFileMessage + "\n");
++		sendControl(activeSocket, { type: "error", error: { message: eventFileMessage } });
++		turnAbort?.abort(error);
++	};
++	const failEventFile = (error) => failBridgeFile(error, "events");
++	const flushPendingEventsToDisk = async () => {
++		const file = eventFile;
++		if (!file) return;
++		await file.close();
++		if (eventFile === file) eventFile = void 0;
+@@ -530,10 +571,13 @@ async function runBridge(options) {
+-	const writeBridgeMeta = async (state) => {
+-		try {
+-			await writeFile(bridgeMetaPath, JSON.stringify({
+-				type: bridgeType,
+-				port: currentBoundPort,
+-				state,
+-				pid
+-			}));
+-		} catch {}
+-	};
++	const writeBridgeMeta = (state) => {
++		try {
++			publishBridgeMeta(bridgeMetaPath, {
++				type: bridgeType,
++				port: currentBoundPort,
++				state,
++				pid
++			});
++		} catch (error) {
++			currentTurnState = "done";
++			failBridgeFile(error, "state");
++		}
++	};
+@@ -547,1 +591,3 @@ async function runBridge(options) {
+-	const emit = (event) => {
++	const emit = (event) => {
++		if (eventFileError) throw eventFileError;
++		if (!eventFile) throw new Error("Bridge event outside an active turn.");
+@@ -557,2 +603,1 @@ async function runBridge(options) {
+-		diskBuffer += `${line}\n`;
+-		scheduleEventFlush();
++		eventFile.write(line);
+@@ -591,1 +636,1 @@ async function runBridge(options) {
+-		emit({
++		if (eventFile && !eventFileError) emit({
+@@ -626,1 +671,5 @@ async function runBridge(options) {
+-			case "start": {
++			case "start": {
++				if (eventFileError) {
++					sendControl(ws, { type: "error", error: { message: eventFileMessage } });
++					return;
++				}
+@@ -652,3 +701,1 @@ async function runBridge(options) {
+-				eventLog = [];
+-				diskBuffer = "";
+-				writeFile(eventLogPath, "").catch(() => {});
++				eventLog = [];
+@@ -666,3 +713,8 @@ async function runBridge(options) {
+-				const userMessages = createBridgeUserMessageQueue({ respond: emit });
+-				const turn = {
+-					emit,
++				let accepting = true;
++				const forThisTurn = (forward) => bindBridgeEvent(
++					() => activeTurn === thisTurn && accepting, writeErrorToStderr, forward
++				);
++				const emitForTurn = forThisTurn(emit);
++				const userMessages = createBridgeUserMessageQueue({ respond: emitForTurn });
++				const turn = {
++					emit: emitForTurn,
+@@ -689,1 +741,1 @@ async function runBridge(options) {
+-						emit({
++						emitForTurn({
+@@ -699,17 +751,26 @@ async function runBridge(options) {
+-					emitError
+-				};
+-				currentUserMessages = userMessages;
+-				try {
+-					await onStart(msg, turn);
+-				} catch (err) {
+-					emitError({
+-						error: err,
+-						message: "bridge turn failed"
+-					});
+-				} finally {
+-					userMessages.close();
+-					if (currentUserMessages === userMessages) currentUserMessages = void 0;
+-					if (activeTurn === thisTurn) {
+-						activeTurn = void 0;
+-						currentTurnState = "waiting";
+-						writeBridgeMeta("waiting");
++					emitError: forThisTurn(emitError)
++				};
++				currentUserMessages = userMessages;
++				try {
++					if (eventFile) await flushPendingEventsToDisk();
++					if (eventFileError) throw eventFileError;
++					if (activeTurn !== thisTurn || currentTurnState === "done") return;
++					eventFile = openBridgeEventLog(eventLogPath, failEventFile);
++					await eventFile.opened;
++					if (activeTurn === thisTurn && currentTurnState !== "done" && !turn.abortSignal.aborted) await onStart(msg, turn);
++				} catch (err) {
++					if (err !== eventFileError) turn.emitError({
++						error: err,
++						message: "bridge turn failed"
++					});
++				} finally {
++					userMessages.close();
++					if (currentUserMessages === userMessages) currentUserMessages = void 0;
++					accepting = false;
++					if (activeTurn === thisTurn) await flushPendingEventsToDisk();
++					if (activeTurn === thisTurn) {
++						activeTurn = void 0;
++						if (currentTurnState !== "done") {
++							currentTurnState = "waiting";
++							writeBridgeMeta("waiting");
++						}
+@@ -802,1 +863,2 @@ async function runBridge(options) {
+-	writeBridgeMeta("init");
++	writeBridgeMeta("init");
++	if (eventFileError) throw new Error(eventFileMessage);
+@@ -812,2 +874,2 @@ async function runBridge(options) {
+-		wss.close(() => process.exit(0));
+-		setTimeout(() => process.exit(0), 1e3).unref();
++		wss.close(() => process.exit(eventFileError ? 1 : 0));
++		setTimeout(() => process.exit(eventFileError ? 1 : 0), 1e3).unref();
+@@ -836,1 +898,5 @@ async function runBridge(options) {
+-		writeBridgeMeta("waiting");
++		writeBridgeMeta("waiting");
++		if (eventFileError) {
++			wss.close();
++			return;
++		}
+@@ -907,2 +973,3 @@ async function runBridge(options) {
+-	return {
+-		port: currentBoundPort,
++	if (eventFileError) throw new Error(eventFileMessage);
++	return {
++		port: currentBoundPort,
+@@ -909,3 +976,4 @@ async function runBridge(options) {
+-		close: () => new Promise((resolve) => {
+-			wss.close(() => resolve());
+-		})
++		close: async () => {
++			await flushPendingEventsToDisk();
++			await new Promise((resolve) => wss.close(resolve));
++		}
+diff --git a/dist/v1/bridge/index.mjs b/dist/v1/bridge/index.mjs
+index 121895963182391664c8dcca3a9e229eecd0fd14..41cbf7b5e25f1a8b63875b34831c3cf0bf1b8768 100644
+--- a/dist/v1/bridge/index.mjs
++++ b/dist/v1/bridge/index.mjs
+@@ -1,5 +1,7 @@
+-import { appendFile, lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+-import { existsSync, readFileSync } from "node:fs";
++import { once as onceEventFile } from "node:events";
++import * as bridgeStateFs from "node:fs";
++import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
++import { createWriteStream, existsSync, readFileSync } from "node:fs";
+ import { createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from "node:crypto";
+ import { argv, env, execPath, pid, stdout } from "node:process";
+ import { WebSocketServer } from "ws";
+@@ -451,3 +453,52 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+ ]);
+-const WS_OPEN = 1;
++const WS_OPEN = 1;
++// Brigade: a single ordered stream per turn. Each path-based append would
++// close the log and retrigger on-close scanning for every batch on Windows.
++function openBridgeEventLog(path, fail) {
++	const file = createWriteStream(path, { flags: "w" });
++	const closed = new Promise((resolve) => file.once("close", resolve));
++	const opened = onceEventFile(file, "open");
++	file.once("error", fail);
++	return {
++		opened,
++		write(line) {
++			if (!file.writable) throw new Error("Bridge event log is not writable.");
++			file.write(line + "\n");
++		},
++		close() {
++			if (!file.writableEnded && !file.destroyed) file.end();
++			return closed;
++		}
++	};
++}
++// After the teardown deadline an old adapter may still call back. Do
++// not give that event a sequence in the replacement turn.
++function bindBridgeEvent(isCurrent, report, forward) {
++	return (value) => {
++		if (!isCurrent()) {
++			report({
++				message: "bridge event rejected",
++				error: new Error("The producing turn is no longer active.")
++			});
++			return;
++		}
++		forward(value);
++	};
++}
++function publishBridgeMeta(path, meta) {
++	// Status changes are infrequent. Finish each one before the next transition.
++	const next = path + "." + meta.pid + ".new";
++	const fd = bridgeStateFs.openSync(next, "wx", 0o600);
++	try {
++		try {
++			bridgeStateFs.writeFileSync(fd, JSON.stringify(meta));
++		} finally {
++			bridgeStateFs.closeSync(fd);
++		}
++		bridgeStateFs.renameSync(next, path);
++	} catch (error) {
++		bridgeStateFs.unlinkSync(next);
++		throw error;
++	}
++}
+ async function runBridge(options) {
+@@ -489,27 +540,17 @@ async function runBridge(options) {
+-	let diskBuffer = "";
+-	let flushPromise = null;
+-	const flushEventsToDisk = async () => {
+-		while (diskBuffer.length > 0) {
+-			const buf = diskBuffer;
+-			diskBuffer = "";
+-			await appendFile(eventLogPath, buf).catch(() => {});
+-		}
+-	};
+-	const scheduleEventFlush = () => {
+-		if (flushPromise) return;
+-		flushPromise = new Promise((resolve) => {
+-			setImmediate(() => {
+-				flushEventsToDisk().finally(resolve);
+-			});
+-		}).finally(() => {
+-			flushPromise = null;
+-			if (diskBuffer.length > 0) scheduleEventFlush();
+-		});
+-	};
+-	const flushPendingEventsToDisk = async () => {
+-		if (diskBuffer.length > 0 && !flushPromise) scheduleEventFlush();
+-		let inFlight = flushPromise;
+-		while (inFlight) {
+-			await inFlight;
+-			inFlight = flushPromise;
+-		}
++	let eventFile;
++	let eventFileError;
++	let eventFileMessage;
++	const failBridgeFile = (error, kind) => {
++		if (eventFileError) return;
++		eventFileError = error;
++		eventFileMessage = "Could not persist bridge " + kind + (error.code ? " (" + error.code + ")" : "");
++		rawStderrWrite(eventFileMessage + "\n");
++		sendControl(activeSocket, { type: "error", error: { message: eventFileMessage } });
++		turnAbort?.abort(error);
++	};
++	const failEventFile = (error) => failBridgeFile(error, "events");
++	const flushPendingEventsToDisk = async () => {
++		const file = eventFile;
++		if (!file) return;
++		await file.close();
++		if (eventFile === file) eventFile = void 0;
+@@ -530,10 +571,13 @@ async function runBridge(options) {
+-	const writeBridgeMeta = async (state) => {
+-		try {
+-			await writeFile(bridgeMetaPath, JSON.stringify({
+-				type: bridgeType,
+-				port: currentBoundPort,
+-				state,
+-				pid
+-			}));
+-		} catch {}
+-	};
++	const writeBridgeMeta = (state) => {
++		try {
++			publishBridgeMeta(bridgeMetaPath, {
++				type: bridgeType,
++				port: currentBoundPort,
++				state,
++				pid
++			});
++		} catch (error) {
++			currentTurnState = "done";
++			failBridgeFile(error, "state");
++		}
++	};
+@@ -547,1 +591,3 @@ async function runBridge(options) {
+-	const emit = (event) => {
++	const emit = (event) => {
++		if (eventFileError) throw eventFileError;
++		if (!eventFile) throw new Error("Bridge event outside an active turn.");
+@@ -557,2 +603,1 @@ async function runBridge(options) {
+-		diskBuffer += `${line}\n`;
+-		scheduleEventFlush();
++		eventFile.write(line);
+@@ -591,1 +636,1 @@ async function runBridge(options) {
+-		emit({
++		if (eventFile && !eventFileError) emit({
+@@ -626,1 +671,5 @@ async function runBridge(options) {
+-			case "start": {
++			case "start": {
++				if (eventFileError) {
++					sendControl(ws, { type: "error", error: { message: eventFileMessage } });
++					return;
++				}
+@@ -652,3 +701,1 @@ async function runBridge(options) {
+-				eventLog = [];
+-				diskBuffer = "";
+-				writeFile(eventLogPath, "").catch(() => {});
++				eventLog = [];
+@@ -666,3 +713,8 @@ async function runBridge(options) {
+-				const userMessages = createBridgeUserMessageQueue({ respond: emit });
+-				const turn = {
+-					emit,
++				let accepting = true;
++				const forThisTurn = (forward) => bindBridgeEvent(
++					() => activeTurn === thisTurn && accepting, writeErrorToStderr, forward
++				);
++				const emitForTurn = forThisTurn(emit);
++				const userMessages = createBridgeUserMessageQueue({ respond: emitForTurn });
++				const turn = {
++					emit: emitForTurn,
+@@ -689,1 +741,1 @@ async function runBridge(options) {
+-						emit({
++						emitForTurn({
+@@ -699,17 +751,26 @@ async function runBridge(options) {
+-					emitError
+-				};
+-				currentUserMessages = userMessages;
+-				try {
+-					await onStart(msg, turn);
+-				} catch (err) {
+-					emitError({
+-						error: err,
+-						message: "bridge turn failed"
+-					});
+-				} finally {
+-					userMessages.close();
+-					if (currentUserMessages === userMessages) currentUserMessages = void 0;
+-					if (activeTurn === thisTurn) {
+-						activeTurn = void 0;
+-						currentTurnState = "waiting";
+-						writeBridgeMeta("waiting");
++					emitError: forThisTurn(emitError)
++				};
++				currentUserMessages = userMessages;
++				try {
++					if (eventFile) await flushPendingEventsToDisk();
++					if (eventFileError) throw eventFileError;
++					if (activeTurn !== thisTurn || currentTurnState === "done") return;
++					eventFile = openBridgeEventLog(eventLogPath, failEventFile);
++					await eventFile.opened;
++					if (activeTurn === thisTurn && currentTurnState !== "done" && !turn.abortSignal.aborted) await onStart(msg, turn);
++				} catch (err) {
++					if (err !== eventFileError) turn.emitError({
++						error: err,
++						message: "bridge turn failed"
++					});
++				} finally {
++					userMessages.close();
++					if (currentUserMessages === userMessages) currentUserMessages = void 0;
++					accepting = false;
++					if (activeTurn === thisTurn) await flushPendingEventsToDisk();
++					if (activeTurn === thisTurn) {
++						activeTurn = void 0;
++						if (currentTurnState !== "done") {
++							currentTurnState = "waiting";
++							writeBridgeMeta("waiting");
++						}
+@@ -802,1 +863,2 @@ async function runBridge(options) {
+-	writeBridgeMeta("init");
++	writeBridgeMeta("init");
++	if (eventFileError) throw new Error(eventFileMessage);
+@@ -812,2 +874,2 @@ async function runBridge(options) {
+-		wss.close(() => process.exit(0));
+-		setTimeout(() => process.exit(0), 1e3).unref();
++		wss.close(() => process.exit(eventFileError ? 1 : 0));
++		setTimeout(() => process.exit(eventFileError ? 1 : 0), 1e3).unref();
+@@ -836,1 +898,5 @@ async function runBridge(options) {
+-		writeBridgeMeta("waiting");
++		writeBridgeMeta("waiting");
++		if (eventFileError) {
++			wss.close();
++			return;
++		}
+@@ -907,2 +973,3 @@ async function runBridge(options) {
+-	return {
+-		port: currentBoundPort,
++	if (eventFileError) throw new Error(eventFileMessage);
++	return {
++		port: currentBoundPort,
+@@ -909,3 +976,4 @@ async function runBridge(options) {
+-		close: () => new Promise((resolve) => {
+-			wss.close(() => resolve());
+-		})
++		close: async () => {
++			await flushPendingEventsToDisk();
++			await new Promise((resolve) => wss.close(resolve));
++		}

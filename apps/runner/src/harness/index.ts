@@ -67,7 +67,7 @@ import { browserMcpHub, type BrowserMcpRegistration } from '../browser-mcp-hub.j
 import { ensureAgentDesktop } from '../agent-desktop.js'
 import { ComputerUseError, computerUseApp, computerUseClient } from '../computer-use.js'
 import { CLOUD, HOME } from '../config.js'
-import { localEngineeringTools } from './local-engineering.js'
+import { enterLocalWritingTurn, localEngineeringTools } from './local-engineering.js'
 import { beginLocalGovernance } from './local-governance.js'
 import { teammateDesktopExec, teammateKeyboard } from '../desktop.js'
 import { ThreadCredentials, type CredentialRequester } from '../credentials.js'
@@ -990,7 +990,8 @@ export const agentKey = (spec: ThreadSpec) =>
       spec.side || spec.pass || spec.playbook || isReadOnlyRole(spec.teammate?.instructions))
       ? [{ localBinding: [spec.project?.id, spec.tree?.rootId, !!spec.private,
           !!spec.side, !!spec.pass, !!spec.playbook, isReadOnlyRole(spec.teammate?.instructions),
-          spec.sessionId, spec.teammate?.id, spec.parent?.id] }]
+          spec.sessionId, spec.teammate?.id, spec.parent?.id, !!spec.git,
+          spec.project?.repositories, spec.project?.reviewPolicy] }]
       : []),
     // The thread's own model (picked in its composer), from the next turn on. Left out when none.
     ...(spec.model ? [{ model: spec.model }] : []),
@@ -2337,6 +2338,7 @@ export class HarnessThread {
     | { kind: 'refused'; error: string; model: string | undefined }
   > {
     let governance: ReturnType<typeof beginLocalGovernance>
+    let leaveLocalWriter: (() => void) | undefined
     let governanceError: Error | undefined
     const governedPrompt = (live: Live, text: string) =>
       withToolChanges(live, governance ? governance.note + '\n\n' + text : text)
@@ -2530,8 +2532,10 @@ export class HarnessThread {
       this.spec.teammate.harness === 'antigravity',
     )
     try {
-      if (WINDOWS && !CLOUD && !this.runAs)
+      if (WINDOWS && !CLOUD && !this.runAs) {
         governance = beginLocalGovernance(HOME, this.spec)
+        leaveLocalWriter = enterLocalWritingTurn(this.spec)
+      }
       // Its connector tools changed (an App granted from a ticket the turn waits on, or on the
       // teammate's page between turns), or the thread's effort or model did: the harness stops and
       // resumes with an agent made anew. A new message while a turn is still unfinished
@@ -2869,6 +2873,7 @@ export class HarnessThread {
       await this.drop()
       return { kind: 'done', result: { status: 'failed', error: message } }
     } finally {
+      leaveLocalWriter?.()
       clearTimeout(staleTimer)
       watch.stop()
       if (this.spec.browserProfile?.oneThreadAtATime)

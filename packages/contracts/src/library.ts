@@ -418,9 +418,7 @@ export const MemoryOverview = z.object({
 })
 export type MemoryOverview = z.infer<typeof MemoryOverview>
 
-export const SearchHit = z.object({
-  /** archived_memory: a line that left a memory file, with why. */
-  kind: z.union([DocumentKind, z.literal('archived_memory')]),
+const SearchHitFields = z.object({
   /** Library path, or the memory file's name. */
   path: z.string(),
   /** The library file, the memory file, or the thread of a summary. */
@@ -430,7 +428,17 @@ export const SearchHit = z.object({
   /** Matching text, with matches between « and ». */
   snippet: z.string(),
 })
+export const SearchHit = z.discriminatedUnion('kind', [
+  SearchHitFields.extend({ kind: DocumentKind }),
+  // Multiple archived lines can match alongside their current document.
+  SearchHitFields.extend({ kind: z.literal('archived_memory'), lineId: z.string().min(1) }),
+])
 export type SearchHit = z.infer<typeof SearchHit>
+
+/** Stable across queries and ranking changes. The document ID still identifies the source. */
+export function searchHitId(hit: SearchHit) {
+  return hit.kind === 'archived_memory' ? `archived:${hit.lineId}` : hit.documentId
+}
 
 /** A new line, as a thread writes it. */
 const MemoryText = z.string().trim().min(1).max(1000)

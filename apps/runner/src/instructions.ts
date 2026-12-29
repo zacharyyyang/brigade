@@ -206,7 +206,20 @@ function governanceGuardrails(spec: ThreadSpec) {
     '- **Scope searches to source directories.** Never run recursive grep/find across large artifact, `node_modules`, `.next`, `dist`, or multi-GB output folders.',
   ]
   if (WINDOWS && !CLOUD) {
-    lines.push("本机工程规则（Git v1.1.0，工作树 v1.0.0，适用于所有项目和无项目线程）。先核对原始目标、成员批准的变更与真实权限。禁止绕过受管工具用 Shell、脚本或目录复制改变工作树登记。已有任务复用原工作区，工作树空闲或线程归档都不代表可删除。普通业务不建 Git 仓库。工程优先查原仓、原分支与已登记工作树，返修沿用原候选；仅独立并行开发需要隔离时，使用 local_git_workspace 的受管稀疏检出。检查点只允许已授权路径，不全量暂存，不自行推送、合并、发布、删除目录。每次复审聚焦原标准，超范围发现列作建议。历史临时停点和经验不增加审批门槛。")
+    lines.push("本机工程规则（Git v1.1.0，工作树 v1.1.0，适用于所有项目和无项目线程）。先核对原始目标、成员批准的变更与真实权限。禁止绕过受管工具用 Shell、脚本或目录复制改变工作树登记。已有任务复用原工作区，工作树空闲或线程归档都不代表可删除。普通业务不建 Git 仓库。工程优先查原仓、原分支与已登记工作树，返修沿用原候选；仅独立并行开发需要隔离时，使用 local_git_workspace 的受管稀疏检出。检查点只允许已授权路径，不全量暂存，不自行推送、合并、发布、删除目录。每次复审聚焦原标准，超范围发现列作建议。历史临时停点和经验不增加审批门槛。")
+    lines.push(
+      '区分本地工作树、任务分支提交、远端 PR、独立验收和正式发布评审，不把它们打包开权限工单。只按成员原目标和授权推进。补参数、已有检出、登记范围变化、基线变化、其他线程编辑、保护中的本地改动都属于工程状态。核实、保全并在授权内处理，说明真正阻塞的动作。不要要求成员修改内部登记。',
+      spec.git && !spec.playbook
+        ? '本轮有原生 Git 工具。逐仓核实可用连接和实际操作权限，不能由工具可见推断可写。'
+        : '本轮没有原生 GitHub 检出或正式送审入口。先用现有授权完成本地工作和独立只读验收，不把本地验收称为已向 GitHub 发布评审。',
+      '推送及创建 PR 须有该任务已有授权和可用的目标仓写入能力。原生 GitHub 评审还取决于 Reviewer 自身仓库授权。只在确认具体外部权限缺失、且剩余目标确实需要时，提出该项最小请求，不让成员代为排查本机设置。不得擅自合并或上线。',
+    )
+    if (!readOnly && !spec.side && !spec.playbook && !spec.pass && spec.project && spec.tree && !spec.private) {
+      lines.push(
+        'local_git_workspace 先 list。external 沿用原目录，禁止另建或由此工具提交。managed 用 status 加仓库名读取当前登记和改动，无需重填 scope。available 表示未创建，prepare 需明确本次文件或目录。新范围与旧范围不同时，已合入且干净的受管检出可由 prepare 原位调整，禁止手改登记。仍有本地修改、需要同版设计文档等依赖时，使用 include 加 files 逐个指定已确认的只读依赖。不更换版本，依赖不能提交。prepare 或 include 涉及已有构建、缓存等 Git 忽略目录时，明确传 preserveIgnored=true 由受管工具校验保全并原位归还。禁止自行清理、覆盖或移动受保护文件。原任务限制、明确不提交和业务资料边界始终有效。',
+        '已授权的工程入库在 allowCommit 为真且自测通过时，由 Builder 通过 checkpoint 逐个列出本次已验证文件、提交说明和 verification 验证摘要，仅保存到本地任务分支。无需重复申请例行本地操作。只读、资料、未授权任务不提交。',
+      )
+    }
     if (!readOnly && !spec.side && !spec.playbook && !spec.pass) lines.push("写前版本保护由系统统一处理。普通新文件没有历史可备，不为临时脚本、验收副本建立首版或多级备份链。修改现有文件，尤其用 Shell、脚本或补丁写入时，先调用 local_write_baseline，传入实际受影响的文件绝对路径，按返回的 Git 基线或唯一原版记录继续。同一来源同一版本只存一次。不要自写备份脚本或用复制命令重复做写前保护。业务明确要求的归档和冻结证据按原约定保留，与写前保护分开。保护失败如实报告，仅停止受影响写入，其他已授权工作照常。")
   }
   if (readOnly) {
@@ -1604,9 +1617,9 @@ const code = (spec: ThreadSpec) =>
   [
     '## Code',
     `Check out repos with \`checkout_repository\` (branch \`${threadBranch(spec)}\`; read its AGENTS.md/CLAUDE.md/README and repo skills). ` +
-      'If a repo is unreachable, open an `open_ticket` (`access`, `kind: "connection"`, `app: { kind: "github", scope, repository: "owner/name" }`). ' +
+      'Only for a confirmed missing GitHub grant required for an authorized operation, open an `open_ticket` (`access`, `kind: "connection"`, `app: { kind: "github", scope, repository: "owner/name" }`). ' +
       'Mentions: `@[owner/name](repository:owner/name)`.',
-    'Commit and push with `git push -u origin HEAD` (only `brigade/` branches can be pushed; use GitHub tools, not `gh`, for PRs; new tags only on commits already on the default branch when asked, never move/delete existing tags). Unpushed tracked commits back up to `brigade/wip/...` when quiet (uncommitted new files are not backed up).',
+    'When authorized for this task, commit and push with `git push -u origin HEAD` (only `brigade/` branches can be pushed; use GitHub tools, not `gh`, for PRs; new tags only on commits already on the default branch when asked, never move/delete existing tags). Unpushed tracked commits back up to `brigade/wip/...` when quiet (uncommitted new files are not backed up).',
     reviews(spec),
   ]
     .filter(Boolean)
