@@ -69,6 +69,7 @@ import { ComputerUseError, computerUseApp, computerUseClient } from '../computer
 import { CLOUD, HOME } from '../config.js'
 import { enterLocalWritingTurn, localEngineeringTools } from './local-engineering.js'
 import { beginLocalGovernance } from './local-governance.js'
+import { isolatedReviewer, reviewTurnNote } from './local-review.js'
 import { teammateDesktopExec, teammateKeyboard } from '../desktop.js'
 import { ThreadCredentials, type CredentialRequester } from '../credentials.js'
 import {
@@ -624,6 +625,7 @@ function createAgent(
                     ? ['local_write_baseline', 'local_git_workspace']
                     : []),
                   ...(localTools.local_create_approved_file ? ['local_create_approved_file'] : []),
+                  ...(localTools.local_revise_approved_file ? ['local_revise_approved_file'] : []),
                   // A project chat's lead uses these in nearly every turn.
                   ...(spec.chat
                     ? [
@@ -1028,6 +1030,7 @@ export const agentKey = (spec: ThreadSpec) =>
       spec.side || spec.pass || spec.playbook || isReadOnlyRole(spec.teammate?.instructions))
       ? [{ localBinding: [spec.project?.id, spec.tree?.rootId, !!spec.private,
           !!spec.side, !!spec.pass, !!spec.playbook, isReadOnlyRole(spec.teammate?.instructions),
+          isolatedReviewer(spec),
           spec.sessionId, spec.teammate?.id, spec.parent?.id, !!spec.git,
           spec.project?.repositories, spec.project?.reviewPolicy] }]
       : []),
@@ -2388,8 +2391,12 @@ export class HarnessThread {
     let governance: ReturnType<typeof beginLocalGovernance>
     let leaveLocalWriter: (() => void) | undefined
     let governanceError: Error | undefined
-    const governedPrompt = (live: Live, text: string) =>
-      withToolChanges(live, governance ? governance.note + '\n\n' + text : text)
+    // Restored conversations may still contain the previous blanket ban on test artifacts.
+    const governedPrompt = (live: Live, text: string) => {
+      const review = !this.runAs && reviewTurnNote(this.spec)
+      const note = [governance?.note, review].filter(Boolean).join('\n\n')
+      return withToolChanges(live, note ? note + '\n\n' + text : text)
+    }
     let attached: Live | undefined
     // A turn before this one waits on nothing now; a turn handed over goes on waiting (attach).
     this.waitingSince = undefined

@@ -225,7 +225,8 @@ test('a page jumped to starts at its message and ends about a page on', { skip }
 })
 
 test('a page jumped to stops where the dashboard has the thread already', { skip }, async () => {
-  const until = messages[4]!
+  // Less than a page past messages[1] at THREAD_PAGE_EVENTS: no message starts before `until`.
+  const until = messages[3]!
   assert.equal(await pageEnd(sessionId, messages[1]!, until), until)
   // Near the end, with no message a page on: up to `until`.
   const last = TURNS * TURN + 1

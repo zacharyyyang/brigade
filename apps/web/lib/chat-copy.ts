@@ -7,6 +7,7 @@ export type ChatCopyTarget = {
 }
 
 export const copyLabels = {
+  open: 'Open in default browser',
   link: 'Copy link address',
   text: 'Copy link text',
   path: 'Copy file path',
@@ -16,8 +17,14 @@ export const copyLabels = {
 
 export type CopyAction = { kind: keyof typeof copyLabels; value: string }
 
-/** A file's working path belongs on the clipboard, never the attachment download URL. */
-export function chatCopyActions({ href, label, path, image, selection }: ChatCopyTarget) {
+/**
+ * A file's working path belongs on the clipboard, never the attachment download URL.
+ * origin: this page's own, when a link back to it should not offer the default browser.
+ */
+export function chatCopyActions(
+  { href, label, path, image, selection }: ChatCopyTarget,
+  origin?: string,
+) {
   const actions: CopyAction[] = []
   if (selection) actions.push({ kind: 'selection', value: selection })
   if (image) actions.push({ kind: 'image', value: image })
@@ -29,6 +36,15 @@ export function chatCopyActions({ href, label, path, image, selection }: ChatCop
     !url.username &&
     !url.password &&
     !path
+  // A web link opens in the default browser; a mailto: link has no browser page to open, and a
+  // link back to the dashboard is already open here.
+  if (
+    link &&
+    url &&
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
+    (!origin || url.origin !== origin)
+  )
+    actions.push({ kind: 'open', value: url.href })
   if (link) actions.push({ kind: 'link', value: url.href })
   if ((link || path) && label) actions.push({ kind: 'text', value: label })
   return actions

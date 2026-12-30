@@ -18,7 +18,7 @@ index 8cd1ef29..f9655342 100644
  import { fileURLToPath } from "node:url";
  import { spawn } from "node:child_process";
  import { isDeepStrictEqual } from "node:util";
-@@ -268,6 +271,55 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
+@@ -268,6 +271,67 @@ const ENV_TRUTHY = /* @__PURE__ */ new Set([
  	"on"
  ]);
  const WS_OPEN = 1;
@@ -55,20 +55,32 @@ index 8cd1ef29..f9655342 100644
 +		forward(value);
 +	};
 +}
++const BRIDGE_META_RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
++const BRIDGE_META_RETRIES = 12;
++const BRIDGE_META_RETRY_MS = 15;
++// Windows refuses to replace a file another process has open, and the host polls
++// bridge-meta.json while the bridge starts: a sharing violation is retried briefly.
 +function publishBridgeMeta(path, meta) {
 +	// Status changes are infrequent. Finish each one before the next transition.
 +	const next = path + "." + meta.pid + ".new";
-+	const fd = bridgeStateFs.openSync(next, "wx", 0o600);
-+	try {
++	const pause = new Int32Array(new SharedArrayBuffer(4));
++	for (let attempt = 0; ; attempt++) {
 +		try {
-+			bridgeStateFs.writeFileSync(fd, JSON.stringify(meta));
-+		} finally {
-+			bridgeStateFs.closeSync(fd);
++			const fd = bridgeStateFs.openSync(next, "wx", 0o600);
++			try {
++				bridgeStateFs.writeFileSync(fd, JSON.stringify(meta));
++			} finally {
++				bridgeStateFs.closeSync(fd);
++			}
++			bridgeStateFs.renameSync(next, path);
++			return;
++		} catch (error) {
++			try {
++				bridgeStateFs.unlinkSync(next);
++			} catch {}
++			if (attempt >= BRIDGE_META_RETRIES || !BRIDGE_META_RETRY_CODES.has(error?.code)) throw error;
++			Atomics.wait(pause, 0, 0, BRIDGE_META_RETRY_MS);
 +		}
-+		bridgeStateFs.renameSync(next, path);
-+	} catch (error) {
-+		bridgeStateFs.unlinkSync(next);
-+		throw error;
 +	}
 +}
  async function runBridge(options) {

@@ -7,7 +7,8 @@ import { z } from 'zod'
 import type { ThreadSpec } from '@brigade/contracts'
 import { isReadOnlyRole } from './claude-settings.js'
 import { protectBeforeWrite } from './write-protection.js'
-import { approvedFileTool } from './approved-file.js'
+import { approvedFileTool, approvedRevisionTool } from './approved-file.js'
+import { isolatedReviewer, reviewWorkspaceTool } from './local-review.js'
 import { rootRepositories } from './local-governance.js'
 import {
   commitLocalWorktree,
@@ -203,6 +204,7 @@ export function localEngineeringTools(
   home: string,
   cwd: string,
 ): Record<string, Tool> {
+  if (isolatedReviewer(spec)) return { local_review_workspace: reviewWorkspaceTool(spec) }
   if (spec.pass || spec.playbook || spec.side || isReadOnlyRole(spec.teammate.instructions))
     return {}
   const out: Record<string, Tool> = {
@@ -232,8 +234,14 @@ export function localEngineeringTools(
   const project = spec.project?.id
   const root = spec.tree?.rootId
   if (!project || !root || spec.private) return out
-  const creation = approvedFileTool(spec, home)
+  const access = {
+    granted: () => canCheckpointAsBuilder(home, spec.teammate.id),
+    exclusive: () => exclusive(root),
+  }
+  const creation = approvedFileTool(spec, home, access)
   if (creation) out.local_create_approved_file = creation
+  const revision = approvedRevisionTool(spec, home, access)
+  if (revision) out.local_revise_approved_file = revision
   out.local_git_workspace = tool({
     description:
       'Local Git only. List shows external (reuse original task checkout), managed (registered) or available. Status needs only name and reads the verified current scope. Prepare takes name and the authorized scope, refreshing a clean integrated tree for a new scope. Use include with exact files for same-revision read-only dependencies, preserving existing edits. For prepare or include with existing ignored output directories set preserveIgnored=true to preserve and verify them. Never manually remove outputs. Scope changes and busy checkouts are not permission failures. Checkpoint only authorized, tested files with a verification summary. No network, PR, merge or release.',

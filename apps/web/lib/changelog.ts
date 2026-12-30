@@ -29,8 +29,42 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2026-12-30',
+    version: '0.11.7',
+    title: 'Protected record corrections and author drafts on Windows',
+    summary:
+      'Original Builders can apply a verified correction to their own uncommitted record once. Writers can create named drafts in their assigned folder. Review tests run separately, and a busy bridge state file no longer prevents a turn from starting.',
+    sections: [
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'Verified corrections for an existing batch record',
+            text: 'The original Builder can inspect and apply an approved redaction and line wraps once. The record, checkout and protected original must match before replacement.',
+          },
+          {
+            title: 'New files for the original author (0.11.6)',
+            text: 'A writer can create each approved draft, fact card and verification file once in the assigned folder. Existing files, settings, other tasks and review permissions are unchanged.',
+          },
+          {
+            title: 'Single-file Builder authorization on Windows (0.11.5)',
+            text: 'The assigned Builder can create a new release record once, in the approved checkout at the approved revision. The local configuration and all other files remain protected.',
+          },
+          {
+            title: 'Isolated review tests on Windows (0.11.4)',
+            text: 'An assigned engineering reviewer can write independent tests, fixtures and evidence in a fresh local directory while leaving the candidate and its original tests untouched. Other read-only roles keep their existing limits.',
+          },
+          {
+            title: 'Bridge state on Windows (0.11.3)',
+            text: 'On Windows the runtime bridge could not replace its state file while another process had it open, and the turn failed before starting (Could not persist bridge state (EPERM)). It now retries the replace briefly and still reports an error if it cannot.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-29',
-    version: '0.11.0',
+    version: '0.11.2',
     title: 'Opus 5.6, Sonnet 5.6 and retries that survive a restart',
     summary:
       'Claude Code teammates can run Opus 5.6 and Sonnet 5.6. A failed turn waiting to be tried again keeps its retry when its computer restarts, and more threads that could not start now recover on their own. An error that a retry fixed folds into one line, and a teammate following another thread stops after the update it was waiting for.',
@@ -67,6 +101,14 @@ export const RELEASES: ChangelogRelease[] = [
             title: 'Rate limits shared by several threads',
             text: 'When several threads on a computer wait out a rate limit on the same AI account, and the provider does not say when it ends, their automatic retries go one at a time instead of all at once. A thread waiting for its turn says so.',
             prs: [1193],
+          },
+          {
+            title: 'Open a link in the default browser',
+            text: 'In Brigade.app, right-clicking a web link in a thread offers Open in default browser beside Copy link address and Copy link text. A link back to the dashboard offers copying only.',
+          },
+          {
+            title: 'Threads open faster',
+            text: 'A thread opens on a smaller latest page (800 events, 12 messages) and the dashboard shares identical requests a page opens with, instead of sending them twice. Long threads whose latest page held several megabytes of tool output open in about half the time.',
           },
           {
             title: 'Files in a reply',

@@ -92,7 +92,7 @@ test('preload shares with readers, a change retires the earlier preload', async 
   assert.equal(calls, 2)
 })
 
-test('only identical list GETs share, not other queries, approvals, thread detail or writes', async () => {
+test('identical GETs share their flight, while different queries and writes do not', async () => {
   let calls = 0
   globalThis.fetch = async () => Response.json([++calls])
   const get = (path: string) => answerOf(path)
@@ -110,8 +110,10 @@ test('only identical list GETs share, not other queries, approvals, thread detai
     post(),
     post(),
   ]
-  assert.equal(calls, 10)
-  assert.deepEqual((await Promise.all(requests)).flat(), [1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  // A page opening asks several components for the same data: identical reads share one GET,
+  // not only the thread list. Different queries and writes each go out on their own.
+  assert.equal(calls, 8)
+  assert.deepEqual((await Promise.all(requests)).flat(), [1, 1, 2, 3, 4, 5, 5, 6, 6, 7, 8])
 })
 
 test('leaving a workspace cancels its queued refresh and isolates its preload', async () => {

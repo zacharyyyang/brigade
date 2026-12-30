@@ -943,6 +943,97 @@ async function idle(e: Entry) {
     check(!(await exists(join(e.admin, name))), 'locked or in-progress Git operation')
 }
 
+// A registered untracked record may be created, or revised under a separate operator grant.
+// The worktree lock spans both the preflight and the exclusive file operation.
+export async function withRegisteredRecord<T>(
+  ctx: LocalWorktreeContext,
+  request: {
+    path: string
+    head: string
+    registration: string
+    action: 'inspect' | 'create' | 'revise'
+  },
+  run: (recheck: () => Promise<void>) => Promise<T>,
+) {
+  check(ctx.policy.allowCommit && ctx.policy.filesOnly, 'missing Builder grant')
+  return locked(ctx, false, async (e) => {
+    const rel = relative(e.path, request.path).split(sep).join('/')
+    const recheck = async () => {
+      const { head } = await verified(e)
+      await idle(e)
+      await checkRefLocks(e)
+      check(
+        head === request.head &&
+          createHash('sha256').update(e.record).digest('hex') === request.registration,
+        'registration or revision changed',
+      )
+      check(
+        request.path === join(e.path, rel) &&
+          e.paths.includes(rel) &&
+          !guarded(
+            rel.toLowerCase(),
+            e.readOnly.map((p) => p.toLowerCase()),
+          ),
+        'expected one registered writable file',
+      )
+    }
+    const onlyRecord = async () => {
+      const rows = fields(
+        await git(
+          e.path,
+          'status',
+          '--porcelain=v1',
+          '-z',
+          '--no-renames',
+          '--untracked-files=all',
+          '--ignore-submodules=none',
+        ),
+      )
+      check(
+        rows.length === 1 && rows[0] === '?? ' + rel,
+        'expected just the original untracked record',
+      )
+    }
+    const verifyRecord = async () => {
+      await recheck()
+      if (request.action === 'revise') await onlyRecord()
+    }
+    await verifyRecord()
+    if (request.action !== 'revise') {
+      check(!(await exists(request.path)), 'file already exists')
+      check(!(await changes(e, false)).length, 'checkout has pending edits')
+    }
+    const known = fields(await git(e.path, 'ls-files', '--cached', '-z'))
+    check(
+      !guarded(
+        rel.toLowerCase(),
+        known.map((n) => n.toLowerCase()),
+      ),
+      'tracked path',
+    )
+    await checkFilters(e.path, [rel])
+    await checkFilters(e.path, [rel], '--cached')
+    const ignored = await runGit(e.path, ['check-ignore', '--stdin', '-z'], rel + '\0').then(
+      () => true,
+      (error: { code?: number }) => {
+        if (error.code === 1) return false // Git: no matching ignore rule
+        throw error
+      },
+    )
+    check(!ignored, 'ignored path')
+    const result = await run(verifyRecord)
+    await verifyRecord()
+    const rows = await changes(e, false)
+    check(
+      request.action !== 'inspect'
+        ? rows.length === 1 && rows[0] === '?? ' + rel
+        : !rows.length && !(await exists(request.path)),
+      'unexpected change during registered file operation',
+    )
+    return result
+  })
+}
+
 export async function commitLocalWorktree(
   ctx: LocalWorktreeContext,
   request: { paths: readonly string[]; message: string },

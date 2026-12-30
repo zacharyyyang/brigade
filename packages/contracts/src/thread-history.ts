@@ -2,15 +2,19 @@
 // someone scrolls up. What the whole thread needs comes along as context.
 import type { AgentEventType } from './events.js'
 
-/** About how many events a page of a thread holds; a page never splits a turn. */
-export const THREAD_PAGE_EVENTS = 2000
+/**
+ * About how many events a page of a thread holds; a page never splits a turn. The first page
+ * loads with the thread, and tool results can be large (one thread's last 2000 events were
+ * several MB): a smaller page opens faster, and older pages still load as someone scrolls up.
+ */
+export const THREAD_PAGE_EVENTS = 800
 
 /**
  * The most messages a page holds: a thread of many short exchanges would otherwise put
  * hundreds of them on the screen at once, each with its replies, more than a browser draws
  * in reasonable time.
  */
-export const THREAD_PAGE_MESSAGES = 30
+export const THREAD_PAGE_MESSAGES = 12
 
 /** Where a page may start: a member's message or a turn, never inside a reply. */
 export const THREAD_PAGE_STARTS: AgentEventType[] = ['message.user', 'turn.started']

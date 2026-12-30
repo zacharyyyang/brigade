@@ -40,7 +40,7 @@ import type {
 } from '@brigade/contracts'
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 import { API_URL } from './config'
-import { isThreadList, readThreadList, type ListRefresh } from './thread-list-requests'
+import { readThreadList, type ListRefresh } from './thread-list-requests'
 import { listen } from './use-live'
 
 export type { AttachmentInfo } from '@brigade/contracts'
@@ -320,22 +320,24 @@ export const storedFileUrl = (threadId: string, name: string) =>
 const ahead = new Map<string, Promise<unknown>>()
 
 // The complete query, the member/workspace generation and any app window pin belong
-// to a list read. A speculative read and an ordinary reader use the same flight.
+// to a read. A speculative read and an ordinary reader use the same flight.
 function readKey(path: string) {
-  return isThreadList(path) ? JSON.stringify([answersGeneration, pinnedWorkspace(), path]) : path
+  return JSON.stringify([answersGeneration, pinnedWorkspace(), path])
 }
 
 function readPath<T>(path: string, refresh: ListRefresh) {
-  if (!isThreadList(path)) return api<T>(path)
   const key = readKey(path)
   if (refresh) ahead.delete(key)
+  // Every GET shares its flight with identical reads in progress: a page opens with several
+  // components asking for the same data and reads arriving at once. A change heard during it
+  // starts the next flight (readThreadList), so a reload is never served the earlier answer.
   return readThreadList(
     key,
     async () => {
       // A queued read must never run with another workspace's session.
-      if (key !== readKey(path)) throw new DOMException('Thread list scope changed', 'AbortError')
+      if (key !== readKey(path)) throw new DOMException('Workspace changed', 'AbortError')
       const value = await api<T>(path)
-      if (key !== readKey(path)) throw new DOMException('Thread list scope changed', 'AbortError')
+      if (key !== readKey(path)) throw new DOMException('Workspace changed', 'AbortError')
       return value
     },
     refresh,

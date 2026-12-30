@@ -126,7 +126,7 @@ export function beginLocalGovernance(home: string, spec: Context) {
         ? '资料任务。沿用原有交付目录，脚本修改前保护原版，不为资料新建仓库或工作树。'
         : '原任务必须复用已有检出。已核对的仓库为 ' + task.names.join('、') + '。不要另开工作树。'
     const role = readOnly
-      ? '本角色只读，由原项目执行者处理授权内的改动。'
+      ? '对原仓库、候选和业务原件只读，由原项目执行者处理授权内的改动。'
       : '修改旧文件前调用 local_write_baseline。仅改获准路径，不自动提交、推送、合并、发布或回收。'
     return {
       mode: task.mode,

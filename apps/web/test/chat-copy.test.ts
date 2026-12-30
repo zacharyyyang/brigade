@@ -37,11 +37,37 @@ test('preserves an exact selection independently of the URL and its label', () =
   const href = 'https://example.test/a?src=x%20y#section'
   assert.deepEqual(chatCopyActions({ href, label: 'Report', selection: '  part\n' }), [
     { kind: 'selection', value: '  part\n' },
+    { kind: 'open', value: href },
     { kind: 'link', value: href },
     { kind: 'text', value: 'Report' },
   ])
   assert.deepEqual(chatCopyActions({ href: 'mailto:team@example.test' }), [
     { kind: 'link', value: 'mailto:team@example.test' },
+  ])
+})
+
+test('offers to open a web link in the browser, beside copying it', () => {
+  assert.deepEqual(chatCopyActions({ href: 'http://localhost:3002/app', label: 'Preview' }), [
+    { kind: 'open', value: 'http://localhost:3002/app' },
+    { kind: 'link', value: 'http://localhost:3002/app' },
+    { kind: 'text', value: 'Preview' },
+  ])
+  assert.deepEqual(chatCopyActions({ href: 'mailto:team@example.test', label: 'Mail' }), [
+    { kind: 'link', value: 'mailto:team@example.test' },
+    { kind: 'text', value: 'Mail' },
+  ])
+})
+
+test('only links to another site offer the default browser; a link back to the dashboard does not', () => {
+  const origin = 'https://brigade.example'
+  assert.deepEqual(chatCopyActions({ href: 'https://gen-optima.test/preview', label: 'Preview' }, origin), [
+    { kind: 'open', value: 'https://gen-optima.test/preview' },
+    { kind: 'link', value: 'https://gen-optima.test/preview' },
+    { kind: 'text', value: 'Preview' },
+  ])
+  assert.deepEqual(chatCopyActions({ href: `${origin}/app/threads/t1`, label: 'Thread' }, origin), [
+    { kind: 'link', value: `${origin}/app/threads/t1` },
+    { kind: 'text', value: 'Thread' },
   ])
 })
 

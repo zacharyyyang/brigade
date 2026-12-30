@@ -35,6 +35,7 @@ import {
 import { CLOUD } from './config.js'
 import { WINDOWS } from './windows.js'
 import { isReadOnlyRole } from './harness/claude-settings.js'
+import { isolatedReviewer, reviewRule } from './harness/local-review.js'
 import { STAND_IN } from './library.js'
 import {
   memorySection,
@@ -228,7 +229,9 @@ function governanceGuardrails(spec: ThreadSpec) {
     }
     if (!readOnly && !spec.side && !spec.playbook && !spec.pass) lines.push("改现有文件前（含 Shell、脚本、补丁）先用 local_write_baseline 传受影响文件绝对路径，按 Git 基线或唯一原版继续。同源同版只保一次，不自写脚本或复制备份。普通新文件、临时脚本和验收副本不建首版或备份链。业务归档冻结另按约定。保护失败如实报告，仅停受影响写入。")
   }
-  if (readOnly) {
+  if (isolatedReviewer(spec)) {
+    lines.push(reviewRule)
+  } else if (readOnly) {
     lines.push(
       '- [role:read-only] No writes via tools, shell or scripts. No copy-ready implementation scripts. Delegate changes via start_child or message_thread. Independently re-run read-only tests and inspect diffs, headers and files.',
     )

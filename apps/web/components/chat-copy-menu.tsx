@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, FileText, ImageIcon, Link2, TextSelect } from 'lucide-react'
+import { Copy, ExternalLink, FileText, ImageIcon, Link2, TextSelect } from 'lucide-react'
 import { inDesktopApp } from '@/lib/brigade-app'
 import { chatCopyActions, chatCopyTarget, copyLabels, type CopyAction } from '@/lib/chat-copy'
 import { copyImage } from '@/components/image-actions'
@@ -13,7 +13,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-const icons = { link: Link2, text: Copy, path: FileText, image: ImageIcon, selection: TextSelect }
+const icons = {
+  open: ExternalLink,
+  link: Link2,
+  text: Copy,
+  path: FileText,
+  image: ImageIcon,
+  selection: TextSelect,
+}
 
 type Menu = { x: number; y: number; actions: CopyAction[]; trigger: Element | null }
 
@@ -34,7 +41,7 @@ export function ChatCopyMenu({ view }: { view: RefObject<HTMLDivElement | null> 
         return
       const info = chatCopyTarget(target, root)
       if (!inDesktopApp() && (!info.path || info.image || info.selection)) return
-      const actions = chatCopyActions(info)
+      const actions = chatCopyActions(info, window.location.origin)
       if (!actions.length) return
       event.preventDefault()
       const keyboard = event.clientX === 0 && event.clientY === 0
@@ -83,6 +90,13 @@ export function ChatCopyMenu({ view }: { view: RefObject<HTMLDivElement | null> 
     }
   }
 
+  function select({ kind, value }: CopyAction) {
+    // In Brigade.app the dashboard routes a new window's web address to the default browser
+    // (apps/desktop/src/windows.ts: setWindowOpenHandler → route → shell.openExternal).
+    if (kind === 'open') window.open(value, '_blank', 'noopener,noreferrer')
+    else void copy({ kind, value })
+  }
+
   if (!menu && !notice) return null
   return createPortal(
     <>
@@ -116,7 +130,7 @@ export function ChatCopyMenu({ view }: { view: RefObject<HTMLDivElement | null> 
             {menu.actions.map((action) => {
               const Icon = icons[action.kind]
               return (
-                <DropdownMenuItem key={action.kind} onSelect={() => void copy(action)}>
+                <DropdownMenuItem key={action.kind} onSelect={() => select(action)}>
                   <Icon aria-hidden />
                   {copyLabels[action.kind]}
                 </DropdownMenuItem>

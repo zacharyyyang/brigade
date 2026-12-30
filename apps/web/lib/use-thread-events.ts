@@ -45,13 +45,34 @@ let shownGeneration = 0
  */
 export function setThreadsShownScope(scope: string | undefined) {
   if (scope === shownScope) return
-  if (shownScope !== undefined) shownGeneration++
+  if (shownScope !== undefined) {
+    shownGeneration++
+    // A request begun before the person or workspace was known still belongs to the first scope
+    // that comes: only leaving one scope for another drops what is still on its way.
+    pagesInFlight.clear()
+  }
   shownScope = scope
   shownLast.clear()
 }
 
 /** Sends a thread's latest page ahead (lib/api.ts's `preload`), for it to open on. */
 export const preloadThreadEvents = (sessionId: string) => preload(latestPage(sessionId))
+
+/**
+ * A latest page asked for and not yet in. React's dev double-run of the effect, or opening the
+ * thread again while its first request is still going, takes the same request rather than a second.
+ */
+const pagesInFlight = new Map<string, Promise<LatestPage>>()
+
+function latestPageOf(sessionId: string, path: string) {
+  const going = pagesInFlight.get(sessionId)
+  if (going) return going
+  const request = (preloaded<LatestPage>(path) ?? api<LatestPage>(path)).finally(() => {
+    if (pagesInFlight.get(sessionId) === request) pagesInFlight.delete(sessionId)
+  })
+  pagesInFlight.set(sessionId, request)
+  return request
+}
 
 /**
  * Follow a thread live. Opens on its latest page of events, asked for with the
@@ -245,7 +266,7 @@ export function useThreadEvents(
     const kept = shownLast.get(sessionId)
     if (kept) openOn(kept.firstSeq, kept.lastSeq, kept.events, false)
     const path = latestPage(sessionId)
-    void (preloaded<LatestPage>(path) ?? api<LatestPage>(path))
+    void latestPageOf(sessionId, path)
       .then((page) => {
         if (stopped) return
         const events = [...page.context, ...page.events].map((e) => known(e) as SequencedEvent)
