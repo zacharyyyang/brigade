@@ -103,20 +103,19 @@ function fromMember(event: Event, tickets: Ticket[]) {
   const { asks } = ticket.payload as { asks: Ask[] }
   return asks.flatMap((ask) => {
     const reply = answer.replies[ask.id]
+    // Only what the member themselves wrote or picked is quoted as their words. A ticket's
+    // question, option descriptions and approval draft are written by the teammate: replayed
+    // under "成员批准" they read as the member's own instruction (an old draft's limits were
+    // taken for a current one). The title names the approved request; its text stays out.
     if (ask.type === 'approval' && reply?.type === 'approval' && reply.approved)
-      return [{ label: '成员批准', text: ask.title + '\n' + ask.draft }]
+      return [
+        { label: '成员批准', text: ask.title + '（请求草稿由队友撰写，未在此回放）' },
+      ]
     if (ask.type === 'decision' && reply?.type === 'decision') {
       const choice = ask.options?.find((o) => o.id === reply.optionId)
-      if (choice)
-        return [
-          {
-            label: '成员选择',
-            text:
-              ask.question + ' → ' + [choice.label, choice.description].filter(Boolean).join(' '),
-          },
-        ]
+      if (choice) return [{ label: '成员选择', text: choice.label }]
       if (!ask.options?.length && reply.optionId === 'approve')
-        return [{ label: '成员批准', text: ask.question }]
+        return [{ label: '成员批准', text: '批准' }]
     }
     return []
   })

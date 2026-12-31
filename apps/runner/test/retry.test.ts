@@ -593,6 +593,17 @@ test(
   },
 )
 
+test('a stdin file that cannot be opened refuses the run and does not stop the runner', async () => {
+  const { createReadStream } = await import('node:fs')
+  const { run } = await import('../src/repos.js')
+  await assert.rejects(
+    run(process.execPath, ['-e', 'process.stdin.resume()'], {
+      stdin: createReadStream(join(home, 'missing-archive.tar.gz')),
+    }),
+    /could not read its input: ENOENT/,
+  )
+})
+
 const RESTORE_TIMEOUT =
   "Could not put Mark's files for this thread back on this computer, so its turn did not start (Error: tar timed out after 900000ms without input progress)."
 

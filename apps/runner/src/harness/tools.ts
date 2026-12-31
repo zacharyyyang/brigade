@@ -67,6 +67,7 @@ import {
 } from '@brigade/contracts'
 import { ComputerUseError, Line, type RequestOptions } from '../computer-use.js'
 import type { AppInput } from './desktop-tools.js'
+import type { DraftBatch } from './draft-batch.js'
 import type { LibraryOperation, StagedFile } from '../uploads.js'
 import type { Arrivals, Cut } from './arrivals.js'
 import { answerText, errorMessage } from './events.js'
@@ -2110,34 +2111,58 @@ const reworkSchema: JSONSchema7 = {
  */
 export function startedThreadTools(
   call: ScheduleCaller,
-  options: { playbook: boolean; top?: boolean; chat?: boolean },
+  options: {
+    playbook: boolean
+    top?: boolean
+    chat?: boolean
+    draft?: (threadId: string, text: string, batch: DraftBatch) => string
+  },
 ): Record<string, Tool> {
   const message = (description: string, threadId: string) =>
     tool({
       description,
-      inputSchema: jsonSchema<{ threadId: string; text: string; rework?: ReworkPlan; requestIds?: number[] }>({
+      inputSchema: jsonSchema<{ threadId: string; text: string; rework?: ReworkPlan; requestIds?: number[]; draftBatch?: DraftBatch }>({
         type: 'object',
         properties: {
           ...(options.chat ? { requestIds: requestIdsField } : {}),
           threadId: { type: 'string', description: threadId },
           text: { type: 'string', description: 'The message, in Markdown' },
           rework: reworkSchema,
+          ...(options.draft ? {
+            draftBatch: {
+              type: 'object' as const,
+              description: 'For an enrolled author continuing an approved batch of new drafts only. Give the exact new folder name and complete relative file list. No paths outside this assignment, overwrites or helper files. Delivered to the original writer for per-file checks.',
+              additionalProperties: false,
+              required: ['folder', 'files'],
+              properties: {
+                folder: { type: 'string' as const },
+                files: { type: 'array' as const, minItems: 1, maxItems: 32, uniqueItems: true, items: { type: 'string' as const } },
+              },
+            },
+          } : {}),
         },
         required: ['threadId', 'text'],
       }),
-      execute: (input, { toolCallId }) =>
-        call({
+      execute: (input, { toolCallId }) => {
+        let text = input.text
+        if (input.draftBatch !== undefined) {
+          if (!options.draft || options.chat || options.playbook)
+            throw new Error('This thread cannot dispatch an author batch')
+          text = options.draft(input.threadId, text, input.draftBatch)
+        }
+        return call({
           operation: {
             name: 'message_thread',
             threadId: input.threadId,
-            text: input.text,
+            text,
             ...(input.rework !== undefined ? { rework: input.rework } : {}),
             ...(options.chat && input.requestIds ? { requestIds: input.requestIds } : {}),
           },
           toolCallId,
           toolName: 'message_thread',
           input,
-        }),
+        })
+      },
     })
   if (options.playbook || options.chat)
     return {

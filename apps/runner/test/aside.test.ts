@@ -469,3 +469,203 @@ test("a closed turn's set-aside ask says it is still open, and its answer names 
     /answered your question/,
   )
 })
+
+/** Keep the queue still between admitting a reply and starting its turn. */
+async function busyQueue() {
+  const f = await setup()
+  await f.run({ kind: 'prompt', text: 'Set up Hyperdrive' })
+  await f.run({ kind: 'prompt', text: 'Which token is it?' })
+  const { Threads } = await import('../src/threads.js')
+  const received: AgentEvent[] = []
+  const runner = new Threads({
+    concurrency: 1,
+    emit: (_sid: string, e: AgentEvent) => received.push(e),
+  } as unknown as ConstructorParameters<typeof Threads>[0])
+  const seat = { harness: f.thread }
+  const queued: Parameters<HarnessThread['run']>[0][] = []
+  const pt = {
+    running: { teammateId: f.spec.teammate.id },
+    answers: new Map(),
+    waiting: new Map(),
+    harnesses: new Map([[f.spec.teammate.id, seat]]),
+  }
+  Object.assign(runner, {
+    thread: () => pt,
+    harness: () => seat,
+    enqueue: (_s: unknown, entry: Parameters<HarnessThread['run']>[0]) => queued.push(entry),
+  })
+  const send = (requestId: string, done = true) =>
+    runner.handle({
+      type: 'thread.ticket',
+      thread: f.spec,
+      commandId: 'reply-' + requestId,
+      memberId: 'member',
+      requestId,
+      answer: { action: 'answered', replies: { perm: { type: 'action', done } } },
+    })
+  const disk = () => readFile(join(f.dir, 'aside-riley.json'), 'utf8')
+  return { ...f, queued, send, disk, received, seat, pt }
+}
+
+test('an answer accepted while busy survives a runner change before its turn starts', async () => {
+  const f = await busyQueue()
+  let next: Awaited<ReturnType<typeof setup>> | undefined
+  try {
+    await f.send('ticket-1')
+    assert.equal(f.received.filter((e) => e.type === 'ticket.answered').length, 1)
+    assert.equal(f.queued.length, 1)
+    // In this process the queue already has it. The next process has just the state file.
+    assert.deepEqual(await f.thread.answersToGive(), [])
+    next = await setup({ saved: await f.disk() })
+    Object.assign(next.thread, { live: undefined })
+    const pending = await next.thread.answersToGive()
+    assert.equal(pending.length, 1)
+    assert.deepEqual(pending, f.queued)
+    assert.deepEqual(await next.thread.answersToGive(), [])
+    // In the uninterrupted case consumption also happens exactly once.
+    await f.run(f.queued[0]!)
+    assert.deepEqual(completions(f.events), ['waiting', 'idle'])
+    assert.equal(f.heard.filter((v) => v.startsWith('prompt: The person answered')).length, 1)
+    assert.deepEqual(await f.thread.answersToGive(), [])
+    assert.deepEqual(JSON.parse(await f.disk()).later, [])
+  } finally {
+    await f.done()
+    await next?.done()
+  }
+})
+
+test('two deliveries of the same negative reply share the write, event and queue entry', async () => {
+  const f = await busyQueue()
+  try {
+    await Promise.all([f.send('ticket-1', false), f.send('ticket-1', false)])
+    assert.equal(f.queued.length, 1)
+    assert.equal(f.received.filter((e) => e.type === 'ticket.answered').length, 1)
+    const saved = await f.disk()
+    assert.equal(JSON.parse(saved).later[0].answer.answer.replies.perm.done, false)
+    await assert.rejects(async () => {
+      await f.send('ticket-1', true)
+    }, /Conflicting queued reply/)
+    assert.equal(await f.disk(), saved)
+    assert.equal(f.queued.length, 1)
+    assert.equal(f.received.filter((e) => e.type === 'ticket.answered').length, 1)
+  } finally {
+    await f.done()
+  }
+})
+
+test('a failed write neither confirms a reply nor consumes the open ticket', async () => {
+  const f = await busyQueue()
+  try {
+    const before = await f.disk()
+    const save = (f.thread as unknown as { persist: () => Promise<void> }).persist
+    Object.assign(f.thread, {
+      persist: async () => {
+        throw new Error('saving reply failed')
+      },
+    })
+    await assert.rejects(async () => {
+      await f.send('ticket-1')
+    }, /saving reply failed/)
+    assert.equal(f.received.length, 0)
+    assert.equal(f.queued.length, 0)
+    assert.equal(await f.disk(), before)
+    assert.deepEqual(await f.thread.answersToGive(), [])
+    Object.assign(f.thread, { persist: save })
+    await f.send('ticket-1')
+    assert.equal(f.queued.length, 1)
+    assert.equal(f.received.filter((e) => e.type === 'ticket.answered').length, 1)
+  } finally {
+    await f.done()
+  }
+})
+
+test('an unrelated reply cannot clear or replace the open ticket', async () => {
+  const f = await busyQueue()
+  try {
+    const before = await f.disk()
+    assert.equal(
+      f.thread.reserveQueuedAnswer({
+        kind: 'ticket',
+        requestId: 'another',
+        answer: { action: 'declined', note: 'Not this one' },
+      }),
+      true,
+    )
+    assert.throws(
+      () =>
+        f.thread.reserveQueuedAnswer({
+          kind: 'answer',
+          questionId: 'ticket-1',
+          answer: { action: 'answered', answers: {} },
+        }),
+      /Reply kind does not match/,
+    )
+    assert.equal(await f.disk(), before)
+    assert.deepEqual(await f.thread.answersToGive(), [])
+    assert.deepEqual(completions(f.events), ['waiting'])
+    assert.equal(JSON.parse(before).later.length, 1)
+  } finally {
+    await f.done()
+  }
+})
+
+test('a reply received before the first read of state preserves another open ticket', async () => {
+  const f = await busyQueue()
+  let cold: Awaited<ReturnType<typeof setup>> | undefined
+  let restart: Awaited<ReturnType<typeof setup>> | undefined
+  try {
+    const saved = JSON.parse(await f.disk())
+    const other = { toolCallId: 'question-2', toolName: 'ask_user', input: { questions: [] } }
+    saved.later.push(other)
+    cold = await setup({ saved: JSON.stringify(saved) })
+    Object.assign(cold.thread, { live: undefined })
+    Object.assign(f.seat, { harness: cold.thread })
+    f.pt.harnesses.clear()
+    await f.send('ticket-1')
+    assert.equal(f.queued.length, 1)
+    const text = await readFile(join(cold.dir, 'aside-riley.json'), 'utf8')
+    const both = JSON.parse(text)
+    assert.deepEqual(both.later[1], other)
+    assert.deepEqual(both.later[0].answer, f.queued[0])
+    restart = await setup({ saved: text })
+    Object.assign(restart.thread, { live: undefined })
+    assert.deepEqual(await restart.thread.answersToGive(), f.queued)
+    assert.deepEqual(await restart.thread.answersToGive(), [])
+    const question = {
+      kind: 'answer' as const,
+      questionId: 'question-2',
+      answer: {
+        action: 'answered' as const,
+        answers: { tone: { optionIds: [], freeform: 'Casual' } },
+      },
+    }
+    assert.equal(await restart.thread.reserveQueuedAnswer(question), true)
+    const again = JSON.parse(await readFile(join(restart.dir, 'aside-riley.json'), 'utf8'))
+    assert.deepEqual(again.later[1].answer, question)
+    assert.deepEqual(again.later[0], both.later[0])
+  } finally {
+    await f.done()
+    await cold?.done()
+    await restart?.done()
+  }
+})
+
+test('an unreadable saved state cannot confirm a cold reply', async () => {
+  const f = await busyQueue()
+  let cold: Awaited<ReturnType<typeof setup>> | undefined
+  try {
+    cold = await setup({ saved: '{incomplete' })
+    Object.assign(cold.thread, { live: undefined })
+    Object.assign(f.seat, { harness: cold.thread })
+    f.pt.harnesses.clear()
+    await assert.rejects(async () => {
+      await f.send('ticket-1')
+    }, SyntaxError)
+    assert.equal(f.received.length, 0)
+    assert.equal(f.queued.length, 0)
+    assert.equal(await readFile(join(cold.dir, 'aside-riley.json'), 'utf8'), '{incomplete')
+  } finally {
+    await f.done()
+    await cold?.done()
+  }
+})

@@ -6,15 +6,15 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   writeFileSync,
 } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { jsonSchema, tool, type Tool } from 'ai'
 import { z } from 'zod'
-import type { ThreadSpec } from '@brigade/contracts'
-import { isReadOnlyRole } from './claude-settings.js'
+import {
+  activeBatch, binding, draftParts, draftReceipt, identity, readDraft, verifyFresh, type Scope,
+} from './draft-batch.js'
 import { beginLocalGovernance, rootRepositories } from './local-governance.js'
 import {
   localRepositoryCatalog,
@@ -25,18 +25,6 @@ import { protectBeforeWrite } from './write-protection.js'
 
 // A local operator can authorize one named new source file in an existing, attested
 // task folder. This is a separate Runner capability. CLI config denials never change.
-type Scope = Pick<
-  ThreadSpec,
-  | 'sessionId'
-  | 'parent'
-  | 'tree'
-  | 'teammate'
-  | 'project'
-  | 'private'
-  | 'pass'
-  | 'side'
-  | 'playbook'
->
 const sha = (v: string | Buffer) => createHash('sha256').update(v).digest('hex')
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
 const permission = z
@@ -62,32 +50,6 @@ const canonical = (s: string) => (process.platform === 'win32' ? s.toLowerCase()
 
 function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('File creation denied')
-}
-
-function binding(spec: Scope) {
-  const root = spec.tree?.rootId
-  if (
-    !root ||
-    !spec.project?.id ||
-    !spec.sessionId ||
-    spec.parent?.id !== root ||
-    !spec.teammate.id ||
-    spec.teammate.harness !== 'claude_code' ||
-    spec.private ||
-    spec.side ||
-    spec.playbook ||
-    spec.pass ||
-    isReadOnlyRole(spec.teammate.instructions)
-  )
-    return
-  return sha(JSON.stringify([spec.project.id, root, spec.sessionId, spec.teammate.id]))
-}
-
-function identity(path: string, directory: boolean) {
-  const st = lstatSync(path, { bigint: true })
-  check(!st.isSymbolicLink() && canonical(realpathSync.native(path)) === canonical(path))
-  check(directory ? st.isDirectory() : st.isFile() && st.nlink === 1n)
-  return sha([canonical(path), st.dev, st.ino, st.birthtimeNs].join('|'))
 }
 
 function authorize(home: string, spec: Scope, key: string, path: string) {
@@ -272,34 +234,7 @@ async function managedDocument(
   )
 }
 
-// A writer has no ambient access to settings or other sessions. The local
-// operator pins the batch, its original helper pair and every new document.
-const draftPermission = z
-  .object({
-    version: z.literal(3),
-    binding: digest,
-    task: digest,
-    witness: digest,
-    registration: digest,
-    expires: z.number().int().positive(),
-    entries: z
-      .array(z.object({ target: digest, folder: digest }).strict())
-      .min(1)
-      .max(32),
-  })
-  .strict()
-
 const present = (path: string) => !!lstatSync(path, { throwIfNoEntry: false })
-const draftReceipt = (file: string, target: string) => file + '.' + target + '.used'
-
-function readDraft(file: string, home: string, key: string) {
-  identity(home, true)
-  identity(dirname(file), true)
-  identity(file, false)
-  const g = draftPermission.parse(JSON.parse(readFileSync(file, 'utf8')))
-  check(g.binding === key && new Set(g.entries.map((e) => e.target)).size === g.entries.length)
-  return g
-}
 
 async function draftDocument(
   spec: Scope,
@@ -310,31 +245,7 @@ async function draftDocument(
   stage: (name: string) => void,
 ) {
   const path = op.file_path
-  check(isAbsolute(home) && resolve(home) === home && isAbsolute(path))
-  if (process.platform === 'win32') check(/^C:\\/i.test(home))
-  const parts = relative(home, path).split(sep)
-  const leaf = parts.at(-1)!
-  check(parts.length >= 7 && parts.length <= 9 && join(home, ...parts) === path)
-  check(
-    parts[0] === 'teammates' &&
-      parts[1] === spec.teammate.id &&
-      parts[2] === 'threads' &&
-      parts[3] === spec.sessionId &&
-      parts[4] === 'work',
-  )
-  check(parts.slice(0, -1).every((v) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(v)))
-  check(parts.every((v) => !/^(con|aux|prn|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(v)))
-  check(
-    /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}\.(?:md|csv)$/.test(leaf) ||
-      (parts.length === 7 &&
-        (leaf === 'manifest.sha256' ||
-          /^[a-zA-Z][a-zA-Z0-9_-]{0,100}-[a-z]{2}-\d{2}\.(?:yaml|json)$/.test(leaf))),
-  )
-  check(
-    !/^(?:agents|claude|gemini|instructions|settings|config|skills?|mcp|memory|system|policy|rules|secrets?|credentials|auth)(?:[._-]|$)/i.test(
-      leaf,
-    ),
-  )
+  const { parts, leaf } = draftParts(home, spec, path)
   const task = join(home, ...parts.slice(0, 6))
   const target = sha(canonical(path))
   const receipt = draftReceipt(file, target)
@@ -364,19 +275,23 @@ async function draftDocument(
       identity(parent, true)
     }
     check(identity(task, true) === grant.task && identity(parent, true) === entry.folder)
-    const build = join(task, '_build')
-    const folderId = identity(build, true)
-    const files = readdirSync(build).sort()
-    check(
-      files.length === 2 &&
-        files.some((f) => f.endsWith('.py')) &&
-        files.some((f) => f.endsWith('.json')),
-    )
-    const original = files.map((f) => {
-      const helper = join(build, f)
-      return [identity(helper, false), sha(readFileSync(helper))]
-    })
-    check(sha(JSON.stringify([folderId, original])) === grant.witness)
+    if (grant.version === 5) {
+      verifyFresh(home, spec, grant, path)
+    } else {
+      const build = join(task, '_build')
+      const folderId = identity(build, true)
+      const files = readdirSync(build).sort()
+      check(
+        files.length === 2 &&
+          files.some((f) => f.endsWith('.py')) &&
+          files.some((f) => f.endsWith('.json')),
+      )
+      const original = files.map((f) => {
+        const helper = join(build, f)
+        return [identity(helper, false), sha(readFileSync(helper))]
+      })
+      check(sha(JSON.stringify([folderId, original])) === grant.witness)
+    }
     if (!consumed) check(!present(receipt))
     else {
       identity(receipt, false)
@@ -420,7 +335,8 @@ export function approvedFileTool(
   const document = join(home, 'local-file-grants', key + '.worktree.json')
   const managed = !!lstatSync(document, { throwIfNoEntry: false })
   const source = !!lstatSync(grant, { throwIfNoEntry: false })
-  const draft = join(home, 'local-file-grants', key + '.draft.json')
+  const current = activeBatch(home, spec)
+  const draft = current === undefined ? join(home, 'local-file-grants', key + '.draft.json') : current
   const writing = present(draft)
   if (Number(managed) + Number(source) + Number(writing) !== 1) return
   if (writing) {
@@ -459,7 +375,10 @@ export function approvedFileTool(
         const stage = (name: string) => {
           step = name
         }
-        if (writing) return await draftDocument(spec, home, key, draft, op, stage)
+        if (writing) {
+          check(activeBatch(home, spec) === current)
+          return await draftDocument(spec, home, key, draft, op, stage)
+        }
         check(!present(draft))
         if (managed) {
           check(access)

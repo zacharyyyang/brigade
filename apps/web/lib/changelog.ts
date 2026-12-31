@@ -29,15 +29,57 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
-    slug: '2026-12-30',
-    version: '0.11.7',
-    title: 'Protected record corrections and author drafts on Windows',
+    slug: '2026-12-31',
+    version: '0.11.12',
+    title: 'Scoped writing assignments and background review on Windows',
     summary:
-      'Original Builders can apply a verified correction to their own uncommitted record once. Writers can create named drafts in their assigned folder. Review tests run separately, and a busy bridge state file no longer prevents a turn from starting.',
+      'Enrolled writers can receive a fresh batch of named files in their own task. Background checks distinguish document focus from tab and window changes.',
     sections: [
       {
         heading: 'Fixes',
         items: [
+          {
+            title: 'Start an approved draft batch in an empty folder',
+            text: 'The original writer can inspect and create each named document once. Existing files, earlier receipts, and protected settings stay in place.',
+          },
+          {
+            title: 'Keep the runner package self-contained on Windows',
+            text: 'The workspace package link resolves to the installed runner. Windows package checks reject other links to build directories.',
+          },
+          {
+            title: 'Review a background page without selecting it',
+            text: 'Reviewers record page focus, visibility, selected tabs and the foreground window separately. Explicit acceptance conditions still apply.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: '2026-12-30',
+    version: '0.11.11',
+    title: 'Queued replies, protected records and author drafts on Windows',
+    summary:
+      'Replies received during a busy turn now survive a runner handover. Original Builders can apply a verified correction to their own uncommitted record once. Writers can create named drafts in their assigned folder. Review tests run separately, and a busy bridge state file no longer prevents a turn from starting.',
+    sections: [
+      {
+        heading: 'Fixes',
+        items: [
+          {
+            title: 'A library save naming a missing file no longer stops the runner (0.11.9)',
+            text: 'Saving a file that is not on this computer now fails that call with the read error. Before, the failed read could end the runner process and every turn it was running.',
+          },
+          {
+            title: 'A folder restore that cannot read its archive fails its turn, not the runner (0.11.10)',
+            text: 'When the archive or backup file cannot be opened to put a folder back, the restore now fails with the read error. Before, the failed read could end the runner process.',
+          },
+          {
+            title: 'Review scope quotes the member, not the teammate’s drafts (0.11.11)',
+            text: 'A past approval or choice is now quoted by the request title and the chosen option only. The question and draft a teammate wrote are not replayed as the member’s own words, so an old limit inside a draft is not taken for a current instruction.',
+          },
+          {
+            title: 'Keep queued replies across a runner handover',
+            text: 'A reply to a pending ticket or question is saved with the original request before the runner acknowledges it. A replacement runner can pick it up once without leaving the thread marked as waiting for you.',
+          },
           {
             title: 'Verified corrections for an existing batch record',
             text: 'The original Builder can inspect and apply an approved redaction and line wraps once. The record, checkout and protected original must match before replacement.',

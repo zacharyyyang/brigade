@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { createReadStream, existsSync } from 'node:fs'
 import { access, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -289,6 +290,25 @@ test('staging refuses a stream past its limit and leaves nothing behind', async 
     /Files saved to the library can be up to 0 MB/,
   )
   assert.deepEqual(await readdir(join(home, 'staging')), [])
+})
+
+test('a file stream is made once the staging folder exists, so a missing file rejects the save and not the runner', async () => {
+  // A read stream emits 'error' on a later turn: made before the folder was awaited, its
+  // ENOENT had no listener and stopped the whole runner (a save_to_library of a missing file).
+  let madeIn: string | undefined
+  await assert.rejects(
+    stageStream(
+      () => {
+        madeIn = join(home, 'staging')
+        return createReadStream(join(home, 'missing.csv'))
+      },
+      1024,
+      'Files saved to the library',
+    ),
+    /ENOENT/,
+  )
+  assert.ok(madeIn && existsSync(madeIn), 'the staging folder was ready when the stream was made')
+  assert.deepEqual(await readdir(join(home, 'staging')), [], 'nothing was staged')
 })
 
 test('propose_skill uploads its text files and the proposal names them by SHA-256', async () => {

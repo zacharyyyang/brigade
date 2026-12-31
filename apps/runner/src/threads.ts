@@ -755,9 +755,10 @@ export class Threads {
         : {}
     const projectInputId = spec.chat ? command.commandId : undefined
     if (projectInputId && thread.projectInputs?.has(projectInputId)) return
+    let answered: AgentEvent | undefined
     if (command.type === 'thread.answer') {
       input = { kind: 'answer', questionId: command.questionId, answer: command.answer }
-      this.options.emit(spec.sessionId, {
+      answered = {
         at,
         type: 'question.answered',
         ...(projectInputId ? { projectInputId } : {}),
@@ -766,10 +767,10 @@ export class Threads {
         answer: command.answer,
         memberId: command.memberId,
         ...kept(input),
-      })
+      }
     } else if (command.type === 'thread.ticket') {
       input = { kind: 'ticket', requestId: command.requestId, answer: command.answer }
-      this.options.emit(spec.sessionId, {
+      answered = {
         at,
         type: 'ticket.answered',
         ...(projectInputId ? { projectInputId } : {}),
@@ -778,7 +779,7 @@ export class Threads {
         answer: command.answer,
         memberId: command.memberId,
         ...kept(input),
-      })
+      }
     } else {
       // A decision on an approval no turn here waits on (one made twice) changes nothing: the
       // thread does not show it, nor go back to running for it.
@@ -804,8 +805,22 @@ export class Threads {
         ...(command.reason ? { reason: command.reason } : {}),
       }
     }
-    thread.answers.set(spec.teammate.id, (thread.answers.get(spec.teammate.id) ?? 0) + 1)
-    this.enqueue(spec, input, undefined, undefined, false, projectInputId)
+    const admit = () => {
+      if (answered) this.options.emit(spec.sessionId, answered)
+      thread.answers.set(spec.teammate.id, (thread.answers.get(spec.teammate.id) ?? 0) + 1)
+      this.enqueue(spec, input, undefined, undefined, false, projectInputId)
+    }
+    if (input.kind === 'answer' || input.kind === 'ticket') {
+      const fresh = this.harness(thread, spec).harness.reserveQueuedAnswer(
+        projectInputId ? { ...input, projectInputId } : input,
+      )
+      if (typeof fresh !== 'boolean')
+        return fresh.then((ready) => {
+          if (ready) admit()
+        })
+      if (!fresh) return
+    }
+    admit()
   }
 
   /**

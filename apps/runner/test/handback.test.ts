@@ -35,7 +35,7 @@ function setup(sessionId: string, outcomes: Outcome[]) {
   const prompts: string[] = []
   const threads = new Threads({
     concurrency: 2,
-    emit: (_, event) => events.push(event),
+    emit: (_: string, event: AgentEvent) => events.push(event),
     folders: {
       arrive: async () => undefined,
       ready: async () => undefined,
@@ -65,6 +65,7 @@ function setup(sessionId: string, outcomes: Outcome[]) {
     holdsMessages: async () => false,
     decidesNothing: () => false,
     awaitsApproval: async () => true,
+    reserveQueuedAnswer: () => true,
     holdsAnswer: () => false,
     keepsAnswer: async () => false,
     answersToGive: async () => [],

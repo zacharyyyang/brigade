@@ -38,11 +38,18 @@ export function isolatedReviewer(spec: ReviewSpec) {
   return t.instructions?.split(/\r?\n/).some((line) => line.trim() === marker) === true
 }
 
+export const backgroundReview =
+  '网页验收用主 Edge 桥接的受管后台页。禁止主动激活页面、切换用户标签或抢占系统窗口。' +
+  '分开记录文档焦点 document.hasFocus()、页面可见性、各窗口选中标签和系统前台窗口。后台可信输入也可能让文档获焦。' +
+  '仅内部获焦不能认定抢前台，不据此要求用户激活页面或自行追加全程失焦条件。用户明确限定的独立验收条件照常执行。' +
+  '前台有变动或证据不足时按实记录，不能推断原因或虚报通过。'
+
 export const reviewRule =
-  '[role:read-only] 工程复验规则 1.0。只读保护仓库、候选、原测试、业务资料、历史证据和设置。禁止新增需求、改变验收标准、代写实现或提交。' +
+  '[role:read-only] 工程复验规则 1.1。只读保护仓库、候选、原测试、业务资料、历史证据和设置。禁止新增需求、改变验收标准、代写实现或提交。' +
   '在原任务允许的独立验收中，使用 local_review_workspace 获取全新 C 盘目录，仅在其中编写独立测试、合成夹具、生成测试临时文件及保存脱敏证据，可用本机命令，无需另请示。' +
   '测试只读原件，所有输出均隔离。调用 python -B -m pytest -p no:cacheprovider、独占且不存在的 --basetemp 子目录，并把进程 TEMP、TMP、TMPDIR 指向本次目录。' +
-  '不得写 E 盘、接触生产、绕过权限或扩大范围。当前明确禁令优先，别的项目限制不继承。工具不可用、越界或执行失败立即如实报告。报告真实版本、通过、失败、跳过和未选数量，禁止筛掉用例冒充全量。'
+  '不得写 E 盘、接触生产、绕过权限或扩大范围。当前明确禁令优先，别的项目限制不继承。工具不可用、越界或执行失败立即如实报告。报告真实版本、通过、失败、跳过和未选数量，禁止筛掉用例冒充全量。' +
+  backgroundReview
 
 export function reviewTurnNote(spec: ReviewSpec) {
   if (isolatedReviewer(spec)) return reviewRule
@@ -57,7 +64,7 @@ export function reviewTurnNote(spec: ReviewSpec) {
     spec.project &&
     spec.tree
   )
-    return '工程独立验收交原 Reviewer。已配置 local_review_workspace 的工程 Reviewer 可在专用 C 盘目录编写测试、生成测试临时文件、保存证据，无需另开权限单。不得增需求、改标准、改原件、写 E 盘或动生产。遵守当前任务明确限制。'
+    return '工程独立验收交原 Reviewer。已配置 local_review_workspace 的工程 Reviewer 可在专用 C 盘目录编写测试、生成测试临时文件、保存证据，无需另开权限单。不得增需求、改标准、改原件、写 E 盘或动生产。遵守当前任务明确限制。' + backgroundReview
 }
 
 function verifyDirectory(path: string) {

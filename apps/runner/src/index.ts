@@ -682,7 +682,7 @@ async function start() {
       case 'thread.queued':
       case 'thread.retry':
         try {
-          threads.handle(message, (sessionId) => outbox.unacknowledgedFor(sessionId))
+          await threads.handle(message, (sessionId) => outbox.unacknowledgedFor(sessionId))
         } catch (error) {
           connection.send({
             type: 'command.failed',

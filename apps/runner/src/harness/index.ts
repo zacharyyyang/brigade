@@ -43,7 +43,7 @@ import {
   sideChatNote,
 } from '@brigade/contracts'
 import { execFile, spawn } from 'node:child_process'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 import type { ShotResult } from '../design-shot.js'
 import type { WidgetCheckInput, WidgetCheckResult } from '../widget-check.js'
 import { accountDir, accountEnv, accountToken } from '../accounts.js'
@@ -69,6 +69,7 @@ import { ComputerUseError, computerUseApp, computerUseClient } from '../computer
 import { CLOUD, HOME } from '../config.js'
 import { enterLocalWritingTurn, localEngineeringTools } from './local-engineering.js'
 import { beginLocalGovernance } from './local-governance.js'
+import { draftDispatch, draftNote, draftTurnKey, receiveDraft } from './draft-batch.js'
 import { isolatedReviewer, reviewTurnNote } from './local-review.js'
 import { teammateDesktopExec, teammateKeyboard } from '../desktop.js'
 import { ThreadCredentials, type CredentialRequester } from '../credentials.js'
@@ -700,7 +701,12 @@ function createAgent(
         // and writes only in its children (the API refuses them too). The chief starts none at the
         // top either: what it hands over goes in a child thread, which reports back when done.
         ...defer(
-          startedThreadTools(callSchedule, { playbook: !!spec.playbook, top: !chief, chat: !!spec.chat }),
+          startedThreadTools(callSchedule, {
+            playbook: !!spec.playbook,
+            top: !chief,
+            chat: !!spec.chat,
+            draft: localCwd && !spec.chat ? draftDispatch(HOME, spec) : undefined,
+          }),
           'brigade_threads',
           'Start standalone threads and send messages to other threads.',
         ),
@@ -1033,6 +1039,10 @@ export const agentKey = (spec: ThreadSpec) =>
           isolatedReviewer(spec),
           spec.sessionId, spec.teammate?.id, spec.parent?.id, !!spec.git,
           spec.project?.repositories, spec.project?.reviewPolicy] }]
+      : []),
+    // A newly delivered or exhausted local grant changes the tools of a parked writer.
+    ...(WINDOWS && !CLOUD && spec.project && spec.tree && spec.teammate?.id
+      ? [draftTurnKey(HOME, spec)].filter(Boolean)
       : []),
     // The thread's own model (picked in its composer), from the next turn on. Left out when none.
     ...(spec.model ? [{ model: spec.model }] : []),
@@ -1892,6 +1902,47 @@ export class HarnessThread {
   }
 
   /**
+   * An answer to an open, asynchronous ask may wait behind a running turn. Save it
+   * with that ask before reporting it taken. In this process the normal queue owns
+   * it. After handover answersToGive owns it until laterAnswer consumes it.
+   */
+  reserveQueuedAnswer(input: AnswerInput): boolean | Promise<boolean> {
+    if (!this.live && !this.saved)
+      return this.load(true).then(() => this.reserveLoadedAnswer(input))
+    return this.reserveLoadedAnswer(input)
+  }
+
+  private reserveLoadedAnswer(input: AnswerInput): boolean | Promise<boolean> {
+    const id = answerId(input)
+    const call = this.saved?.later?.find((c) => c.toolCallId === id)
+    // A blocking call resumes its original turn through the normal queue.
+    if (!call) return true
+    const name = bareToolName(call.toolName)
+    const matches =
+      input.kind === 'ticket'
+        ? name === OPEN_TICKET_TOOL
+        : name === QUESTION_TOOL || name === ASK_USER_TOOL
+    if (!matches) throw new Error('Reply kind does not match the pending ask')
+    if (call.answer) {
+      if (!isDeepStrictEqual(call.answer, input)) throw new Error('Conflicting queued reply')
+      return this.saving.then(() => {
+        if (!call.answer) throw new Error('The queued reply was not saved')
+        return false
+      })
+    }
+    call.answer = input
+    this.given.add(id)
+    return this.persist().then(
+      () => true,
+      (error: unknown) => {
+        delete call.answer
+        this.given.delete(id)
+        throw error
+      },
+    )
+  }
+
+  /**
    * Keep an answer that comes as a message (laterAnswer) while messages wait on a decision: its
    * ask saved with it, it goes in once that is made (answersToGive). True when kept.
    */
@@ -2394,7 +2445,8 @@ export class HarnessThread {
     // Restored conversations may still contain the previous blanket ban on test artifacts.
     const governedPrompt = (live: Live, text: string) => {
       const review = !this.runAs && reviewTurnNote(this.spec)
-      const note = [governance?.note, review].filter(Boolean).join('\n\n')
+      const writing = WINDOWS && !CLOUD && !this.runAs && draftNote(HOME, this.spec)
+      const note = [governance?.note, review, writing].filter(Boolean).join('\n\n')
       return withToolChanges(live, note ? note + '\n\n' + text : text)
     }
     let attached: Live | undefined
@@ -2592,6 +2644,7 @@ export class HarnessThread {
     try {
       if (WINDOWS && !CLOUD && !this.runAs) {
         governance = beginLocalGovernance(HOME, this.spec)
+        if (input.kind === 'prompt') receiveDraft(HOME, this.spec, input.text)
         leaveLocalWriter = enterLocalWritingTurn(this.spec)
       }
       // Its connector tools changed (an App granted from a ticket the turn waits on, or on the
@@ -3944,9 +3997,12 @@ export class HarnessThread {
     // (0xC0000142), refusing every save to the library. Elsewhere head reads it as the teammate's
     // user, which Node here cannot.
     if (process.platform === 'win32') {
-      const source = createReadStream(resolvePath(this.workDir, file), { end: max })
+      const at = resolvePath(this.workDir, file)
+      // Opened inside stageStream, once its staging folder exists: this stream emits 'error'
+      // on a later turn when the file is missing, and making it before the awaited folder
+      // left that error without a listener (a missing file stopped the whole runner).
       try {
-        return await stageStream(source, max, what)
+        return await stageStream(() => createReadStream(at, { end: max }), max, what)
       } catch (error) {
         throw new Error(`Could not read ${file}: ${errorMessage(error)}`)
       }
@@ -4018,7 +4074,7 @@ export class HarnessThread {
     )
   }
 
-  private async load() {
+  private async load(requireState = false) {
     if (this.saved) return
     const read = await readFile(this.stateFile, 'utf8').then(
       (text) => {
@@ -4028,7 +4084,11 @@ export class HarnessThread {
           ? parsed
           : { accountId: this.spec.account.id, resume: parsed, transcript: [] }
       },
-      () => undefined,
+      (error: unknown) => {
+        // A reply must not be confirmed before the original ask can be checked.
+        if (requireState) throw error
+        return undefined
+      },
     )
     // Loaded meanwhile by another caller (a decision's settleHeld beside a turn): theirs stands,
     // with any change made to it since.

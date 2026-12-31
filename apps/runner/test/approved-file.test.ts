@@ -24,6 +24,9 @@ import {
   runLocalGit,
 } from '../src/harness/local-engineering.js'
 import { localRepositoryCatalog } from '../src/local-worktrees.js'
+import { draftDispatch, draftNote, draftTurnKey, receiveDraft } from '../src/harness/draft-batch.js'
+import { startedThreadTools } from '../src/harness/tools.js'
+import { reviewRule } from '../src/harness/local-review.js'
 import { rootRepositories } from '../src/harness/local-governance.js'
 import { claudeSettingsEnv } from '../src/harness/claude-settings.js'
 
@@ -673,3 +676,332 @@ test(
     assert.equal(await readFile(join(dir, old), 'utf8'), 'stable\n')
   },
 )
+
+async function enrolled(t: TestContext) {
+  const f = await fixture(t)
+  await rename(f.grant, f.grant + '.disabled')
+  const store = dirname(f.grant)
+  const work = join(f.home, 'teammates', 'operator', 'threads', 'worker', 'work')
+  await mkdir(work)
+  const writer = {
+    ...f.spec,
+    tree: { rootId: 'root', level: 1 },
+    teammate: { ...f.spec.teammate, kind: 'teammate', instructions: 'original writer' },
+  } as ThreadSpec
+  const chief = {
+    ...writer,
+    sessionId: 'root',
+    parent: undefined,
+    tree: { rootId: 'root', level: 0 },
+    teammate: { id: 'manager', kind: 'chief', harness: 'codex', instructions: '[role:read-only]' },
+  } as unknown as ThreadSpec
+  const batch = {
+    folder: 'abc-report-06-2026-12-30',
+    files: [
+      'articles/body.md',
+      'catalog/facts/card.md',
+      'items.csv',
+      'checks-au-06.json',
+      'trace-au-06.yaml',
+      'manifest.sha256',
+    ],
+  }
+  const cfg = localRepositoryCatalog.parse(JSON.parse(await readFile(f.catalog, 'utf8')))
+  const route = rootRepositories(cfg, 'root', 'project')
+  const st = lstatSync(work, { bigint: true })
+  const key = sha(JSON.stringify(['project', 'root', 'worker', 'operator']))
+  const policy = join(store, sha(JSON.stringify(['project', 'root'])) + '.writer.json')
+  const record = {
+    version: 1,
+    owner: sha('manager'),
+    author: sha('operator'),
+    thread: sha('worker'),
+    binding: key,
+    workspace: sha([canonical(work), st.dev, st.ino, st.birthtimeNs].join('|')),
+    family: 'abc-report',
+    first: 6,
+    maximum: 6,
+    initial: sha(JSON.stringify([batch.folder, batch.files])),
+    registration: sha(JSON.stringify([route.task, route.entries])),
+  }
+  await writeFile(policy, JSON.stringify(record))
+  const dispatch = draftDispatch(f.home, chief)!
+  const deliver = (text: string) =>
+    receiveDraft(f.home, writer, 'From the parent\n' + text + '\nOriginal task instructions')
+  const prepare = (b = batch) => dispatch('worker', 'Write only the approved items.', b)
+  const get = () => f.get(writer)
+  const paths = batch.files.map((p) => join(work, batch.folder, p))
+  const issue = () => deliver(prepare())
+  const invoke = (op: unknown) =>
+    (get()!.execute as unknown as (v: unknown) => Promise<unknown>)(op)
+  const inspect = (file_path: string) => invoke({ action: 'inspect', file_path })
+  const create = (file_path: string, content: string) =>
+    invoke({ action: 'create', file_path, content })
+  return {
+    ...f,
+    writer,
+    chief,
+    store,
+    key,
+    batch,
+    prepare,
+    deliver,
+    get,
+    issue,
+    paths,
+    policy,
+    record,
+    work,
+    inspect,
+    create,
+  }
+}
+
+test('new drafts use a matched dispatch and refresh the writer tool without a helper pair', async (t) => {
+  const f = await enrolled(t)
+  const before = draftTurnKey(f.home, f.writer)
+  const text = f.prepare()
+  assert.equal(f.get(), undefined)
+  assert.deepEqual(await readdir(f.work), [])
+  assert.equal(f.deliver(text), 6)
+  assert.equal(f.deliver(text), 6)
+  const issued = draftTurnKey(f.home, f.writer)
+  assert.notEqual(issued, before)
+  assert.ok(draftNote(f.home, f.chief)?.includes('draftBatch'))
+  assert.ok(draftNote(f.home, f.writer)?.includes('local_create_approved_file'))
+  const saved = f.get()!.execute as unknown as (v: unknown) => Promise<unknown>
+  for (const p of f.paths) {
+    assert.equal(((await f.inspect(p)) as { status: string }).status, 'authorized-new')
+    assert.ok(!existsSync(p))
+  }
+  const data = ['# One\n', 'card', '\ufeffx,y\r\n', '{"x":1}', 'a: 1\n', sha('x') + '  body.md']
+  for (const [i, p] of f.paths.entries()) {
+    const b = data[i]!
+    const result = (await f.create(p, b)) as { bytes: number; sha256: string }
+    assert.equal(result.bytes, Buffer.byteLength(b))
+    assert.equal(result.sha256, sha(b))
+    assert.equal(await readFile(p, 'utf8'), b)
+  }
+  assert.equal(before, draftTurnKey(f.home, f.writer))
+  assert.equal(f.get(), undefined)
+  assert.throws(() => f.deliver(text))
+  await assert.rejects(saved({ action: 'create', file_path: f.paths[0], content: 'oops' }))
+  assert.equal(await readFile(f.paths[0]!, 'utf8'), '# One\n')
+  assert.ok(!existsSync(join(f.work, f.batch.folder, '_build')))
+  const next = { folder: 'abc-report-07-2026-12-31', files: ['articles/body.md', 'new-au-07.yaml'] }
+  assert.equal(f.deliver(f.prepare(next)), 2)
+  assert.notEqual(draftTurnKey(f.home, f.writer), issued)
+  await assert.rejects(f.inspect(f.paths[0]!))
+  const path = join(f.work, next.folder, next.files[0]!)
+  await assert.rejects(saved({ action: 'inspect', file_path: path }))
+  await f.create(path, 'next')
+  assert.equal(await readFile(path, 'utf8'), 'next')
+})
+
+test('a normal message and a completed action grant nothing; only a named handoff is delivered', async (t) => {
+  const f = await enrolled(t)
+  let delivered = ''
+  const call = async ({ operation }: Parameters<Parameters<typeof startedThreadTools>[0]>[0]) => {
+    assert.equal(operation.name, 'message_thread')
+    if (operation.name === 'message_thread') delivered = operation.text
+    return { sent: true }
+  }
+  const tools = (enrolled: boolean) =>
+    startedThreadTools(call, {
+      playbook: false,
+      top: false,
+      draft: enrolled ? draftDispatch(f.home, f.chief) : undefined,
+    })
+  const send = (enabled: boolean, extra: object) =>
+    (
+      tools(enabled).message_thread!.execute as unknown as (
+        v: unknown,
+        j: unknown,
+      ) => Promise<unknown>
+    )({ threadId: 'worker', text: 'Approved assignment', ...extra }, { toolCallId: 'case' })
+  await send(false, {})
+  assert.equal(f.deliver(delivered), undefined)
+  assert.equal(f.deliver('{"done":true}'), undefined)
+  assert.throws(() => send(false, { draftBatch: f.batch }))
+  assert.throws(() => send(true, { draftBatch: f.batch, threadId: 'sibling' }))
+  await send(true, { draftBatch: f.batch })
+  assert.ok(delivered.includes(f.batch.folder))
+  assert.ok(!f.get())
+  assert.throws(() => f.deliver(delivered.replace('items.csv', 'other.csv')))
+  assert.throws(() => f.deliver(delivered + delivered))
+  assert.ok(!f.get())
+  assert.equal(f.deliver(delivered), 6)
+  assert.ok(f.get())
+})
+
+test('the operator pins the first entire list, project, root, both roles, and original thread', async (t) => {
+  const f = await enrolled(t)
+  const text = f.prepare()
+  for (const s of [
+    f.writer,
+    { ...f.chief, private: true },
+    { ...f.chief, parent: { id: 'root' } },
+    { ...f.chief, teammate: { ...f.chief.teammate, id: 'other' } },
+    { ...f.chief, teammate: { ...f.chief.teammate, instructions: 'author' } },
+    { ...f.chief, teammate: { ...f.chief.teammate, kind: 'teammate' } },
+  ])
+    assert.equal(draftDispatch(f.home, s as ThreadSpec), undefined)
+  for (const s of [
+    f.chief,
+    { ...f.writer, sessionId: 'other' },
+    { ...f.writer, side: {} },
+    { ...f.writer, pass: {} },
+    { ...f.writer, project: { id: 'unrelated' } },
+    { ...f.writer, private: true },
+    { ...f.writer, playbook: {} },
+    { ...f.writer, tree: { level: 2, rootId: 'root' } },
+    { ...f.writer, parent: { id: 'other' } },
+    { ...f.writer, teammate: { ...f.writer.teammate, id: 'different' } },
+    { ...f.writer, teammate: { ...f.writer.teammate, instructions: '[role:read-only]' } },
+  ]) {
+    assert.equal(receiveDraft(f.home, s as ThreadSpec, text), undefined)
+  }
+  assert.throws(() => f.prepare({ ...f.batch, files: f.batch.files.slice(1) }))
+  assert.throws(() => f.prepare({ ...f.batch, folder: 'abc-report-05-2026-12-30' }))
+  assert.throws(() => f.prepare({ ...f.batch, folder: 'other-report-07-2026-12-30' }))
+  assert.throws(() => f.prepare({ ...f.batch, folder: 'abc-report-07-2026-02-30' }))
+  assert.deepEqual(await readdir(f.work), [])
+})
+
+test('author batches bar traversal, reserved/config names, helpers, duplicates and bad formats', async (t) => {
+  const f = await enrolled(t)
+  const folder = 'abc-report-07-2026-12-31'
+  for (const files of [
+    [],
+    ['a.md', 'A.MD'],
+    ['Ab.md', 'ab.md'],
+    ['../bad.md'],
+    ['x/../../bad.md'],
+    ['C:\\x.md'],
+    ['E:/x.md'],
+    ['CON.md'],
+    ['setup.py'],
+    ['x/config.md'],
+    ['_build/key.json'],
+    ['settings/fact.md'],
+    ['a.md:alternate'],
+    ['a/b/c/d.md'],
+    ['x/manifest.sha256'],
+    ['other-au-06.json'],
+    ['none.json'],
+    ['.hidden.md'],
+    ['r.md\n'],
+    Array.from({ length: 7 }, (_, i) => i + '.md'),
+  ])
+    assert.throws(() => f.prepare({ folder, files }))
+  assert.deepEqual(await readdir(f.work), [])
+})
+
+test('v3 proof is retained and must be completely spent before another batch is issued', async (t) => {
+  const f = await enrolled(t)
+  const v3 = join(f.store, f.key + '.draft.json')
+  const target = sha('old')
+  const record = JSON.stringify({
+    version: 3,
+    binding: f.key,
+    task: sha('task'),
+    registration: f.record.registration,
+    witness: sha('proof'),
+    expires: Date.now() - 1,
+    entries: [{ target, folder: sha('folder') }],
+  })
+  await writeFile(v3, record)
+  const msg = f.prepare()
+  assert.throws(() => f.deliver(msg))
+  const receipt = v3 + '.' + target + '.used'
+  await writeFile(receipt, target + '\n', { flag: 'wx' })
+  assert.equal(f.deliver(msg), 6)
+  assert.equal(await readFile(v3, 'utf8'), record)
+  assert.equal(await readFile(receipt, 'utf8'), target + '\n')
+  assert.throws(() => f.issue())
+  assert.throws(() =>
+    f.deliver(f.prepare({ folder: 'abc-report-07-2026-12-31', files: ['one.md'] })),
+  )
+  const p = f.paths[0]!
+  const old = f.get()!.execute as unknown as (op: unknown) => Promise<unknown>
+  await rename(receipt, receipt + '.retained')
+  await assert.rejects(old({ action: 'inspect', file_path: p }))
+  assert.ok(!existsSync(p))
+})
+
+test('an existing batch or changed workspace fails before authoring', async (t) => {
+  const f = await enrolled(t)
+  const msg = f.prepare()
+  const dest = join(f.work, f.batch.folder)
+  await mkdir(dest)
+  assert.throws(() => f.deliver(msg))
+  assert.deepEqual(await readdir(dest), [])
+  await rename(f.work, f.work + '-saved')
+  await mkdir(f.work)
+  assert.throws(() => f.deliver(msg))
+  assert.deepEqual(await readdir(f.work), [])
+})
+
+test('a moved intermediate, changed enrollment, or changed route stops the live tool', async (t) => {
+  const f = await enrolled(t)
+  f.issue()
+  const cmd = f.get()!.execute as unknown as (v: unknown) => Promise<unknown>
+  const path = f.paths[1]!
+  const folder = dirname(path),
+    middle = dirname(folder)
+  await rename(middle, middle + '.original')
+  await mkdir(middle)
+  await rename(join(middle + '.original', 'facts'), folder)
+  await assert.rejects(cmd({ action: 'inspect', file_path: path }))
+  assert.ok(!existsSync(path))
+  await rename(f.policy, f.policy + '.original')
+  await assert.rejects(cmd({ action: 'inspect', file_path: f.paths[0] }))
+  assert.ok(!f.get())
+  await rename(f.policy + '.original', f.policy)
+  await writeFile(f.catalog, (await readFile(f.catalog, 'utf8')).replaceAll('"test"', '"changed"'))
+  await assert.rejects(cmd({ action: 'inspect', file_path: f.paths[0] }))
+})
+
+test('a damaged or expired delivery receipt cannot be used to issue a batch', async (t) => {
+  const f = await enrolled(t)
+  const msg = f.prepare()
+  const name = (await readdir(f.store)).find((s) => s.endsWith('.offer.json'))!
+  const path = join(f.store, name)
+  const receipt = JSON.parse(await readFile(path, 'utf8'))
+  await writeFile(path, JSON.stringify({ ...receipt, expires: Date.now() - 10 }))
+  assert.throws(() => f.deliver(msg))
+  await writeFile(path, JSON.stringify({ ...receipt, policy: sha('bad') }))
+  assert.throws(() => f.deliver(msg))
+  assert.deepEqual(await readdir(f.work), [])
+})
+
+test('only the assigned new files work and two requests cannot replace each other', async (t) => {
+  const f = await enrolled(t)
+  f.issue()
+  const dest = join(f.work, f.batch.folder)
+  for (const other of [
+    join(dest, 'extra.md'),
+    join(dest, 'AGENTS.md'),
+    join(dest, '_build', 'seed.py'),
+    join(f.work, 'other', 'items.csv'),
+  ])
+    await assert.rejects(f.create(other, 'x'))
+  await writeFile(f.paths[1]!, 'original', { flag: 'wx' })
+  await assert.rejects(f.create(f.paths[1]!, 'replacement'))
+  assert.equal(await readFile(f.paths[1]!, 'utf8'), 'original')
+  const p = f.paths[2]!
+  const rows = await Promise.allSettled([f.create(p, 'one'), f.create(p, 'two')])
+  assert.equal(rows.filter((v) => v.status === 'fulfilled').length, 1)
+  assert.ok(['\ufeffone', '\ufefftwo'].includes(await readFile(p, 'utf8')))
+  await assert.rejects(f.create(f.paths[3]!, 'not json'))
+  assert.ok(!existsSync(f.paths[3]!))
+})
+
+test('background reviews separate focus observations while retaining explicit conditions', () => {
+  assert.match(reviewRule, /document\.hasFocus/)
+  assert.match(reviewRule, /主 Edge 桥接/)
+  assert.match(reviewRule, /选中标签和系统前台窗口/)
+  assert.match(reviewRule, /不能认定抢前台/)
+  assert.match(reviewRule, /明确限定的独立验收条件照常执行/)
+  assert.match(reviewRule, /不得写 E 盘/)
+})

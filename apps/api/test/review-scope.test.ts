@@ -142,11 +142,37 @@ test('only positive item decisions matched to a resolved ticket in the same sess
     [ticket],
   )
   const text = await reviewScope(db, root)
-  assert.equal(text.match(/Keep labels/g)?.length, 1)
+  // The approval's draft and the decision's question are the teammate's words, not the member's:
+  // only the request's title (and the chosen option's label) is quoted.
+  assert.equal(text.match(/Confirm/g)?.length, 1)
+  assert.match(text, /请求草稿由队友撰写/)
   assert.match(text, /CSV/)
-  assert.doesNotMatch(text, /XLSX|Forbidden|Denied|setting|secret/)
+  assert.doesNotMatch(text, /Keep labels|Choose format|XLSX|Forbidden|Denied|setting|secret/)
   const mismatch = stub([answer(1, 'actual')], [{ ...ticket, sessionId: 'another' }])
-  assert.doesNotMatch(await reviewScope(mismatch.db, root), /Keep labels/)
+  assert.doesNotMatch(await reviewScope(mismatch.db, root), /Confirm/)
+})
+
+test('a ticket approval quotes its title, never the teammate-written draft with old limits', async () => {
+  const t = {
+    sessionId: 'root',
+    resolvedByMemberId: 'm',
+    payload: {
+      requestId: 'actual',
+      asks: [
+        {
+          id: 'yes',
+          type: 'approval',
+          title: 'Allow build',
+          draft: '当前限制为不得动生产、原仓只读',
+        },
+      ],
+    },
+  }
+  const { db } = stub([answer(1, 'actual')], [t])
+  const text = await reviewScope(db, root)
+  assert.match(text, /Allow build/)
+  assert.match(text, /请求草稿由队友撰写/)
+  assert.doesNotMatch(text, /不得动生产/)
 })
 
 test('selected question options are source evidence, secret responses and declined drafts stay out', async () => {
@@ -219,7 +245,7 @@ test('bounded excerpts preserve the first request, the latest decision and corre
   const text = await reviewScope(db, root)
   for (const word of [
     'Original',
-    'Keep labels',
+    'Confirm',
     'CSV',
     'Revoke publishing',
     'Scope of goal',

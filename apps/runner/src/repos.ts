@@ -135,6 +135,13 @@ export function run(file: string, args: string[], options: Run = {}): Promise<Bu
     // A command that stops reading early is no failure of the writer's.
     child.stdin.on('error', () => undefined)
     if (options.stdin) {
+      // A file stream that cannot be opened (a missing archive file) emits 'error' on a later
+      // turn: with no listener it was unhandled and stopped the whole runner. Refuse this run
+      // with the read error instead.
+      options.stdin.on('error', (error: Error) => {
+        child.kill()
+        reject(new Error(`${file} could not read its input: ${error.message}`))
+      })
       options.stdin.pipe(child.stdin)
       if (idleMs) {
         progress()

@@ -39,7 +39,7 @@ function setup(sessionId: string, waiting: string[], known: boolean) {
   const inputs: string[] = []
   const threads = new Threads({
     concurrency: 2,
-    emit: (_, event) => events.push(event),
+    emit: (_: string, event: AgentEvent) => events.push(event),
     folders: {
       arrive: async () => undefined,
       ready: async () => undefined,
@@ -67,6 +67,7 @@ function setup(sessionId: string, waiting: string[], known: boolean) {
     holdsMessages: async () => waiting.length > 0,
     decidesNothing: (id: string) => known && !waiting.includes(id),
     awaitsApproval: async (id: string) => waiting.includes(id),
+    reserveQueuedAnswer: () => true,
     holdsAnswer: () => waiting.length > 0,
     keepsAnswer: async (input: Input) => waiting.length > 0 && !!kept.push(input),
     answersToGive: async () => (waiting.length > 0 ? [] : kept.splice(0)),

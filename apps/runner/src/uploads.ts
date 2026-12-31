@@ -69,19 +69,26 @@ const STAGING_DIR = join(HOME, 'staging')
 /**
  * Stage what a stream holds: written to a file of the runner's as it comes, hashed on the way.
  * Refused once more than `max` bytes came, saying `what` can be up to that.
+ *
+ * `source` may be a function: it is called once the staging folder exists, right before the
+ * pipeline attaches its listeners. A read stream opens its file on a later turn and emits
+ * 'error' then (a missing or unreadable file); a stream made before the folder was awaited
+ * raised that error with no listener and stopped the whole runner. With a function the error
+ * goes to the pipeline and refuses this call, as any other read error does.
  */
 export async function stageStream(
-  source: AsyncIterable<Uint8Array>,
+  source: AsyncIterable<Uint8Array> | (() => AsyncIterable<Uint8Array>),
   max: number,
   what: string,
 ): Promise<StagedFile> {
   await mkdir(STAGING_DIR, { recursive: true, mode: 0o700 })
+  const input = typeof source === 'function' ? source() : source
   const path = join(STAGING_DIR, randomUUID())
   const hash = createHash('sha256')
   let size = 0
   try {
     await pipeline(
-      source,
+      input,
       async function* (chunks: AsyncIterable<Uint8Array>) {
         for await (const chunk of chunks) {
           size += chunk.byteLength

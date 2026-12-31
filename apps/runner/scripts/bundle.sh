@@ -20,11 +20,23 @@ rm -rf "$OUT/runner/src" "$OUT/runner/tsconfig.json" "$OUT/runner/scripts" "$OUT
 # Windows creates no symbolic links without Developer Mode or an administrator, so its installer
 # (install.ps1) extracts the bundle without pnpm's links and makes a junction for each, from
 # this list: one "path<TAB>target" line per link, both relative to runner/ (all link folders).
-(cd "$OUT/runner" && find . -type l | LC_ALL=C sort | while IFS= read -r link; do
-  [ -d "$link" ] || { echo "$link: a link to a file, which install.ps1 cannot make" >&2; exit 1; }
-  # Relative to the link's own folder: the Windows installer resolves each target from there,
-  # and an absolute /tmp path would resolve to C:\tmp on the member's machine and point at nothing.
-  printf '%s\t%s\n' "${link#./}" "$(realpath --relative-to="$(dirname "$link")" "$(readlink "$link")")"
+# The package's own pnpm junction can still point at this checkout. Only the
+# package's exact self-link maps to the installed root. Every other link must
+# resolve to a directory already present inside the deployed runner.
+SOURCE_RUNNER=$(realpath -e .)
+(cd "$OUT/runner" && root=$(realpath -e .) && find . -type l | LC_ALL=C sort | while IFS= read -r link; do
+  [ -d "$link" ] || { echo "$link: expected a runner directory" >&2; exit 1; }
+  target=$(realpath -e "$link")
+  if [ "$link" = "./node_modules/.pnpm/node_modules/@brigade/runner" ] && [ "$target" = "$SOURCE_RUNNER" ]; then
+    [ -f ./dist/index.js ] && [ -f ./package.json ] || { echo "Incomplete runner package" >&2; exit 1; }
+    target=$root
+  fi
+  case "$target" in
+    "$root"|"$root"/*) ;;
+    *) echo "$link: target outside the runner package" >&2; exit 1 ;;
+  esac
+  relative=$(realpath --relative-to="$(dirname "$link")" "$target")
+  printf '%s\t%s\n' "${link#./}" "$relative"
 done) >"$OUT/runner/.symlinks"
 mkdir -p bundle
 if tar --version 2>/dev/null | grep -q 'GNU tar'; then
