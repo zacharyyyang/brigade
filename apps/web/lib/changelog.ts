@@ -29,6 +29,24 @@ export type ChangelogRelease = {
 
 export const RELEASES: ChangelogRelease[] = [
   {
+    slug: '2027-01-01',
+    version: '0.11.13',
+    title: 'Review prompts without the web-verification restrictions',
+    summary:
+      'The read-only review turn note keeps the isolated workspace and read-only rules without asking reviewers to record browser focus or follow a particular browser channel.',
+    sections: [
+      {
+        heading: 'Improvements',
+        items: [
+          {
+            title: 'Drop browser focus and web-verification rules from the review turn note',
+            text: 'Reviewers no longer see instructions about document focus, page visibility, selected tabs, the foreground window or the main Edge bridge in their turn note. The workspace sets its own web acceptance rules in memory.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: '2026-12-31',
     version: '0.11.12',
     title: 'Scoped writing assignments and background review on Windows',

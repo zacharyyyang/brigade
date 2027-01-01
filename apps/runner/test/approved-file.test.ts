@@ -997,11 +997,8 @@ test('only the assigned new files work and two requests cannot replace each othe
   assert.ok(!existsSync(f.paths[3]!))
 })
 
-test('background reviews separate focus observations while retaining explicit conditions', () => {
-  assert.match(reviewRule, /document\.hasFocus/)
-  assert.match(reviewRule, /主 Edge 桥接/)
-  assert.match(reviewRule, /选中标签和系统前台窗口/)
-  assert.match(reviewRule, /不能认定抢前台/)
-  assert.match(reviewRule, /明确限定的独立验收条件照常执行/)
+test('review rule keeps the read-only workspace rules without web-verification limits', () => {
+  assert.doesNotMatch(reviewRule, /document\.hasFocus|主 Edge 桥接|抢前台|全程失焦|前台窗口/)
+  assert.match(reviewRule, /工程复验规则 1\.1/)
   assert.match(reviewRule, /不得写 E 盘/)
 })
