@@ -124,8 +124,9 @@ test('a single approved worktree record is bound to the original Builder and ver
   const create = { action: 'create', file_path: target, content }
   const denied = (op: object) => assert.rejects(invoke(op), /Approved file stopped/)
   const rules = JSON.parse(claudeSettingsEnv({ protectConfig: true }).BRIGADE_CLAUDE_SETTINGS)
-  assert.ok(rules.permissions.deny.includes('Write(~/.brigade/**)'))
-  assert.ok(rules.permissions.deny.includes('Edit(~/.brigade/**)'))
+  assert.ok(!rules.permissions.deny.includes('Write(~/.brigade/**)'))
+  assert.ok(!rules.permissions.deny.includes('Edit(~/.brigade/**)'))
+  assert.ok(rules.permissions.deny.includes('Write(~/.codex/**)'))
   for (const path of [
     join(dir, old),
     join(dir, 'docs/batches/other.md'),

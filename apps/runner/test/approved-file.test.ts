@@ -116,8 +116,10 @@ test('the original executor in the registered child can create the single file o
   const settings = JSON.parse(
     claudeSettingsEnv({ protectConfig: true, protectWrites: true }).BRIGADE_CLAUDE_SETTINGS!,
   )
-  for (const op of ['Edit', 'Write'])
-    assert.ok(settings.permissions.deny.includes(op + '(~/.brigade/**)'))
+  for (const op of ['Edit', 'Write']) {
+    assert.ok(!settings.permissions.deny.includes(op + '(~/.brigade/**)'))
+    assert.ok(settings.permissions.deny.includes(op + '(~/.codex/**)'))
+  }
   assert.ok(
     settings.hooks.PreToolUse.some((v: { matcher: string }) => new RegExp(v.matcher).test('Write')),
   )
@@ -796,6 +798,20 @@ test('new drafts use a matched dispatch and refresh the writer tool without a he
   await assert.rejects(saved({ action: 'inspect', file_path: path }))
   await f.create(path, 'next')
   assert.equal(await readFile(path, 'utf8'), 'next')
+})
+
+test('a Chief on Claude Code dispatches the same draft batch as one on Codex', async (t) => {
+  const f = await enrolled(t)
+  const claude = {
+    ...f.chief,
+    teammate: { ...f.chief.teammate, harness: 'claude_code' },
+  } as ThreadSpec
+  assert.ok(draftNote(f.home, claude)?.includes('draftBatch'))
+  const dispatch = draftDispatch(f.home, claude)
+  assert.ok(dispatch)
+  const text = dispatch('worker', 'Write only the approved items.', f.batch)
+  assert.equal(f.deliver(text), 6)
+  assert.ok(f.get())
 })
 
 test('a normal message and a completed action grant nothing; only a named handoff is delivered', async (t) => {

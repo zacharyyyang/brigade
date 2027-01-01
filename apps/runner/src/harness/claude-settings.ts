@@ -65,13 +65,12 @@ export const READ_ONLY_DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit'] as const
 
 /**
  * Config paths protected from teammate edits: prevents an executor under allow-all from drifting
- * global CLI/gateway settings (such as ~/.claude, ~/.brigade, ~/.thincoder, ~/.codex).
+ * global CLI/gateway settings (such as ~/.claude, ~/.thincoder, ~/.codex). Brigade's own home
+ * (~/.brigade) is not listed: it holds every thread's working directory and the library mirror.
  */
 export const PROTECTED_CONFIG_DENY_RULES = [
   'Edit(~/.claude/**)',
   'Write(~/.claude/**)',
-  'Edit(~/.brigade/**)',
-  'Write(~/.brigade/**)',
   'Edit(~/.thincoder/**)',
   'Write(~/.thincoder/**)',
   'Edit(~/.codex/**)',

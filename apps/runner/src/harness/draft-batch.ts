@@ -212,7 +212,6 @@ function forWriter(home: string, spec: Scope) {
 function forChief(home: string, spec: Scope) {
   if (
     spec.teammate.kind !== 'chief' ||
-    spec.teammate.harness !== 'codex' ||
     !isReadOnlyRole(spec.teammate.instructions) ||
     spec.parent ||
     !spec.tree ||

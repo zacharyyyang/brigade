@@ -30,10 +30,10 @@ export type ChangelogRelease = {
 export const RELEASES: ChangelogRelease[] = [
   {
     slug: '2027-01-01',
-    version: '0.11.13',
-    title: 'Review prompts without the web-verification restrictions',
+    version: '0.11.14',
+    title: 'Review prompts without web-verification restrictions; local thread folders writable again',
     summary:
-      'The read-only review turn note keeps the isolated workspace and read-only rules without asking reviewers to record browser focus or follow a particular browser channel.',
+      'The read-only review turn note drops the browser focus rules. Claude Code teammates on a local computer can write in their thread folders and the library mirror again, and a Chief on Claude Code can dispatch an approved draft batch.',
     sections: [
       {
         heading: 'Improvements',
@@ -41,6 +41,14 @@ export const RELEASES: ChangelogRelease[] = [
           {
             title: 'Drop browser focus and web-verification rules from the review turn note',
             text: 'Reviewers no longer see instructions about document focus, page visibility, selected tabs, the foreground window or the main Edge bridge in their turn note. The workspace sets its own web acceptance rules in memory.',
+          },
+          {
+            title: 'Allow Claude Code teammates to write in their thread folder and the library mirror',
+            text: 'The config protection no longer denies Write or Edit under ~/.brigade, where every thread working directory and the library mirror live. ~/.claude, ~/.codex and ~/.thincoder stay protected.',
+          },
+          {
+            title: 'Let a Chief on Claude Code dispatch an approved draft batch',
+            text: 'The enrolled Chief can send a message_thread draftBatch whatever harness it runs on, not only Codex.',
           },
         ],
       },
